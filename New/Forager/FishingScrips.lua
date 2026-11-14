@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: Forager - Script for Fishing Gatherer Scrips
 plugin_dependencies:
 - AutoHook
@@ -321,8 +321,20 @@ function SelectNewFishingHole()
 
     -- If there are waypoints defined, select a random interpolated waypoint
     SelectedFishingSpot = GetWaypoint(SelectedFish.fishingSpots.waypoints, math.random())
+
+    -- The interpolated Y comes from hand-captured ground waypoints, so keep it unless the
+    -- navmesh finds floor right under the chosen spot. PointOnFloor searches a 50y box and
+    -- can return a far-away point whose Y doesn't belong to this X/Z.
     local point = QueryMeshPointOnFloor(SelectedFishingSpot.waypointX, SelectedFish.fishingSpots.maxHeight, SelectedFishingSpot.waypointZ, false, 50)
-    SelectedFishingSpot.waypointY = (point and point.Y) or SelectedFishingSpot.waypointY or 0
+    if point then
+        local dx = point.X - SelectedFishingSpot.waypointX
+        local dz = point.Z - SelectedFishingSpot.waypointZ
+        if math.sqrt(dx * dx + dz * dz) <= 3 then
+            SelectedFishingSpot.waypointY = point.Y
+        else
+            LogInfo(string.format("%s Floor point (%.2f, %.2f, %.2f) is off-spot. Keeping waypoint Y = %.2f", LogPrefix, point.X, point.Y, point.Z, SelectedFishingSpot.waypointY))
+        end
+    end
 
     -- Set facing direction coordinates
     SelectedFishingSpot.x = SelectedFish.fishingSpots.pointToFace.x
@@ -333,12 +345,14 @@ function SelectNewFishingHole()
     SelectedFishingSpot.lastStuckCheckPosition = { x = Player.Entity.Position.X, y = Player.Entity.Position.Y, z = Player.Entity.Position.Z }
 end
 
+-- Sideways nudge with a small lift. A big vertical jump can wedge the mount
+-- against an overhang (Mare Lamentorum's Frozen Fissure has one above the ledge).
 function RandomAdjustCoordinates(x, y, z, maxDistance)
     local angle    = math.random() * 2 * math.pi
-    local distance = maxDistance * math.random()
+    local distance = 5 + (maxDistance - 5) * math.random()
 
     local randomX = x + distance * math.cos(angle)
-    local randomY = y + maxDistance
+    local randomY = y + 3
     local randomZ = z + distance * math.sin(angle)
 
     return randomX, randomY, randomZ
@@ -366,8 +380,17 @@ function CharacterState.goToFishingHole()
         return
     end
 
-    -- if stuck for over 10s, adjust
     local now = os.clock()
+
+    -- Restart the stuck timer when travel (re)starts, so time spent picking the hole,
+    -- extracting materia, repairing or mounting doesn't read as being stuck.
+    if not SelectedFishingSpot.lastTravelTick or now - SelectedFishingSpot.lastTravelTick > 30 then
+        SelectedFishingSpot.startTime = now
+        SelectedFishingSpot.lastStuckCheckPosition = { x = Player.Entity.Position.X, y = Player.Entity.Position.Y, z = Player.Entity.Position.Z }
+    end
+    SelectedFishingSpot.lastTravelTick = now
+
+    -- if stuck for over 10s, adjust
     if now - SelectedFishingSpot.startTime > 10 then
         SelectedFishingSpot.startTime = now
         local x = Player.Entity.Position.X
@@ -376,17 +399,26 @@ function CharacterState.goToFishingHole()
 
         local lastStuckCheckPosition = SelectedFishingSpot.lastStuckCheckPosition
 
-        if lastStuckCheckPosition and lastStuckCheckPosition.x and lastStuckCheckPosition.y and lastStuckCheckPosition.z then
+        -- A pathfind still being computed isn't stuck; vnavmesh can take ~10s per flight path here
+        if not PathfindInProgress() and lastStuckCheckPosition and lastStuckCheckPosition.x and lastStuckCheckPosition.y and lastStuckCheckPosition.z then
             if GetDistanceToPoint(lastStuckCheckPosition.x, lastStuckCheckPosition.y, lastStuckCheckPosition.z) < 2 then
                 LogInfo(string.format("%s Stuck in same spot for over 10 seconds.", LogPrefix))
-                if PathfindInProgress() or PathIsRunning() then
+                if PathIsRunning() then
                     PathStop()
+                end
+                -- Already at the hole: stop here and fish rather than nudging away
+                if GetDistanceToPoint(SelectedFishingSpot.waypointX, y, SelectedFishingSpot.waypointZ) <= 10 then
+                    Dismount()
+                    State = CharacterState.fishing
+                    LogInfo(string.format("%s State Changed → Fishing", LogPrefix))
+                    return
                 end
                 local rX, rY, rZ = RandomAdjustCoordinates(x, y, z, 20)
                 if rX and rY and rZ then
                     PathfindAndMoveTo(rX, rY, rZ, IsMounted())
-                    WaitForPathRunning()
                 end
+                SelectedFishingSpot.lastStuckCheckPosition = { x = x, y = y, z = z }
+                Wait(1)
                 return
             end
         end
@@ -399,14 +431,25 @@ function CharacterState.goToFishingHole()
     if distanceToWaypoint > 10 then
         if not IsMounted() then
             Mount()
+            -- Mounting can block for ~10s; don't count it toward the stuck timer
+            SelectedFishingSpot.startTime = os.clock()
+            SelectedFishingSpot.lastTravelTick = SelectedFishingSpot.startTime
+            SelectedFishingSpot.lastStuckCheckPosition = { x = Player.Entity.Position.X, y = Player.Entity.Position.Y, z = Player.Entity.Position.Z }
             State = CharacterState.goToFishingHole
             LogInfo(string.format("%s State Changed → GoToFishingHole", LogPrefix))
         elseif not (PathfindInProgress() or PathIsRunning()) then
             LogInfo(string.format("%s Moving to waypoint: (%.2f, %.2f, %.2f)", LogPrefix, SelectedFishingSpot.waypointX, SelectedFishingSpot.waypointY, SelectedFishingSpot.waypointZ))
             PathfindAndMoveTo(SelectedFishingSpot.waypointX, SelectedFishingSpot.waypointY, SelectedFishingSpot.waypointZ, true)
-            WaitForPathRunning()
         end
+        -- Don't block on WaitForPathRunning here: the stuck check above has to keep running
+        -- so a frozen path gets stopped and nudged instead of eating its 300s timeout.
         Wait(1)
+        return
+    end
+
+    -- Let the flight finish landing on the hole; the stuck check above stops it if it freezes
+    if PathfindInProgress() or PathIsRunning() then
+        Wait(0.5)
         return
     end
 
