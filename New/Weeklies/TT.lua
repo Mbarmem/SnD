@@ -248,35 +248,12 @@ end
 --    Triad    --
 -----------------
 
--- Stopping 3y out left the character 2.66-2.81y from Flichoirel, where neither our Interact
--- nor Saucy ("No Triple Triad NPC nearby ... Move closer") could start a match. Walk in close.
+-- Saucy talks to the NPC for every match, but only when the character is close: stopping 3y
+-- out (2.66-2.81y) got "No Triple Triad NPC nearby ... Move closer". Our own Interact is
+-- ignored by these NPCs even at 0.66y, so we never talk to them; we only answer the menu.
 NpcStopDistance  = 1.5
 MatchIdleSeconds = 15
 MatchStartGrace  = 30
-
--- Talks to the NPC until the menu opens, answers "Triple Triad Challenge" and returns true.
-function StartChallenge(npcName)
-    for attempt = 1, 3 do
-        Interact(npcName)
-
-        local start = os.time()
-        repeat
-            if IsAddonReady("SelectString") then
-                Execute("/callback SelectString true 0") -- Triple Triad Challenge
-                return true
-            end
-
-            if IsAddonReady("Talk") then
-                Execute("/click Talk Click")
-            end
-            Wait(0.5)
-        until (os.time() - start) >= 4
-
-        LogInfo(string.format("%s %s did not open a menu (attempt %d/3).", LogPrefix, npcName, attempt))
-    end
-
-    return false
-end
 
 function PlayMatchesAgainst(npcName, matches)
     WaitForPlayer()
@@ -286,11 +263,6 @@ function PlayMatchesAgainst(npcName, matches)
     if not Target(npcName) then
         LogInfo(string.format("%s Could not target %s, skipping matches.", LogPrefix, npcName))
         return
-    end
-
-    local started = StartChallenge(npcName)
-    if not started then
-        LogInfo(string.format("%s Leaving the first challenge to Saucy.", LogPrefix))
     end
 
     Execute("/saucy tt play " .. matches)
