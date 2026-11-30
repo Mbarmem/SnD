@@ -97,7 +97,7 @@ WonderousTailsDuties = {
         { dutyName = "Omega: Alphascape",       dutyId = 798, minLevel = 70 },
         { dutyName = "Eden's Gate",             dutyId = 849, minLevel = 80 },
         { dutyName = "Eden's Verse",            dutyId = 903, minLevel = 80 },
-        { dutyName = "Eden's Promise",          dutyId = 942, minLevel = 80 },
+        { dutyName = "Eden's Promise",          dutyId = 943, minLevel = 80 }, -- Eden's Promise: Litany
         -- { dutyName="AAC Light-heavyweight M1 or M2", dutyId=1225, minLevel=100 },
         -- { dutyName="AAC Light-heavyweight M3 or M4", dutyId=1229, minLevel=100 }
     },
