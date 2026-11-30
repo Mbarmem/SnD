@@ -248,56 +248,40 @@ end
 --    Triad    --
 -----------------
 
--- Talks to the NPC until its menu opens. A single Interact right after arriving can be
--- ignored by the game, which left the script waiting 60s on a menu that never came.
-function OpenNpcMenu(npcName)
-    for attempt = 1, 5 do
-        Interact(npcName)
-
-        local start = os.time()
-        repeat
-            if IsAddonReady("SelectString") then
-                return true
-            end
-
-            if IsAddonReady("Talk") then
-                Execute("/click Talk Click")
-            end
-            Wait(0.5)
-        until (os.time() - start) >= 5
-
-        LogInfo(string.format("%s %s did not open a menu (attempt %d/5), retrying...", LogPrefix, npcName, attempt))
-    end
-
-    return false
-end
+-- Saucy talks to the targeted NPC before every match. The script only answers the NPC's menu.
+-- Entity.Target:Interact() never opens Flichoirel's menu, while Saucy's interact does, and the
+-- YesAlready rule that picks "Triple Triad Challenge" covers Nell only (and not every client).
+MatchIdleSeconds = 15
 
 function PlayMatchesAgainst(npcName, matches)
     WaitForPlayer()
     MoveToTarget(npcName, 3)
     Wait(1)
 
-    if not OpenNpcMenu(npcName) then
-        LogInfo(string.format("%s Could not open %s's menu, skipping matches.", LogPrefix, npcName))
+    if not Target(npcName) then
+        LogInfo(string.format("%s Could not target %s, skipping matches.", LogPrefix, npcName))
         return
-    end
-
-    Execute("/callback SelectString true 0") -- Triple Triad Challenge
-    Wait(1)
-
-    while IsAddonReady("Talk") do
-        Execute("/click Talk Click")
-        Wait(1)
     end
 
     Execute("/saucy tt play " .. matches)
     Execute("/saucy tt go")
-    Wait(1)
 
-    while IsPlayingMiniGame() do
+    -- Saucy re-challenges between matches, so a short idle gap is not the end; a long one is.
+    local lastBusy = os.time()
+    repeat
+        if IsAddonReady("SelectString") then
+            Execute("/callback SelectString true 0") -- Triple Triad Challenge
+            lastBusy = os.time()
+        elseif IsAddonReady("Talk") then
+            Execute("/click Talk Click")
+            lastBusy = os.time()
+        elseif IsPlayingMiniGame() or IsOccupiedInQuestEvent() then
+            lastBusy = os.time()
+        end
         Wait(1)
-    end
+    until (os.time() - lastBusy) >= MatchIdleSeconds
 
+    LogInfo(string.format("%s Matches against %s finished.", LogPrefix, npcName))
     WaitForPlayer()
 end
 
