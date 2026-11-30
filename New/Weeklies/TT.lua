@@ -248,14 +248,39 @@ end
 --    Triad    --
 -----------------
 
--- Saucy talks to the targeted NPC before every match. The script only answers the NPC's menu.
--- Entity.Target:Interact() never opens Flichoirel's menu, while Saucy's interact does, and the
--- YesAlready rule that picks "Triple Triad Challenge" covers Nell only (and not every client).
+-- Stopping 3y out left the character 2.66-2.81y from Flichoirel, where neither our Interact
+-- nor Saucy ("No Triple Triad NPC nearby ... Move closer") could start a match. Walk in close.
+NpcStopDistance  = 1.5
 MatchIdleSeconds = 15
+MatchStartGrace  = 30
+
+-- Talks to the NPC until the menu opens, answers "Triple Triad Challenge" and returns true.
+function StartChallenge(npcName)
+    for attempt = 1, 3 do
+        Interact(npcName)
+
+        local start = os.time()
+        repeat
+            if IsAddonReady("SelectString") then
+                Execute("/callback SelectString true 0") -- Triple Triad Challenge
+                return true
+            end
+
+            if IsAddonReady("Talk") then
+                Execute("/click Talk Click")
+            end
+            Wait(0.5)
+        until (os.time() - start) >= 4
+
+        LogInfo(string.format("%s %s did not open a menu (attempt %d/3).", LogPrefix, npcName, attempt))
+    end
+
+    return false
+end
 
 function PlayMatchesAgainst(npcName, matches)
     WaitForPlayer()
-    MoveToTarget(npcName, 3)
+    MoveToTarget(npcName, NpcStopDistance)
     Wait(1)
 
     if not Target(npcName) then
@@ -263,11 +288,17 @@ function PlayMatchesAgainst(npcName, matches)
         return
     end
 
+    local started = StartChallenge(npcName)
+    if not started then
+        LogInfo(string.format("%s Leaving the first challenge to Saucy.", LogPrefix))
+    end
+
     Execute("/saucy tt play " .. matches)
     Execute("/saucy tt go")
 
     -- Saucy re-challenges between matches, so a short idle gap is not the end; a long one is.
-    local lastBusy = os.time()
+    -- Allow a longer wait before the first match, since nothing may be on screen yet.
+    local lastBusy = os.time() + (MatchStartGrace - MatchIdleSeconds)
     repeat
         if IsAddonReady("SelectString") then
             Execute("/callback SelectString true 0") -- Triple Triad Challenge
