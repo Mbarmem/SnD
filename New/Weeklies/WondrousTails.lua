@@ -112,11 +112,9 @@ WonderousTailsDuties = {
         { dutyName = "High-level Dungeons (Lv. 90)",      dutyId = 973,  minLevel = 90 },        --The Dead Ends
 
     },
-    {                                                                                              -- type 7: ex trials
-        {
-            { instanceId = 20008, dutyId = 295, dutyName = "Trials (Lv. 50-60)",  minLevel = 50 }, -- Bowl of Embers
-            { instanceId = 20049, dutyId = 720, dutyName = "Trials (Lv. 70-100)", minLevel = 70 }
-        }
+    {                                                                                          -- type 7: ex trials
+        { instanceId = 20008, dutyId = 295, dutyName = "Trials (Lv. 50-60)",  minLevel = 50 }, -- Bowl of Embers
+        { instanceId = 20049, dutyId = 720, dutyName = "Trials (Lv. 70-100)", minLevel = 70 }  -- Emanation
     },
     { -- type 8: alliance raids
 
@@ -162,19 +160,27 @@ function SearchWonderousTailsTable(type, data, text)
                 return duty
             end
         end
-    elseif type == 1 or type == 5 or type == 6 or type == 7 then -- dungeons, level range ex trials
-        for _, duty in ipairs(WonderousTailsDuties[type + 1]) do
-            if duty.dutyName == text then
-                return duty
-            end
-        end
-    elseif type == 4 or type == 8 then -- normal raids
+    elseif type == 1 or type == 4 or type == 5 or type == 6 or type == 7 or type == 8 or type == 9 then -- matched by journal text
         for _, duty in ipairs(WonderousTailsDuties[type + 1]) do
             if duty.dutyName == text then
                 return duty
             end
         end
     end
+end
+
+-- AutoDuty keeps the duty mode and Unsynced in its Meta config section; SetConfig only finds
+-- them by dotted path ("Meta.Unsynced"), the bare names fail with "Unable to find config".
+function GetDutyMode(type, duty)
+    if type == 0 or type == 7 then
+        return "Trial"
+    elseif type == 4 or type == 9 then
+        return "Raid"
+    elseif CurrentLevel - duty.minLevel < 20 then
+        return "Support"
+    end
+
+    return "Regular"
 end
 
 --=========================== EXECUTION ==========================--
@@ -234,26 +240,13 @@ for i = 0, 12 do
             if CurrentLevel < duty.minLevel then
                 LogInfo(string.format("%s Cannot queue for %s as level is too low.", LogPrefix, duty.dutyName))
                 duty.dutyId = nil
-
-            elseif type == 0 then -- trials
-                AutoDutyConfig("Unsynced", "true")
-                AutoDutyConfig("dutyModeEnum", "Trial")
-
-            elseif type == 4 then -- raids
-                AutoDutyConfig("Unsynced", "true")
-                AutoDutyConfig("dutyModeEnum", "Raid")
-
-            elseif CurrentLevel - duty.minLevel < 20 then
-                AutoDutyConfig("Unsynced", "false")
-                AutoDutyConfig("dutyModeEnum", "Support")
-
-            else
-                AutoDutyConfig("Unsynced", "true")
-                AutoDutyConfig("dutyModeEnum", "Regular")
             end
 
             if duty.dutyId ~= nil then
-                LogInfo(string.format("%s Queuing duty TerritoryId#%s for Wonderous Tails #%s", LogPrefix, duty.dutyId, i + 1))
+                local dutyMode = GetDutyMode(type, duty)
+                LogInfo(string.format("%s Queuing duty TerritoryId#%s in %s mode for Wonderous Tails #%s", LogPrefix, duty.dutyId, dutyMode, i + 1))
+                AutoDutyConfig("Meta.Unsynced", tostring(dutyMode ~= "Support"))
+                AutoDutyConfig("Meta.DutyModeEnum", dutyMode)
                 AutoDutyRun(duty.dutyId, 1, true)
 
                 WaitForCondition("BoundByDuty", true)
@@ -274,7 +267,7 @@ for i = 0, 12 do
     end
 end
 
-Echo(string.format("%s Wondrous Tails script completed successfully..!!"), LogPrefix)
+Echo("Wondrous Tails script completed successfully..!!", LogPrefix)
 LogInfo(string.format("%s Wondrous Tails script completed successfully..!!", LogPrefix))
 
 --============================== END =============================--
