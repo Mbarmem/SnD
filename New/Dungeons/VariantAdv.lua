@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
-description: The Merchant's Tale: Abridged (Advanced Variant Dungeon) Farm
+version: 2.0.1
+description: The Merchant's Tale: Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - AutoDuty
 - Automaton
@@ -66,6 +66,33 @@ Zones = {
     },
 }
 
+----------------
+--    Jobs    --
+----------------
+
+TankJobIds = {
+    [19] = true, -- Paladin
+    [21] = true, -- Warrior
+    [32] = true, -- Dark Knight
+    [37] = true, -- Gunbreaker
+}
+
+MeleeJobIds = {
+    [20] = true, -- Monk
+    [22] = true, -- Dragoon
+    [30] = true, -- Ninja
+    [34] = true, -- Samurai
+    [39] = true, -- Reaper
+    [41] = true, -- Viper
+}
+
+HealerJobIds = {
+    [24] = true, -- White Mage
+    [28] = true, -- Scholar
+    [33] = true, -- Astrologian
+    [40] = true, -- Sage
+}
+
 --=========================== FUNCTIONS ==========================--
 
 ----------------
@@ -78,8 +105,40 @@ function RotationON()
     Wait(0.5)
 end
 
+function GetAIVPreset()
+    local jobId = GetClassJobId()
+
+    if not jobId then
+        LogInfo(string.format("%s Unable to determine job; leaving the current BossMod preset selected.", LogPrefix))
+        return nil
+    end
+
+    if TankJobIds[jobId] then
+        return "AIV(T)"
+    end
+
+    if MeleeJobIds[jobId] then
+        return "AIV(M)"
+    end
+
+    if HealerJobIds[jobId] then
+        return "AIV(R)"
+    end
+
+    -- Casters and physical ranged jobs use the ranged preset.
+    return "AIV(R)"
+end
+
 function AiON()
-    LogInfo(string.format("%s Enabling BattleMod AI...", LogPrefix))
+    local preset = GetAIVPreset()
+
+    if preset then
+        LogInfo(string.format("%s Selecting BossMod preset %s...", LogPrefix, preset))
+        Execute(string.format("/vbmai set %s", preset))
+        Wait(0.5)
+    end
+
+    LogInfo(string.format("%s Enabling BossMod AI...", LogPrefix))
     Execute("/vbmai on")
     Wait(0.5)
 end
