@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - AutoDuty
@@ -134,7 +134,7 @@ function AiON()
 
     if preset then
         LogInfo(string.format("%s Selecting BossMod preset %s...", LogPrefix, preset))
-        Execute(string.format("/vbmai set %s", preset))
+        Execute(string.format("/vbm ar set %s", preset))
         Wait(0.5)
     end
 
