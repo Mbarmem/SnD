@@ -241,19 +241,60 @@ end
 
 function DoTournamentMatches()
     LogInfo(string.format("%s Starting tournament matches...", LogPrefix))
-    PlayMatchesAgainst("Flichoirel the Lordling", TournamentMatches)
+    return PlayMatchesAgainst("Flichoirel the Lordling", TournamentMatches)
 end
 
 -----------------
 --    Triad    --
 -----------------
 
--- Saucy talks to the NPC for every match, but only when the character is close: stopping 3y
--- out (2.66-2.81y) got "No Triple Triad NPC nearby ... Move closer". Our own Interact is
--- ignored by these NPCs even at 0.66y, so we never talk to them; we only answer the menu.
+-- Stopping 3y out leaves the player too far from the NPC. The challenge menu uses
+-- SelectIconString, not SelectString, so the script opens and accepts the first one itself.
 NpcStopDistance  = 1.5
 MatchIdleSeconds = 15
 MatchStartGrace  = 30
+MatchMinTimeout  = 30 * 60
+MatchSecondsEach = 120 -- matches ran about 55-60s each on client 2
+BattleHallQueueTimeout = 60
+
+function AcceptChallengeMenu()
+    if IsAddonReady("SelectIconString") then
+        Execute("/callback SelectIconString true 0") -- Triple Triad Challenge
+        return true
+    end
+
+    if IsAddonReady("SelectString") then
+        Execute("/callback SelectString true 0") -- Triple Triad Challenge
+        return true
+    end
+
+    return false
+end
+
+-- Opens and accepts the first challenge; Saucy plays it and starts the matches after it.
+function StartChallenge(npcName)
+    for attempt = 1, 3 do
+        Interact(npcName)
+
+        local start = os.time()
+        repeat
+            if AcceptChallengeMenu() then
+                Wait(1)
+                return true
+            end
+
+            if IsAddonReady("Talk") then
+                Execute("/click Talk Click")
+            end
+            Wait(0.5)
+        until (os.time() - start) >= 4
+
+        LogInfo(string.format("%s %s did not open a challenge menu (attempt %d/3).", LogPrefix, npcName, attempt))
+    end
+
+    LogInfo(string.format("%s Could not start a challenge with %s; skipping matches.", LogPrefix, npcName))
+    return false
+end
 
 function PlayMatchesAgainst(npcName, matches)
     WaitForPlayer()
@@ -262,18 +303,26 @@ function PlayMatchesAgainst(npcName, matches)
 
     if not Target(npcName) then
         LogInfo(string.format("%s Could not target %s, skipping matches.", LogPrefix, npcName))
-        return
+        return false
     end
 
+    -- Enable Saucy before the first challenge: the run that worked had Saucy on before the
+    -- deck window opened, and none has shown it taking over a window that was already open.
     Execute("/saucy tt play " .. matches)
     Execute("/saucy tt go")
 
+    if not StartChallenge(npcName) then
+        Execute("/saucy tt stop")
+        return false
+    end
+
     -- Saucy re-challenges between matches, so a short idle gap is not the end; a long one is.
     -- Allow a longer wait before the first match, since nothing may be on screen yet.
+    local overallTimeout = math.max(MatchMinTimeout, matches * MatchSecondsEach)
+    local matchStart = os.time()
     local lastBusy = os.time() + (MatchStartGrace - MatchIdleSeconds)
     repeat
-        if IsAddonReady("SelectString") then
-            Execute("/callback SelectString true 0") -- Triple Triad Challenge
+        if AcceptChallengeMenu() then
             lastBusy = os.time()
         elseif IsAddonReady("Talk") then
             Execute("/click Talk Click")
@@ -282,15 +331,23 @@ function PlayMatchesAgainst(npcName, matches)
             lastBusy = os.time()
         end
         Wait(1)
-    until (os.time() - lastBusy) >= MatchIdleSeconds
+    until (os.time() - lastBusy) >= MatchIdleSeconds or (os.time() - matchStart) >= overallTimeout
+
+    if (os.time() - matchStart) >= overallTimeout then
+        LogInfo(string.format("%s Timed out after %d seconds while playing %s; stopping Saucy.", LogPrefix, overallTimeout, npcName))
+        Execute("/saucy tt stop") -- otherwise Saucy keeps playing and the leave is refused mid-match
+        WaitForPlayer()
+        return false
+    end
 
     LogInfo(string.format("%s Matches against %s finished.", LogPrefix, npcName))
     WaitForPlayer()
+    return true
 end
 
 function DoRegularTT()
     LogInfo(string.format("%s Starting regular Triple Triad...", LogPrefix))
-    PlayMatchesAgainst("Nell Half-full", RegularMatches)
+    return PlayMatchesAgainst("Nell Half-full", RegularMatches)
 end
 
 ----------------
@@ -299,25 +356,39 @@ end
 
 function BattleHall()
     LogInfo(string.format("%s Entering Battle Hall...", LogPrefix))
-    DFQueueDuty(195) -- The Triple Triad Battlehall
+    for attempt = 1, 2 do
+        DFQueueDuty(195) -- The Triple Triad Battlehall
+        local queueStart = os.time()
 
-    while not IsBoundByDuty() do
-        Wait(1)
-        if IsAddonReady("ContentsFinderConfirm") then
+        repeat
             Wait(1)
-            Execute("/click ContentsFinderConfirm Commence")
+            if IsAddonReady("ContentsFinderConfirm") then
+                Wait(1)
+                Execute("/click ContentsFinderConfirm Commence")
+            end
+        until IsBoundByDuty() or (os.time() - queueStart) >= BattleHallQueueTimeout
+
+        if IsBoundByDuty() then
+            return true
         end
+
+        LogInfo(string.format("%s Battle Hall queue attempt %d/2 timed out.", LogPrefix, attempt))
     end
+
+    LogInfo(string.format("%s Could not enter Battle Hall after two queue attempts.", LogPrefix))
+    return false
 end
 
 --=========================== EXECUTION ==========================--
 
 SelectPlayMode()
+local completed = true
 
 if not PlayTournament and not PlayRegular then
     LogInfo(string.format("%s Nothing to do. Enable PlayRegular or PlayTournament.", LogPrefix))
 else
-    if not IsInZone(579) then
+    local inBattleHall = IsInZone(579)
+    if not inBattleHall then
 
         if PlayTournament then
             Teleport("Entrance & Card Squares")
@@ -327,25 +398,38 @@ else
             ClaimTournamentRewards()
         end
 
-        BattleHall()
+        inBattleHall = BattleHall()
     end
 
-    WaitForPlayer()
+    if not inBattleHall then
+        completed = false
+    else
+        WaitForPlayer()
 
-    if PlayTournament then
-        DoTournamentMatches()
+        if PlayTournament then
+            completed = DoTournamentMatches() and completed
+        end
+
+        if PlayRegular then
+            completed = DoRegularTT() and completed
+        end
+
+        if LeaveInstance() then
+            completed = WaitForCondition("BoundByDuty", false) and completed
+        else
+            LogInfo(string.format("%s Could not leave Battle Hall.", LogPrefix))
+            completed = false
+        end
+        WaitForPlayer()
     end
-
-    if PlayRegular then
-        DoRegularTT()
-    end
-
-    LeaveInstance()
-    WaitForCondition("BoundByDuty", false)
-    WaitForPlayer()
 end
 
-Echo("Triple Triad script completed successfully..!!", LogPrefix)
-LogInfo(string.format("%s Triple Triad script completed successfully..!!", LogPrefix))
+if completed then
+    Echo("Triple Triad script completed successfully..!!", LogPrefix)
+    LogInfo(string.format("%s Triple Triad script completed successfully..!!", LogPrefix))
+else
+    Echo("Triple Triad script finished with errors or skipped matches.", LogPrefix)
+    LogInfo(string.format("%s Triple Triad script finished with errors or skipped matches.", LogPrefix))
+end
 
 --============================== END =============================--
