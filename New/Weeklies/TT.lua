@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.0.0
+version: 3.0.1
 description: Triple Triad - A barebones script for weeklies
 plugin_dependencies:
 - Lifestream
@@ -274,11 +274,20 @@ end
 -- Opens and accepts the first challenge; Saucy plays it and starts the matches after it.
 function StartChallenge(npcName)
     for attempt = 1, 3 do
+        if IsPlayingMiniGame() then
+            return true
+        end
+
         Interact(npcName)
 
         local start = os.time()
         repeat
-            if AcceptChallengeMenu() then
+            -- Without YesAlready, accept the challenge menu ourselves. With it enabled,
+            -- YesAlready can consume that menu before this script sees it; the minigame
+            -- transition is then the authoritative confirmation that the challenge began.
+            if IsPlayingMiniGame() then
+                return true
+            elseif AcceptChallengeMenu() then
                 Wait(1)
                 return true
             end
