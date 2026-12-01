@@ -165,6 +165,7 @@ function PlayBoard(board, teamId, difficultyId)
             LogInfo(string.format("%s Not back in Central Shroud before board %d..!!", LogPrefix, board))
             return false
         end
+
         Wait(1)
     end
 
@@ -185,6 +186,7 @@ function PlayBoard(board, teamId, difficultyId)
             LogInfo(string.format("%s Board %d timed out after %d minutes..!!", LogPrefix, board, TimeoutMinutes))
             return false
         end
+
         Wait(PollSeconds)
         elapsed = elapsed + PollSeconds
     end
