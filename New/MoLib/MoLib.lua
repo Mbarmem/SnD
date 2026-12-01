@@ -487,7 +487,6 @@ function GetIpcSubscriber(name, typeNames)
     local pluginInterface = Svc.PluginInterface
     local genericMethod
 
-    -- GetIpcSubscriber has one overload per generic arity; the one wanted takes just the gate name
     for method in luanet.each(pluginInterface:GetType():GetMethods()) do
         if method.Name == "GetIpcSubscriber"
             and method.IsGenericMethodDefinition
@@ -574,6 +573,7 @@ function WaitForIpc(name, typeNames, timeout)
         end
         Wait(1)
     end
+
     LogDebug(string.format("[MoLib] IPC '%s' is registered", name))
     return true
 end
@@ -2345,6 +2345,36 @@ function HasPlugin(name)
     end
     LogDebug(string.format("[MoLib] Plugin '%s' not found in InstalledPlugins list", name))
     return false
+end
+
+--------------------------------------------------------------------
+
+--- Waits until a given plugin is loaded, or unloaded, e.g. after toggling a collection
+--- @param name string         the internal name of the plugin to wait for
+--- @param loaded boolean?     [optional] true waits for the plugin to load, false for it to unload (default true)
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if the plugin reached the state within the timeout, false if timed out
+--- @overload fun(name: string): boolean
+--- @overload fun(name: string, loaded: boolean): boolean
+function WaitForPlugin(name, loaded, timeout)
+    if loaded == nil then
+        loaded = true
+    end
+
+    timeout = timeout or 60
+    local startTime = os.time()
+    LogDebug(string.format("[MoLib] Waiting for plugin '%s' to be %s...", name, loaded and "loaded" or "unloaded"))
+
+    while HasPlugin(name) ~= loaded do
+        if (os.time() - startTime) >= timeout then
+            LogDebug(string.format("[MoLib] WaitForPlugin('%s') timed out after %.0f seconds", name, timeout))
+            return false
+        end
+        Wait(1)
+    end
+
+    LogDebug(string.format("[MoLib] Plugin '%s' is %s", name, loaded and "loaded" or "unloaded"))
+    return true
 end
 
 --------------------------------------------------------------------
