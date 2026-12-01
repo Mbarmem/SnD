@@ -432,6 +432,154 @@ end
 
 --============================= IPC ==============================--
 
+--==============--
+--    Custom    --
+--==============--
+
+--- Short names accepted by GetIpcSubscriber, mapped to the .NET types they stand for
+IpcTypes = {
+    bool   = "System.Boolean",
+    int    = "System.Int32",
+    uint   = "System.UInt32",
+    float  = "System.Single",
+    double = "System.Double",
+    string = "System.String",
+}
+
+--- Subscribers already built, keyed by gate name and type list
+IpcSubscribers = {}
+
+--------------------------------------------------------------------
+
+--- Builds a .NET Type[] from a list of short or full type names
+--- @param typeNames string[]    e.g. { int, bool }
+--- @return userdata? types      the Type[] array, or nil if a name could not be resolved
+function BuildTypeArray(typeNames)
+    local typeType = luanet.ctype(luanet.import_type("System.Type"))
+    local array    = luanet.import_type("System.Array").CreateInstance(typeType, #typeNames)
+
+    for i, typeName in ipairs(typeNames) do
+        local fullName = IpcTypes[typeName] or typeName
+        local proxy    = luanet.import_type(fullName)
+        if not proxy then
+            LogDebug(string.format("[MoLib] BuildTypeArray: unknown type '%s'", fullName))
+            return nil
+        end
+        array:SetValue(luanet.ctype(proxy), i - 1)
+    end
+
+    return array
+end
+
+--------------------------------------------------------------------
+
+--- Returns a Dalamud IPC subscriber for any plugin's call gate
+--- The type list is the gate's generic arguments in order: every argument type, then the return type
+--- @param name string              the call gate name, e.g. DeDo.IsRunning
+--- @param typeNames string[]       e.g. { bool } for a Func<bool>, { int, bool } for a Func<int, bool>
+--- @return userdata? subscriber    the ICallGateSubscriber, or nil if it could not be built
+function GetIpcSubscriber(name, typeNames)
+    local key = name .. "|" .. table.concat(typeNames, ",")
+    if IpcSubscribers[key] then
+        return IpcSubscribers[key]
+    end
+
+    local pluginInterface = Svc.PluginInterface
+    local genericMethod
+
+    -- GetIpcSubscriber has one overload per generic arity; the one wanted takes just the gate name
+    for method in luanet.each(pluginInterface:GetType():GetMethods()) do
+        if method.Name == "GetIpcSubscriber"
+            and method.IsGenericMethodDefinition
+            and method:GetGenericArguments().Length == #typeNames
+            and method:GetParameters().Length == 1 then
+            genericMethod = method
+            break
+        end
+    end
+
+    if not genericMethod then
+        LogDebug(string.format("[MoLib] GetIpcSubscriber: no overload with %d type arguments", #typeNames))
+        return nil
+    end
+
+    local types = BuildTypeArray(typeNames)
+    if not types then
+        return nil
+    end
+
+    local objectType = luanet.ctype(luanet.import_type("System.Object"))
+    local arguments  = luanet.import_type("System.Array").CreateInstance(objectType, 1)
+    arguments:SetValue(name, 0)
+
+    local subscriber = genericMethod:MakeGenericMethod(types):Invoke(pluginInterface, arguments)
+    if not subscriber then
+        LogDebug(string.format("[MoLib] GetIpcSubscriber: Dalamud returned no subscriber for '%s'", name))
+        return nil
+    end
+
+    IpcSubscribers[key] = subscriber
+    return subscriber
+end
+
+--------------------------------------------------------------------
+
+--- Checks if a plugin has registered a call gate function, i.e. it is loaded and calling it is safe
+--- @param name string           the call gate name
+--- @param typeNames string[]    the gate's generic arguments, as for GetIpcSubscriber
+--- @return boolean isReady      true if the call gate function is registered, false otherwise
+function IsIpcReady(name, typeNames)
+    local subscriber = GetIpcSubscriber(name, typeNames)
+    local isReady    = subscriber ~= nil and subscriber.HasFunction == true
+    LogDebug(string.format("[MoLib] IsIpcReady('%s'): %s", name, tostring(isReady)))
+    return isReady
+end
+
+--------------------------------------------------------------------
+
+--- Calls a plugin's call gate function, checking first that the plugin has registered it
+--- @param name string           the call gate name
+--- @param typeNames string[]    the gate's generic arguments, as for GetIpcSubscriber
+--- @param ... any               the arguments to pass
+--- @return any? result          the function's result, or nil when the gate is not available
+function CallIpc(name, typeNames, ...)
+    local subscriber = GetIpcSubscriber(name, typeNames)
+    if not subscriber or not subscriber.HasFunction then
+        LogDebug(string.format("[MoLib] CallIpc: '%s' is not registered", name))
+        return nil
+    end
+
+    local result = subscriber:InvokeFunc(...)
+    LogDebug(string.format("[MoLib] CallIpc('%s'): %s", name, tostring(result)))
+    return result
+end
+
+--------------------------------------------------------------------
+
+--- Waits until a plugin registers a call gate function, e.g. after its collection was enabled
+--- @param name string           the call gate name
+--- @param typeNames string[]    the gate's generic arguments, as for GetIpcSubscriber
+--- @param timeout number?       [optional] timeout in seconds (default 60)
+--- @return boolean success      true if the call gate was registered within the timeout, false if timed out
+--- @overload fun(name: string, typeNames: string[]): boolean
+function WaitForIpc(name, typeNames, timeout)
+    timeout = timeout or 60
+    local startTime = os.time()
+    LogDebug(string.format("[MoLib] Waiting for IPC '%s' to be registered...", name))
+
+    while not IsIpcReady(name, typeNames) do
+        if (os.time() - startTime) >= timeout then
+            LogDebug(string.format("[MoLib] WaitForIpc('%s') timed out after %.0f seconds", name, timeout))
+            return false
+        end
+        Wait(1)
+    end
+    LogDebug(string.format("[MoLib] IPC '%s' is registered", name))
+    return true
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Artisan    --
 --===============--
