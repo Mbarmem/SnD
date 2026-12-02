@@ -770,6 +770,203 @@ end
 
 --------------------------------------------------------------------
 
+--============--
+--    CaZo    --
+--============--
+
+--- Waits until CaZo is loaded and its IPC is registered, e.g. after its collection was enabled
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if IPC was registered within the timeout, false if timed out
+--- @overload fun(): boolean
+function WaitForCaZo(timeout)
+    return WaitForIpc("CaZo.IsRunning", { "bool" }, timeout)
+end
+
+--------------------------------------------------------------------
+
+--- Sets a configuration key-value pair for CaZo via IPC
+--- @param key string          the configuration key, e.g. Board, Runs, Team, CrucibleMode, Rotation, DodgeAi
+--- @param value any           the configuration value, e.g. 1, Farming, Standard
+--- @return boolean success    true if CaZo accepted the value, false if it was refused or CaZo is running
+function CaZoConfig(key, value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or tostring(value)
+    local success = CallIpc("CaZo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] CaZo config: %s = %s -> %s", tostring(key), text, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Gets a configuration value from CaZo via IPC
+--- @param key string       the configuration key
+--- @return string value    the configuration value, or an empty string for an unknown key
+function CaZoGetConfig(key)
+    local value = CallIpc("CaZo.GetConfig", { "string", "string" }, key) or ""
+    LogDebug(string.format("[MoLib] CaZo config %s: %s", tostring(key), value))
+    return value
+end
+
+--------------------------------------------------------------------
+
+--- Starts a CaZo run of the configured number of boards
+--- @return boolean success    true if the run started, false if refused (see CaZoStatus)
+function CaZoStart()
+    local success = CallIpc("CaZo.Start", { "bool" }) == true
+    LogDebug(string.format("[MoLib] CaZo start: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Stops the CaZo run
+--- @return boolean success    true if a run was stopped, false if nothing was running
+function CaZoStop()
+    local success = CallIpc("CaZo.Stop", { "bool" }) == true
+    LogDebug(string.format("[MoLib] CaZo stop: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Checks if a CaZo run is going
+--- @return boolean isRunning    true if a run is going, false otherwise
+function CaZoIsRunning()
+    local isRunning = CallIpc("CaZo.IsRunning", { "bool" }) == true
+    LogDebug(string.format("[MoLib] CaZo running: %s", tostring(isRunning)))
+    return isRunning
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves CaZo's status line, as its window shows it
+--- @return string status    the status line, or an empty string when CaZo is not loaded
+function CaZoStatus()
+    local status = CallIpc("CaZo.Status", { "string" }) or ""
+    LogDebug(string.format("[MoLib] CaZo status: %s", status))
+    return status
+end
+
+--------------------------------------------------------------------
+
+--- Checks if the last CaZo run ended with every board asked for played
+--- @return boolean completed    true if the run completed, false if it failed or was stopped
+function CaZoCompleted()
+    local completed = CallIpc("CaZo.Completed", { "bool" }) == true
+    LogDebug(string.format("[MoLib] CaZo completed: %s", tostring(completed)))
+    return completed
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves how many boards the Crucible entrance lists
+--- @return number count    the number of boards, or 0 when CaZo is not loaded
+function CaZoBoardCount()
+    local count = CallIpc("CaZo.BoardCount", { "int" }) or 0
+    LogDebug(string.format("[MoLib] CaZo board count: %d", count))
+    return count
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves a board's name by its place in the entrance's list
+--- @param position number    the boards place in the list, from 1
+--- @return string name       the boards name, or an empty string past the end
+function CaZoBoardName(position)
+    local name = CallIpc("CaZo.BoardName", { "int", "string" }, position) or ""
+    LogDebug(string.format("[MoLib] CaZo board %s: %s", tostring(position), name))
+    return name
+end
+
+--------------------------------------------------------------------
+
+--============--
+--    DeDo    --
+--============--
+
+--- Waits until DeDo is loaded and its IPC is registered, e.g. after its collection was enabled
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if IPC was registered within the timeout, false if timed out
+--- @overload fun(): boolean
+function WaitForDeDo(timeout)
+    return WaitForIpc("DeDo.IsRunning", { "bool" }, timeout)
+end
+
+--------------------------------------------------------------------
+
+--- Sets a configuration key-value pair for DeDo via IPC
+--- @param key string          the configuration key, e.g. Dungeon or PilgrimsTraverse.LastFloor
+--- @param value any           the configuration value, e.g. PilgrimsTraverse, 70, AtStart, Once
+--- @return boolean success    true if DeDo accepted the value, false if it was refused or DeDo is running
+function DeDoConfig(key, value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or tostring(value)
+    local success = CallIpc("DeDo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] DeDo config: %s = %s -> %s", tostring(key), text, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Gets a configuration value from DeDo via IPC
+--- @param key string       the configuration key
+--- @return string value    the configuration value, or an empty string for an unknown key
+function DeDoGetConfig(key)
+    local value = CallIpc("DeDo.GetConfig", { "string", "string" }, key) or ""
+    LogDebug(string.format("[MoLib] DeDo config %s: %s", tostring(key), value))
+    return value
+end
+
+--------------------------------------------------------------------
+
+--- Starts a DeDo run with the configured plan
+--- @return boolean success    true if the run started, false if refused (see DeDoStopReason)
+function DeDoStart()
+    local success = CallIpc("DeDo.Start", { "bool" }) == true
+    LogDebug(string.format("[MoLib] DeDo start: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Stops the DeDo run
+--- @return boolean success    true if a run was stopped, false if nothing was running
+function DeDoStop()
+    local success = CallIpc("DeDo.Stop", { "bool" }) == true
+    LogDebug(string.format("[MoLib] DeDo stop: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Checks if a DeDo run is going
+--- @return boolean isRunning    true if a run is going, false otherwise
+function DeDoIsRunning()
+    local isRunning = CallIpc("DeDo.IsRunning", { "bool" }) == true
+    LogDebug(string.format("[MoLib] DeDo running: %s", tostring(isRunning)))
+    return isRunning
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves why the last DeDo run stopped, or why a start was refused
+--- @return string reason    the reason, or an empty string while running and before any run
+function DeDoStopReason()
+    local reason = CallIpc("DeDo.StopReason", { "string" }) or ""
+    LogDebug(string.format("[MoLib] DeDo stop reason: %s", reason))
+    return reason
+end
+
+--------------------------------------------------------------------
+
+--- Checks if the last DeDo run stopped done as asked, out after its last floor
+--- @return boolean completed    true if the run completed, false if it failed or was stopped
+function DeDoCompleted()
+    local completed = CallIpc("DeDo.Completed", { "bool" }) == true
+    LogDebug(string.format("[MoLib] DeDo completed: %s", tostring(completed)))
+    return completed
+end
+
+--------------------------------------------------------------------
+
 --==================--
 --    Lifestream    --
 --==================--
