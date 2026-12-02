@@ -301,7 +301,7 @@ end
 
 --------------------------------------------------------------------
 
---- Returns the current player's character name
+--- Returns the character name of the current player
 --- @return string|nil name    the character name, or nil if unavailable
 function GetCharacterName()
     local name = Entity and Entity.Player and Entity.Player.Name
@@ -315,7 +315,7 @@ end
 
 --------------------------------------------------------------------
 
---- Returns the current player's class/job ID, or compares it with a given ID
+--- Returns the class/job ID of the current player, or compares it with a given ID
 --- @param id number?                    [optional] job ID to compare against
 --- @return number|boolean|nil result    job ID if no compare ID is provided, boolean if comparing, or nil if unavailable
 --- @overload fun(): number|nil
@@ -414,7 +414,7 @@ end
 ---------------------------------------------------------------------
 
 --- Checks if the player is currently allowed to fly (false in zones/areas with no flying)
---- Player.CanFly reflects the currently summoned mount's flight capability, not just zone
+--- Player.CanFly reflects the flight capability of the currently summoned mount, not just zone
 --- unlocks - always call Mount() and let it land before checking this, or it reports false
 --- even in flying zones. Short-circuits via CanMount() since flying is impossible wherever
 --- mounting itself is disallowed.
@@ -473,8 +473,8 @@ end
 
 --------------------------------------------------------------------
 
---- Returns a Dalamud IPC subscriber for any plugin's call gate
---- The type list is the gate's generic arguments in order: every argument type, then the return type
+--- Returns a Dalamud IPC subscriber for the call gate of any plugin
+--- The type list is the generic arguments of the gate in order: every argument type, then the return type
 --- @param name string              the call gate name, e.g. DeDo.IsRunning
 --- @param typeNames string[]       e.g. { bool } for a Func<bool>, { int, bool } for a Func<int, bool>
 --- @return userdata? subscriber    the ICallGateSubscriber, or nil if it could not be built
@@ -525,7 +525,7 @@ end
 
 --- Checks if a plugin has registered a call gate function, i.e. it is loaded and calling it is safe
 --- @param name string           the call gate name
---- @param typeNames string[]    the gate's generic arguments, as for GetIpcSubscriber
+--- @param typeNames string[]    the generic arguments of the gate, as for GetIpcSubscriber
 --- @return boolean isReady      true if the call gate function is registered, false otherwise
 function IsIpcReady(name, typeNames)
     local subscriber = GetIpcSubscriber(name, typeNames)
@@ -536,11 +536,11 @@ end
 
 --------------------------------------------------------------------
 
---- Calls a plugin's call gate function, checking first that the plugin has registered it
+--- Calls the call gate function of a plugin, checking first that the plugin has registered it
 --- @param name string           the call gate name
---- @param typeNames string[]    the gate's generic arguments, as for GetIpcSubscriber
+--- @param typeNames string[]    the generic arguments of the gate, as for GetIpcSubscriber
 --- @param ... any               the arguments to pass
---- @return any? result          the function's result, or nil when the gate is not available
+--- @return any? result          the result of the function, or nil when the gate is not available
 function CallIpc(name, typeNames, ...)
     local subscriber = GetIpcSubscriber(name, typeNames)
     if not subscriber or not subscriber.HasFunction then
@@ -557,7 +557,7 @@ end
 
 --- Waits until a plugin registers a call gate function, e.g. after its collection was enabled
 --- @param name string           the call gate name
---- @param typeNames string[]    the gate's generic arguments, as for GetIpcSubscriber
+--- @param typeNames string[]    the generic arguments of the gate, as for GetIpcSubscriber
 --- @param timeout number?       [optional] timeout in seconds (default 60)
 --- @return boolean success      true if the call gate was registered within the timeout, false if timed out
 --- @overload fun(name: string, typeNames: string[]): boolean
@@ -838,7 +838,7 @@ end
 
 --------------------------------------------------------------------
 
---- Retrieves CaZo's status line, as its window shows it
+--- Retrieves the CaZo status line, as its window shows it
 --- @return string status    the status line, or an empty string when CaZo is not loaded
 function CaZoStatus()
     local status = CallIpc("CaZo.Status", { "string" }) or ""
@@ -868,9 +868,9 @@ end
 
 --------------------------------------------------------------------
 
---- Retrieves a board's name by its place in the entrance's list
---- @param position number    the boards place in the list, from 1
---- @return string name       the boards name, or an empty string past the end
+--- Retrieves the name of a board by its place in the entrance list
+--- @param position number    the place of the board in the list, from 1
+--- @return string name       the name of the board, or an empty string past the end
 function CaZoBoardName(position)
     local name = CallIpc("CaZo.BoardName", { "int", "string" }, position) or ""
     LogDebug(string.format("[MoLib] CaZo board %s: %s", tostring(position), name))
@@ -1808,7 +1808,7 @@ end
 --------------------------------------------------------------------
 
 --- Teleports the player to their Inn room if they are not already in one of the Inn zones
---- Zone IDs: 177 (Limsa), 178 (Gridania), 179 (Ul'dah), 1205 (Solution Nine)
+--- Zone IDs: 177 (Limsa), 178 (Gridania), 179 (Uldah), 1205 (Solution Nine)
 --- @return nil
 function MoveToInn()
     local whereAmI = GetZoneID()
@@ -1827,7 +1827,7 @@ end
 --    Targets    --
 --===============--
 
---- Performs a case-insensitive "startsWith" comparison between two strings
+--- Performs a case-insensitive startsWith comparison between two strings
 --- Useful for partial name matching like in-game /target behavior
 --- @param fullString string       the full string to check
 --- @param partialString string    the prefix to compare against
@@ -1849,7 +1849,7 @@ end
 
 --- Attempts to acquire a target by (partial) name using in-game /target-like behavior
 --- Scans all entities (incl. BNpc/EventNpc), prefers exact > prefix > contains,
---- Retries setting target, and falls back to /target "Name" if needed.
+--- Retries setting target, and falls back to /target Name if needed.
 --- @param name string           the full or partial name of the target (prefix match, case-insensitive)
 --- @param maxRetries number?    [optional] maximum retry attempts (default 20)
 --- @param sleepTime  number?    [optional] wait time between retries in seconds (default 0.1)
@@ -2069,7 +2069,7 @@ end
 --- Retrieves the text of a node from a ready addon
 --- @param addonName string    the name of the addon to query
 --- @param ... any             additional parameters passed to addon:GetNode(...)
---- @return string text        the node's text as a string, or an empty string if the addon or node is not ready
+--- @return string text        the text of the node as a string, or an empty string if the addon or node is not ready
 function GetNodeText(addonName, ...)
     if not IsAddonReady(addonName) then
         LogDebug(string.format("[MoLib] GetNodeText('%s', ...): Addon not ready", addonName))
@@ -2194,7 +2194,7 @@ end
 
 --------------------------------------------------------------------
 
---- Teleports the player to the flag's zone if they are not already there
+--- Teleports the player to the zone of the flag if they are not already there
 --- @return nil
 function TeleportFlagZone()
     local flagZone = FlagZoneID()
@@ -2295,12 +2295,12 @@ end
 --- Calculates the FFXIV weather forecast target (0-99) for the 8-Eorzea-hour weather
 --- period containing the given timestamp. This is the same deterministic algorithm the
 --- game client uses internally, so it requires no network access or addon reads.
---- The canonical algorithm runs on uint32_t, where << and ~ truncate at 32 bits; Lua's
+--- The canonical algorithm runs on uint32_t, where << and ~ truncate at 32 bits; Lua
 --- integers are 64-bit and its bitwise ops do NOT auto-truncate, so each intermediate
 --- value must be masked with 0xFFFFFFFF to match - without it, calcBase grows past 32
 --- bits within a few years of the epoch and the result silently diverges from the real
---- in-game weather (confirmed live: produced "Gales" here when the real weather, and
---- every third-party tracker, said "Clouds").
+--- in-game weather (confirmed live: produced Gales here when the real weather, and
+--- every third-party tracker, said Clouds).
 --- @param unixSeconds number    real Unix timestamp to evaluate
 --- @return integer target       forecast target value, 0-99
 function GetWeatherForecastTarget(unixSeconds)
@@ -2320,7 +2320,7 @@ end
 --- Resolves the active Weather ID for a zone at a given time using its cumulative rate table.
 --- @param territoryId number       the Territory ID of the zone (see EorzeaWeatherRates)
 --- @param unixSeconds number?      [optional] real Unix timestamp to evaluate; defaults to now
---- @return integer? weatherId      the active weather's row ID, or nil if the zone is unknown
+--- @return integer? weatherId      the row ID of the active weather, or nil if the zone is unknown
 function GetCurrentWeatherId(territoryId, unixSeconds)
     unixSeconds = unixSeconds or os.time()
     local rates = EorzeaWeatherRates[territoryId]
@@ -2342,10 +2342,10 @@ end
 
 --------------------------------------------------------------------
 
---- Resolves the active weather's display name for a zone at a given time.
+--- Resolves the display name of the active weather for a zone at a given time.
 --- @param territoryId number       the Territory ID of the zone (see EorzeaWeatherRates)
 --- @param unixSeconds number?      [optional] real Unix timestamp to evaluate; defaults to now
---- @return string? weatherName     the active weather's name, or nil if unresolvable
+--- @return string? weatherName     the name of the active weather, or nil if unresolvable
 function GetCurrentWeatherName(territoryId, unixSeconds)
     local weatherId = GetCurrentWeatherId(territoryId, unixSeconds)
     return weatherId and WeatherName[weatherId] or nil
@@ -2354,10 +2354,10 @@ end
 --------------------------------------------------------------------
 
 --- Resolves the weather name from the previous 8-Eorzea-hour period for a zone.
---- Useful for fish that require a weather transition (e.g. "Rain after Clear Skies").
+--- Useful for fish that require a weather transition (e.g. Rain after Clear Skies).
 --- @param territoryId number       the Territory ID of the zone (see EorzeaWeatherRates)
 --- @param unixSeconds number?      [optional] real Unix timestamp to evaluate; defaults to now
---- @return string? weatherName     the previous period's weather name, or nil if unresolvable
+--- @return string? weatherName     the weather name of the previous period, or nil if unresolvable
 function GetPreviousWeatherName(territoryId, unixSeconds)
     unixSeconds = unixSeconds or os.time()
     return GetCurrentWeatherName(territoryId, unixSeconds - 1400) -- 8 Eorzea hours = 8 * 175s
@@ -2411,7 +2411,7 @@ end
 
 --------------------------------------------------------------------
 
---- Enables or disables "Unrestricted Party" mode via the global `Instances.DutyFinder` interface.
+--- Enables or disables Unrestricted Party mode via the global `Instances.DutyFinder` interface.
 --- @param enable boolean      whether to enable (true) or disable (false) unrestricted party mode.
 --- @return boolean success    true if successfully applied; false otherwise.
 function DFSetUnrestrictedParty(enable)
@@ -2428,7 +2428,7 @@ end
 
 --------------------------------------------------------------------
 
---- Enables or disables "Level Sync" mode via the global `Instances.DutyFinder` interface.
+--- Enables or disables Level Sync mode via the global `Instances.DutyFinder` interface.
 --- @param enable boolean      whether to enable (true) or disable (false) level sync.
 --- @return boolean success    true if successfully applied; false otherwise.
 function DFSetLevelSync(enable)
@@ -2519,7 +2519,7 @@ end
 
 --- Wrapper for /echo that safely converts and outputs any message type (string, number, boolean, etc)
 --- @param msg any               the message to output
---- @param echoprefix string?    [optional] prefix to prepend (default "[MoLib]")
+--- @param echoprefix string?    [optional] prefix to prepend (default [MoLib])
 --- @return nil
 --- @overload fun(msg: any): nil
 --- @overload fun(msg: any, echoprefix: string): nil
@@ -2657,14 +2657,14 @@ end
 
 --- Toggles a plugin collection on or off
 --- @class ToggleOptions
---- @field runAfterEnable? string        command to run after enabling the collection (e.g. "MacroChainer(Dailies)")
+--- @field runAfterEnable? string        command to run after enabling the collection (e.g. MacroChainer(Dailies))
 --- @field shouldRun? fun():boolean      function to decide whether to run the post-enable command
 
 --- @param collectionName string         the name of the collection to toggle
 --- @param opts? ToggleOptions           [optional] options table
---- @return string state                 one of: "Disabled", "Enabled", "Running"
---- @overload fun(collectionName: string): 'Disabled'|'Enabled'|'Running'
---- @overload fun(collectionName: string, opts: ToggleOptions): 'Disabled' | 'Enabled' | 'Running'
+--- @return string state                 one of: Disabled, Enabled, Running
+--- @overload fun(collectionName: string): string
+--- @overload fun(collectionName: string, opts: ToggleOptions): string
 function ToggleCollection(collectionName, opts)
     opts = opts or {}
 
@@ -2697,8 +2697,8 @@ end
 --    Macros    --
 --==============--
 
---- Resolves SND's internal IMacroScheduler through CLR reflection
---- SND does not expose the scheduler to Lua, so it is reached through the Plugin singleton's private service provider
+--- Resolves the internal SND IMacroScheduler through CLR reflection
+--- SND does not expose the scheduler to Lua, so it is reached through the private service provider of the Plugin singleton
 --- The resolved scheduler is cached in MacroScheduler; a failed lookup is cached too and never retried
 --- @return userdata? scheduler    the IMacroScheduler instance, or nil if it could not be resolved
 function GetMacroScheduler()
@@ -2792,7 +2792,7 @@ end
 --------------------------------------------------------------------
 
 --- Returns the names of every macro SND knows about, running or not
---- Reads SND's config, which is the same list the SND window shows, so a name can be checked before running it
+--- Reads the SND config, which is the same list the SND window shows, so a name can be checked before running it
 --- @return table names    a set of macro names keyed by name; empty when the list could not be read
 function GetKnownMacroNames()
     local names = {}
@@ -2838,10 +2838,10 @@ end
 --------------------------------------------------------------------
 
 --- Checks whether an SND macro with the given name is currently running
---- Matches on the exact macro name, since SND also lists internal helper entries such as "Temporary Macro"
+--- Matches on the exact macro name, since SND also lists internal helper entries such as Temporary Macro
 --- Returns false when the scheduler is unavailable, so check GetMacroScheduler before relying on the result
 --- @param macroName string     the exact name of the macro to look for
---- @return boolean running     true if the macro is present in SND's running macro list
+--- @return boolean running     true if the macro is present in the SND running macro list
 function IsMacroRunning(macroName)
     local scheduler = GetMacroScheduler()
     if not scheduler then
@@ -2875,7 +2875,7 @@ end
 --------------------------------------------------------------------
 
 --- Starts an SND macro and blocks until it is no longer running
---- Completion is detected through SND's own scheduler, so the macro does not need to echo anything
+--- Completion is detected through the SND scheduler itself, so the macro does not need to echo anything
 --- @class RunMacroOptions
 --- @field startTimeout? number     seconds to wait for the macro to appear as running (default 10)
 --- @field runTimeout? number       [optional] maximum seconds to let the macro run; it is stopped if exceeded
@@ -2983,7 +2983,7 @@ end
 
 --------------------------------------------------------------------
 
---- Returns the total count of a specific item in the player's inventory
+--- Returns the total count of a specific item in the inventory of the player
 --- Checks both regular inventory and collectables
 --- @param itemId number    the item ID to query
 --- @return number count    the total count of the item
@@ -3005,8 +3005,8 @@ end
 
 --------------------------------------------------------------------
 
---- Returns the total number of Triple Triad cards currently in the player's inventory
---- Scans all items in the Item sheet and matches those with category name "Triple Triad Card"
+--- Returns the total number of Triple Triad cards currently in the inventory of the player
+--- Scans all items in the Item sheet and matches those with category name Triple Triad Card
 --- Only counts cards physically present in inventory (unregistered or duplicate cards)
 --- @return number total    the total number of Triple Triad card items in inventory
 function CountTripleTriadCards()
@@ -3073,7 +3073,7 @@ end
 --    Repairs    --
 --===============--
 
---- Checks if any items in the player's inventory need repair below a given durability percentage
+--- Checks if any items in the inventory of the player need repair below a given durability percentage
 --- @param percentage number       the durability threshold to check against (0 - 100)
 --- @return boolean needsRepair    true if any items need repair, false otherwise
 function NeedsRepair(percentage)
@@ -3128,7 +3128,7 @@ end
 --    Materia    --
 --===============--
 
---- Returns the number of spiritbonded items in the player's inventory
+--- Returns the number of spiritbonded items in the inventory of the player
 --- @return number count    the count of spiritbonded items
 function CanExtractMateria()
     local bondedItems = Inventory.GetSpiritbondedItems()
@@ -3246,7 +3246,7 @@ end
 --==============--
 
 --- Retrieves a property value from an Excel sheet row by ID
---- @param sheetName string          the Excel sheet name (e.g., "ENpcResident", "PlaceName")
+--- @param sheetName string          the Excel sheet name (e.g., ENpcResident, PlaceName)
 --- @param id number                 the row ID to fetch
 --- @param property string           the property/column name to read from the row
 --- @return any|nil value            the property value if found, otherwise nil
@@ -3272,7 +3272,7 @@ end
 
 --------------------------------------------------------------------
 
---- Gets an NPC's name (Singular) from ENpcResident by ID
+--- Gets the name of an NPC (Singular) from ENpcResident by ID
 --- @param id number               the ENpcResident row ID
 --- @return string|nil name        the NPC singular name if found, otherwise nil
 --- @overload fun(id: number): string|nil
