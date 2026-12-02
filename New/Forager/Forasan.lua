@@ -1,11 +1,11 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Forasan - Script for Looping GBR and Artisan
 plugin_dependencies:
 - Artisan
-- GatherbuddyReborn
+- GatherBuddyReborn
 - Lifestream
 - vnavmesh
 dependencies:
