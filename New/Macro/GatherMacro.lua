@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Gather Macro - Macro for enabling or disabling Gather collection
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -11,25 +11,19 @@ dependencies:
 [[End Metadata]]
 --]=====]
 
---============================ CONSTANT ==========================--
+--=========================== VARIABLES ==========================--
 
 -------------------
---    Plugins    --
+--    General    --
 -------------------
 
-RequiredPlugins = {
-    "GatherbuddyReborn",
-    "AutoHook",
-    "vnavmesh",
-    "visland",
-    "PandorasBox",
-    "YesAlready",
-    "AutoRetainer"
-}
+LogPrefix = "[GatherMacro]"
 
 --=========================== EXECUTION ==========================--
 
 local status = ToggleCollection("Gather")
-Echo(string.format("|| Gather %s ||", status))
+
+Echo(string.format("|| Gather %s ||", status), LogPrefix)
+LogInfo(string.format("%s Gather collection: %s", LogPrefix, status))
 
 --============================== END =============================--
