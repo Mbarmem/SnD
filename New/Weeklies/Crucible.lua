@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.0
+version: 1.1.0
 description: Crucible - Boards 1 to 5 through CaZo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -42,11 +42,12 @@ configs:
 --    General    --
 -------------------
 
-Team             = Config.Get("Team")
-Difficulty       = Config.Get("Difficulty")
-TimeoutMinutes   = Config.Get("TimeoutMinutes")
-EnableCollection = Config.Get("EnableCollection")
-LogPrefix        = "[Crucible]"
+Team                = Config.Get("Team")
+Difficulty          = Config.Get("Difficulty")
+TimeoutMinutes      = Config.Get("TimeoutMinutes")
+EnableCollection    = Config.Get("EnableCollection")
+DisabledCollections = {}
+LogPrefix           = "[Crucible]"
 
 --=========================== CONSTANTS ==========================--
 
@@ -72,18 +73,45 @@ PollSeconds    = 5
 -----------------------
 
 function EnableRunCollection()
-    Execute(string.format("/xlenablecollection %s", EnableCollection))
+    local success
+    WasEnabled = IsCollectionEnabled(EnableCollection)
+    DisabledCollections, success = DisableOtherActivities(EnableCollection)
+
+    if WasEnabled == nil or not success then
+        LogInfo(string.format("%s Could not switch to the %s collection..!!", LogPrefix, EnableCollection))
+        return false
+    end
+
+    if not WaitForPlugin("BossMod", false, LoadTimeout) then
+        Echo("BossMod is still loaded by another collection, turn it off..!!", LogPrefix)
+        LogInfo(string.format("%s BossMod is still loaded by another collection, turn it off..!!", LogPrefix))
+        return false
+    end
+
+    if not SetCollection(EnableCollection, true, LoadTimeout) then
+        LogInfo(string.format("%s %s did not turn on..!!", LogPrefix, EnableCollection))
+        return false
+    end
 
     if not WaitForCaZo(LoadTimeout) then
         LogInfo(string.format("%s CaZo IPC not found, is %s using the IPC build..!!", LogPrefix, EnableCollection))
         return false
     end
 
+    if not WaitForPlugin("BossModReborn", true, LoadTimeout) then
+        LogInfo(string.format("%s BossModReborn did not load with %s..!!", LogPrefix, EnableCollection))
+        return false
+    end
+
     return true
 end
 
-function DisableRunCollection()
-    Execute(string.format("/xldisablecollection %s", EnableCollection))
+function RestoreRunCollections()
+    if WasEnabled == false then
+        SetCollection(EnableCollection, false, LoadTimeout)
+    end
+
+    RestoreCollections(DisabledCollections)
 end
 
 -------------------
@@ -203,7 +231,7 @@ function Finish(success)
         CaZoStop()
     end
 
-    DisableRunCollection()
+    RestoreRunCollections()
 
     if not success then
         LogInfo(string.format("%s Crucible script failed..!!", LogPrefix))
