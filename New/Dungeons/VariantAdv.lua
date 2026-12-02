@@ -297,6 +297,14 @@ function CharacterState.KillBoss()
 
     DeadStartedAt = nil
 
+    -- BossMod keeps Player.IsBusy true while it is casting. Check for a completed
+    -- encounter before requiring the player to be available, otherwise the script
+    -- can never advance to loot after the boss dies.
+    if CombatStarted and not IsInCombat() and (not boss or (boss.CurrentHp ~= nil and boss.CurrentHp <= 0)) then
+        SetState(CharacterState.LootChest)
+        return
+    end
+
     if not IsPlayerAvailable() then
         return
     end
@@ -335,11 +343,6 @@ function CharacterState.KillBoss()
         else
             Wait(1)
         end
-        return
-    end
-
-    if not IsInCombat() and (not boss or (boss.CurrentHp ~= nil and boss.CurrentHp <= 0)) then
-        SetState(CharacterState.LootChest)
         return
     end
 
