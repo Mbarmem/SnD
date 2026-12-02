@@ -98,7 +98,7 @@ function IsPlayerAvailable()
     return isAvailable
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently dead
 --- @return boolean isDead    true if player is dead; false otherwise
@@ -108,7 +108,7 @@ function IsDead()
     return isDead
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently mounted
 --- @return boolean isMounted    true if player is mounted; false otherwise
@@ -118,7 +118,7 @@ function IsMounted()
     return isMounted
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently crafting
 --- @return boolean isCrafting    true if player is crafting, false otherwise
@@ -128,7 +128,7 @@ function IsCrafting()
     return isCrafting
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently gathering
 --- @return boolean isGathering    true if player is gathering; false otherwise
@@ -138,7 +138,7 @@ function IsGathering()
     return isGathering
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently occupied in a mini-game
 --- @return boolean isMiniGame    true if player is playing a mini-game; false otherwise
@@ -148,7 +148,7 @@ function IsPlayingMiniGame()
     return isMiniGame
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently playing Lord of Verminion
 --- @return boolean isPlaying    true if player is playing Lord of Verminion; false otherwise
@@ -158,7 +158,7 @@ function IsPlayingLordOfVerminion()
     return isPlaying
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently in an occupied state
 --- @return boolean isOccupied    true if player is occupied; false otherwise
@@ -168,7 +168,7 @@ function IsOccupied()
     return isOccupied
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently in combat
 --- @return boolean isInCombat    true if player is in combat; false otherwise
@@ -178,7 +178,7 @@ function IsInCombat()
     return isInCombat
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Wrapper for Player.Entity.IsCasting
 --- @return boolean isCasting    true if player is casting, false otherwise
@@ -188,7 +188,7 @@ function IsPlayerCasting()
     return isCasting
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently occupied in a quest event (e.g. cutscene or interactive scene)
 --- @return boolean inQuestEvent    true if player is occupied in a quest event; false otherwise
@@ -198,7 +198,7 @@ function IsOccupiedInQuestEvent()
     return inQuestEvent
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently bound by duty
 --- @return boolean isBoundByDuty    true if player is bound by duty; false otherwise
@@ -208,7 +208,7 @@ function IsBoundByDuty()
     return isBoundByDuty
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently registered / waiting in the duty queue
 --- @return boolean inDutyQueue    true if in the duty queue; false otherwise
@@ -218,7 +218,7 @@ function IsInDutyQueue()
     return inDutyQueue
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently occupied in a cutscene
 --- @return boolean inCutscene    true if player is occupied in a cutscene; false otherwise
@@ -228,7 +228,7 @@ function IsOccupiedInCutScene()
     return inCutscene
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently fishing
 --- @return boolean isFishing    true if player is fishing; false otherwise
@@ -238,7 +238,7 @@ function IsFishing()
     return isFishing
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently between areas
 --- @return boolean isBetweenAreas    true if player is between areas; false otherwise
@@ -248,7 +248,7 @@ function IsBetweenAreas()
     return isBetweenAreas
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently jumping (e.g. launched by an aetherial lift)
 --- @return boolean isJumping    true if player is jumping; false otherwise
@@ -258,7 +258,7 @@ function IsJumping()
     return isJumping
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently occupied with the summoning bell
 --- @return boolean isSummoningBell    true if player is occupied with the summoning bell; false otherwise
@@ -268,7 +268,7 @@ function IsOccupiedSummoningBell()
     return isSummoningBell
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Waits until the player is available
 --- Continuously yields in short intervals until IsPlayerAvailable returns true
@@ -401,7 +401,7 @@ function GetStatusTimeRemaining(targetId)
     return nil
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently allowed to mount (false in zones with no mounting at all)
 --- @return boolean canMount    true if mounting is currently permitted; false otherwise
@@ -411,7 +411,7 @@ function CanMount()
     return canMount
 end
 
----------------------------------------------------------------------
+--------------------------------------------------------------------
 
 --- Checks if the player is currently allowed to fly (false in zones/areas with no flying)
 --- Player.CanFly reflects the flight capability of the currently summoned mount, not just zone
@@ -1760,13 +1760,13 @@ end
 --------------------------------------------------------------------
 
 --- Calculates the 3D Euclidean distance between two coordinate points
---- @param px1 number    X coordinate of the first point
---- @param py1 number    Y coordinate of the first point
---- @param pz1 number    Z coordinate of the first point
---- @param px2 number    X coordinate of the second point
---- @param py2 number    Y coordinate of the second point
---- @param pz2 number    Z coordinate of the second point
---- @return number distance the distance between the two points
+--- @param px1 number          X coordinate of the first point
+--- @param py1 number          Y coordinate of the first point
+--- @param pz1 number          Z coordinate of the first point
+--- @param px2 number          X coordinate of the second point
+--- @param py2 number          Y coordinate of the second point
+--- @param pz2 number          Z coordinate of the second point
+--- @return number distance    the distance between the two points
 function DistanceBetween(px1, py1, pz1, px2, py2, pz2)
     local dx = px2 - px1
     local dy = py2 - py1
@@ -2230,7 +2230,7 @@ function GetAetheryteName(zoneId)
     end
 end
 
---============================ WEATHER ============================--
+--============================ WEATHER ===========================--
 
 --===============--
 --    Weather    --
@@ -2475,7 +2475,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks whether the current party has exactly the requested number of members
---- @param requiredSize number    exact party size required
+--- @param requiredSize number         exact party size required
 --- @return boolean hasRequiredSize    true if the current party size matches
 function HasPartySize(requiredSize)
     local required = tonumber(requiredSize)
@@ -2527,66 +2527,6 @@ function Echo(msg, echoprefix)
     local prefix  = echoprefix or "[MoLib]"
     local message = (msg ~= nil) and tostring(msg) or "nil"
     Execute(string.format("/echo %s %s", prefix, message))
-end
-
---------------------------------------------------------------------
-
---- Checks if a given plugin is installed and loaded
---- @param name string         the internal name of the plugin to check
---- @return boolean success    true if the plugin is installed and loaded, false otherwise
-function HasPlugin(name)
-    for plugin in luanet.each(Svc.PluginInterface.InstalledPlugins) do
-        if plugin.InternalName == name and plugin.IsLoaded then
-            LogDebug(string.format("[MoLib] Plugin '%s' found in InstalledPlugins", name))
-            return true
-        end
-    end
-    LogDebug(string.format("[MoLib] Plugin '%s' not found in InstalledPlugins list", name))
-    return false
-end
-
---------------------------------------------------------------------
-
---- Waits until a given plugin is loaded, or unloaded, e.g. after toggling a collection
---- @param name string         the internal name of the plugin to wait for
---- @param loaded boolean?     [optional] true waits for the plugin to load, false for it to unload (default true)
---- @param timeout number?     [optional] timeout in seconds (default 60)
---- @return boolean success    true if the plugin reached the state within the timeout, false if timed out
---- @overload fun(name: string): boolean
---- @overload fun(name: string, loaded: boolean): boolean
-function WaitForPlugin(name, loaded, timeout)
-    if loaded == nil then
-        loaded = true
-    end
-
-    timeout = timeout or 60
-    local startTime = os.time()
-    LogDebug(string.format("[MoLib] Waiting for plugin '%s' to be %s...", name, loaded and "loaded" or "unloaded"))
-
-    while HasPlugin(name) ~= loaded do
-        if (os.time() - startTime) >= timeout then
-            LogDebug(string.format("[MoLib] WaitForPlugin('%s') timed out after %.0f seconds", name, timeout))
-            return false
-        end
-        Wait(1)
-    end
-
-    LogDebug(string.format("[MoLib] Plugin '%s' is %s", name, loaded and "loaded" or "unloaded"))
-    return true
-end
-
---------------------------------------------------------------------
-
---- Checks if all required plugins are installed and loaded
---- Iterates over the global RequiredPlugins list and verifies each one with HasPlugin
---- @return boolean success    true if all required plugins are enabled, false otherwise
-function AreAllPluginsEnabled()
-    for _, plugin in ipairs(RequiredPlugins) do
-        if not HasPlugin(plugin) then
-            return false
-        end
-    end
-    return true
 end
 
 --------------------------------------------------------------------
@@ -2655,40 +2595,277 @@ end
 
 --------------------------------------------------------------------
 
---- Toggles a plugin collection on or off
+--===============--
+--    Plugins    --
+--===============--
+
+--- Collections that load a boss plugin, so only one of them should be on at a time
+ActivityCollections = {
+    "Dailies",
+    "Weeklies",
+    "Fates",
+    "AutoDuty",
+    "Crucible",
+    "DeepDungeon",
+    "FieldOperations",
+    "PvP",
+    "TreasureMaps",
+    "Variant"
+}
+
+--------------------------------------------------------------------
+
+--- Checks if a given plugin is installed and loaded
+--- @param name string         the internal name of the plugin to check
+--- @return boolean success    true if the plugin is installed and loaded, false otherwise
+function HasPlugin(name)
+    for plugin in luanet.each(Svc.PluginInterface.InstalledPlugins) do
+        if plugin.InternalName == name and plugin.IsLoaded then
+            LogDebug(string.format("[MoLib] Plugin '%s' found in InstalledPlugins", name))
+            return true
+        end
+    end
+    LogDebug(string.format("[MoLib] Plugin '%s' not found in InstalledPlugins list", name))
+    return false
+end
+
+--------------------------------------------------------------------
+
+--- Waits until a given plugin is loaded, or unloaded, e.g. after toggling a collection
+--- @param name string         the internal name of the plugin to wait for
+--- @param loaded boolean?     [optional] true waits for the plugin to load, false for it to unload (default true)
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if the plugin reached the state within the timeout, false if timed out
+--- @overload fun(name: string): boolean
+--- @overload fun(name: string, loaded: boolean): boolean
+function WaitForPlugin(name, loaded, timeout)
+    if loaded == nil then
+        loaded = true
+    end
+
+    timeout = timeout or 60
+    local startTime = os.time()
+    LogDebug(string.format("[MoLib] Waiting for plugin '%s' to be %s...", name, loaded and "loaded" or "unloaded"))
+
+    while HasPlugin(name) ~= loaded do
+        if (os.time() - startTime) >= timeout then
+            LogDebug(string.format("[MoLib] WaitForPlugin('%s') timed out after %.0f seconds", name, timeout))
+            return false
+        end
+        Wait(1)
+    end
+
+    LogDebug(string.format("[MoLib] Plugin '%s' is %s", name, loaded and "loaded" or "unloaded"))
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Resolves the internal Dalamud ProfileManager through CLR reflection
+--- Dalamud does not expose plugin collections to plugins, so the manager is reached through its service container
+--- The result is cached in ProfileReader; a failed lookup is cached too and never retried
+--- @return table? reader    the manager with the properties needed to read it, or nil if it could not be resolved
+function GetProfileReader()
+    if ProfileReader or ProfileReaderFailed then
+        return ProfileReader
+    end
+
+    ProfileReaderFailed = true
+
+    local assembly    = Svc.PluginInterface:GetType().Assembly
+    local managerType = assembly:GetType("Dalamud.Plugin.Internal.Profiles.ProfileManager")
+    local profileType = assembly:GetType("Dalamud.Plugin.Internal.Profiles.Profile")
+    local serviceType = assembly:GetType("Dalamud.Service`1")
+    if not managerType or not profileType or not serviceType then
+        LogDebug("[MoLib] GetProfileReader: Dalamud types were not found")
+        return nil
+    end
+
+    local arrayProxy = luanet.import_type("System.Array")
+    local typeType   = luanet.ctype(luanet.import_type("System.Type"))
+    local objectType = luanet.ctype(luanet.import_type("System.Object"))
+
+    local types = arrayProxy.CreateInstance(typeType, 1)
+    types:SetValue(managerType, 0)
+
+    local closedType = serviceType:MakeGenericType(types)
+    local getMethod  = closedType and closedType:GetMethod("Get")
+    if not getMethod then
+        LogDebug("[MoLib] GetProfileReader: Dalamud service has no Get")
+        return nil
+    end
+
+    local manager = getMethod:Invoke(nil, arrayProxy.CreateInstance(objectType, 0))
+    if not manager then
+        LogDebug("[MoLib] GetProfileReader: ProfileManager is not available")
+        return nil
+    end
+
+    local reader = {
+        manager  = manager,
+        profiles = managerType:GetProperty("Profiles"),
+        busy     = managerType:GetProperty("IsBusy"),
+        name     = profileType:GetProperty("Name"),
+        enabled  = profileType:GetProperty("IsEnabled"),
+        default  = profileType:GetProperty("IsDefaultProfile"),
+    }
+
+    if not (reader.profiles and reader.busy and reader.name and reader.enabled and reader.default) then
+        LogDebug("[MoLib] GetProfileReader: a ProfileManager property is missing")
+        return nil
+    end
+
+    ProfileReader       = reader
+    ProfileReaderFailed = false
+    LogDebug("[MoLib] GetProfileReader: resolved Dalamud profile manager")
+    return ProfileReader
+end
+
+--------------------------------------------------------------------
+
+--- Checks if a plugin collection is on
+--- @param collectionName string    the name of the collection
+--- @return boolean? isEnabled      true if on, false if off, nil if it does not exist or could not be read
+function IsCollectionEnabled(collectionName)
+    local reader = GetProfileReader()
+    if not reader then
+        return nil
+    end
+
+    for profile in luanet.each(reader.profiles:GetValue(reader.manager)) do
+        if not reader.default:GetValue(profile) and reader.name:GetValue(profile) == collectionName then
+            local isEnabled = reader.enabled:GetValue(profile)
+            LogDebug(string.format("[MoLib] IsCollectionEnabled('%s'): %s", collectionName, tostring(isEnabled)))
+            return isEnabled
+        end
+    end
+
+    LogDebug(string.format("[MoLib] IsCollectionEnabled('%s'): no such collection", collectionName))
+    return nil
+end
+
+--------------------------------------------------------------------
+
+--- Turns a plugin collection on or off and waits until Dalamud has applied it
+--- @param collectionName string    the name of the collection
+--- @param enabled boolean          true to turn it on, false to turn it off
+--- @param timeout number?          [optional] timeout in seconds (default 90)
+--- @return boolean success         true once the collection is in the wanted state, false otherwise
+--- @overload fun(collectionName: string, enabled: boolean): boolean
+function SetCollection(collectionName, enabled, timeout)
+    local current = IsCollectionEnabled(collectionName)
+    if current == nil then
+        return false
+    end
+
+    if current ~= enabled then
+        Execute(string.format("/%s %s", enabled and "xlenablecollection" or "xldisablecollection", collectionName))
+    end
+
+    timeout = timeout or 90
+    local startTime = os.time()
+    local reader    = GetProfileReader()
+
+    while IsCollectionEnabled(collectionName) ~= enabled or reader.busy:GetValue(reader.manager) do
+        if (os.time() - startTime) >= timeout then
+            LogDebug(string.format("[MoLib] SetCollection('%s') timed out after %d seconds", collectionName, timeout))
+            return false
+        end
+        Wait(1)
+    end
+
+    LogDebug(string.format("[MoLib] Collection '%s' is %s", collectionName, enabled and "on" or "off"))
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Turns off every other activity collection that is on
+--- @param collectionName string    the activity collection to leave alone
+--- @return string[] disabled       the collections that were turned off, for RestoreCollections
+--- @return boolean success         true if none is left on, false otherwise
+function DisableOtherActivities(collectionName)
+    local disabled = {}
+
+    for _, name in ipairs(ActivityCollections) do
+        if name ~= collectionName and IsCollectionEnabled(name) then
+            table.insert(disabled, name)
+            if not SetCollection(name, false) then
+                return disabled, false
+            end
+        end
+    end
+
+    return disabled, true
+end
+
+--------------------------------------------------------------------
+
+--- Turns a list of collections back on
+--- @param collectionNames string[]    the collections, as returned by DisableOtherActivities
+--- @return boolean success            true if all of them are on, false otherwise
+function RestoreCollections(collectionNames)
+    local success = true
+
+    for _, name in ipairs(collectionNames) do
+        success = SetCollection(name, true) and success
+    end
+
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Toggles a plugin collection on or off, turning other activity collections off first when it is one
 --- @class ToggleOptions
---- @field runAfterEnable? string        command to run after enabling the collection (e.g. MacroChainer(Dailies))
---- @field shouldRun? fun():boolean      function to decide whether to run the post-enable command
+--- @field runAfterEnable? string        macro to run after enabling the collection (e.g. MacroChainer(Dailies))
+--- @field shouldRun? fun():boolean      function to decide whether to run the post-enable macro
+--- @field waitFor? string[]             plugins that must be loaded before the post-enable macro runs
 
 --- @param collectionName string         the name of the collection to toggle
 --- @param opts? ToggleOptions           [optional] options table
---- @return string state                 one of: Disabled, Enabled, Running
+--- @return string state                 one of: Disabled, Enabled, Running, Failed
 --- @overload fun(collectionName: string): string
 --- @overload fun(collectionName: string, opts: ToggleOptions): string
 function ToggleCollection(collectionName, opts)
     opts = opts or {}
 
-    if AreAllPluginsEnabled() then
-        Execute(string.format("/xldisablecollection %s", collectionName))
-        return "Disabled"
-    else
-        Execute(string.format("/xlenablecollection %s", collectionName))
-
-        local okToRun = true
-        if type(opts.shouldRun) == "function" then
-            okToRun = opts.shouldRun()
-        end
-
-        if okToRun and opts.runAfterEnable then
-            Execute("/snd")
-            repeat
-                Wait(1)
-            until AreAllPluginsEnabled()
-            Execute(string.format("/snd run %s", opts.runAfterEnable))
-            return "Running"
-        end
-        return "Enabled"
+    local isEnabled = IsCollectionEnabled(collectionName)
+    if isEnabled == nil then
+        return "Failed"
     end
+
+    if isEnabled then
+        return SetCollection(collectionName, false) and "Disabled" or "Failed"
+    end
+
+    for _, name in ipairs(ActivityCollections) do
+        if name == collectionName then
+            local _, success = DisableOtherActivities(collectionName)
+            if not success then
+                return "Failed"
+            end
+        end
+    end
+
+    if not SetCollection(collectionName, true) then
+        return "Failed"
+    end
+
+    for _, plugin in ipairs(opts.waitFor or {}) do
+        if not WaitForPlugin(plugin) then
+            return "Failed"
+        end
+    end
+
+    if opts.runAfterEnable and (type(opts.shouldRun) ~= "function" or opts.shouldRun()) then
+        Execute("/snd")
+        Wait(1)
+        Execute(string.format("/snd run %s", opts.runAfterEnable))
+        return "Running"
+    end
+
+    return "Enabled"
 end
 
 --------------------------------------------------------------------
@@ -2881,9 +3058,9 @@ end
 --- @field runTimeout? number       [optional] maximum seconds to let the macro run; it is stopped if exceeded
 --- @field pollInterval? number     seconds between running checks while waiting (default 1)
 
---- @param macroName string      the exact name of the macro to run
---- @param opts? RunMacroOptions [optional] options table
---- @return boolean success      true if the macro started and finished on its own
+--- @param macroName string         the exact name of the macro to run
+--- @param opts? RunMacroOptions    [optional] options table
+--- @return boolean success         true if the macro started and finished on its own
 --- @overload fun(macroName: string): boolean
 function RunMacroAndWait(macroName, opts)
     opts = opts or {}
