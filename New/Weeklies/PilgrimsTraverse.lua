@@ -46,37 +46,15 @@ LogPrefix         = "[PilgrimsTraverse]"
 --    Run    --
 ---------------
 
-Dungeon         = 4 -- DeepDungeonId.PilgrimsTraverse
-StartFloor      = 1
-LeaveAfterFloor = 70
-StartFresh      = true
-FreshOnce       = true
-StartOver       = false
-LoadTimeout     = 90
-PollSeconds     = 5
-
----------------
---    IPC    --
----------------
-
-DeDoGates = {
-    ConfigureRun     = { "int", "int", "int", "int", "bool", "bool", "bool", "bool" },
-    StartRun         = { "bool" },
-    StopRun          = { "bool" },
-    IsRunning        = { "bool" },
-    LastStopReason   = { "string" },
-    LastRunCompleted = { "bool" },
-}
+Dungeon     = "PilgrimsTraverse"
+StartFloor  = 1
+LastFloor   = 70
+ResetSave   = "AtStart"
+RunMode     = "Once"
+LoadTimeout = 90
+PollSeconds = 5
 
 --=========================== FUNCTIONS ==========================--
-
--------------------
---    Helpers    --
--------------------
-
-function DeDo(gate, ...)
-    return CallIpc("DeDo." .. gate, DeDoGates[gate], ...)
-end
 
 -----------------------
 --    Collections    --
@@ -94,7 +72,7 @@ function EnableRunCollection()
 
     Execute(string.format("/xlenablecollection %s", EnableCollection))
 
-    if not WaitForIpc("DeDo.IsRunning", DeDoGates.IsRunning, LoadTimeout) then
+    if not WaitForDeDo(LoadTimeout) then
         LogInfo(string.format("%s DeDo IPC not found, is %s using the IPC build..!!", LogPrefix, EnableCollection))
         return false
     end
@@ -120,19 +98,38 @@ end
 --    Main    --
 ----------------
 
+function ConfigureDeDo()
+    local settings = {
+        { "Dungeon",                 Dungeon    },
+        { Dungeon .. ".Save",        SaveSlot   },
+        { Dungeon .. ".StartFloor",  StartFloor },
+        { Dungeon .. ".LastFloor",   LastFloor  },
+        { Dungeon .. ".ResetSave",   ResetSave  },
+        { Dungeon .. ".RunMode",     RunMode    },
+    }
+
+    for _, setting in ipairs(settings) do
+        if not DeDoConfig(setting[1], setting[2]) then
+            LogInfo(string.format("%s DeDo refused %s = %s..!!", LogPrefix, setting[1], tostring(setting[2])))
+            return false
+        end
+    end
+
+    return true
+end
+
 function RunDeDo()
-    if DeDo("ConfigureRun", Dungeon, SaveSlot, StartFloor, LeaveAfterFloor, StartFresh, FreshOnce, StartOver) ~= true then
-        LogInfo(string.format("%s DeDo rejected the run settings..!!", LogPrefix))
+    if not ConfigureDeDo() then
         return false
     end
 
-    if DeDo("StartRun") ~= true then
-        LogInfo(string.format("%s DeDo did not start: %s..!!", LogPrefix, tostring(DeDo("LastStopReason"))))
+    if not DeDoStart() then
+        LogInfo(string.format("%s DeDo did not start: %s..!!", LogPrefix, DeDoStopReason()))
         return false
     end
 
     local elapsed = 0
-    while DeDo("IsRunning") == true do
+    while DeDoIsRunning() do
         if elapsed >= TimeoutMinutes * 60 then
             LogInfo(string.format("%s Timed out after %d minutes..!!", LogPrefix, TimeoutMinutes))
             return false
@@ -142,8 +139,8 @@ function RunDeDo()
         elapsed = elapsed + PollSeconds
     end
 
-    if DeDo("LastRunCompleted") ~= true then
-        LogInfo(string.format("%s DeDo stopped: %s..!!", LogPrefix, tostring(DeDo("LastStopReason"))))
+    if not DeDoCompleted() then
+        LogInfo(string.format("%s DeDo stopped: %s..!!", LogPrefix, DeDoStopReason()))
         return false
     end
 
@@ -151,8 +148,8 @@ function RunDeDo()
 end
 
 function Finish(success)
-    if DeDo("IsRunning") == true then
-        DeDo("StopRun")
+    if DeDoIsRunning() then
+        DeDoStop()
     end
 
     RestoreCollections()
@@ -168,7 +165,7 @@ end
 
 --=========================== EXECUTION ==========================--
 
-LogInfo(string.format("%s Starting Pilgrim's Traverse floors %d-%d.", LogPrefix, StartFloor, LeaveAfterFloor))
+LogInfo(string.format("%s Starting Pilgrim's Traverse floors %d-%d.", LogPrefix, StartFloor, LastFloor))
 
 if not EnableRunCollection() then
     Finish(false)
