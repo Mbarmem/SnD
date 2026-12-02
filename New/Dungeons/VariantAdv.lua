@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.1.1
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - AutoDuty
@@ -38,8 +38,11 @@ configs:
 
 RunsPlayed          = 0
 State               = nil
+StateStartedAt      = nil
 DeadStartedAt       = nil
-RecoverAfterDeath   = false
+EncounterEndedAt    = nil
+LootBaseline        = nil
+LootFinished        = false
 QueueInitialized    = false
 CombatStarted       = false
 RouteSelected       = false
@@ -64,6 +67,38 @@ Zones = {
         Id   = 1316,
         Name = "The Merchant's Tale",
     },
+}
+
+-------------------
+--    Objects    --
+-------------------
+
+BossName      = "Pari of Plenty"
+ChestName     = "Personal Spoils"
+LootItemId    = 50847 -- Corvosi brass, granted by every Personal Spoils
+ReturnPrompt  = "Return to the starting point"
+RaisePrompt   = "Accept Raise from"
+AbandonPrompt = "Abandon duty"
+
+--------------------
+--    Timeouts    --
+--------------------
+
+Timeouts = {
+    Home         = 120, -- Lifestream trip to the meeting point
+    Queue        = 300, -- meeting the partner, or waiting for the primary to queue
+    Enter        = 90,
+    Route        = 180,
+    Flow         = 10,  -- one Aetherial Flow interaction
+    Pull         = 180,
+    Fight        = 900,
+    Raise        = 30,  -- time left for a raise before returning to the start
+    Release      = 60,  -- time dead before leaving even without the return prompt
+    EncounterEnd = 15,  -- time left for the chest to spawn once combat ends
+    Loot         = 30,
+    LootConfirm  = 3,   -- one chest interaction
+    LeaveMenu    = 10,  -- time left for LeaveInstance before using the duty menu
+    Leave        = 60,
 }
 
 ----------------
@@ -142,12 +177,37 @@ end
 
 function SetState(newState)
     State = newState
+    StateStartedAt = os.time()
     QueueInitialized = false
     CombatStarted = false
     DeadStartedAt = nil
-    RecoverAfterDeath = false
+    EncounterEndedAt = nil
+    LootBaseline = nil
     RouteSelected = false
     LogInfo(string.format("%s State changed -> %s", LogPrefix, GetStateName(newState)))
+end
+
+function StateTimedOut(seconds)
+    return os.time() - StateStartedAt >= seconds
+end
+
+function FailRun(reason)
+    LogInfo(string.format("%s %s; leaving the instance.", LogPrefix, reason))
+    PathStop()
+    SetState(CharacterState.LeaveRun)
+end
+
+function WaitUntil(condition, timeout)
+    local deadline = os.time() + timeout
+
+    while not condition() do
+        if os.time() >= deadline then
+            return false
+        end
+        Wait(0.2)
+    end
+
+    return true
 end
 
 function GetStateName(state)
@@ -177,12 +237,91 @@ function IsPartnerReady()
     return true
 end
 
+function IsInArena()
+    return Entity.GetEntityByName(BossName) ~= nil or Entity.GetEntityByName(ChestName) ~= nil
+end
+
+function IsOutsideInstance()
+    return not IsInZone(Zones.MerchantTale.Id) and not IsBetweenAreas()
+end
+
+function GetPromptText()
+    local addon = Addons.GetAddon("SelectYesno")
+    local value = addon and addon.Exists and addon:GetAtkValue(0)
+    local text = value and value.ValueString or ""
+
+    if text == "" then
+        text = GetNodeText("SelectYesno", 1, 2) or ""
+    end
+
+    return (string.gsub(text, "%s+", " "))
+end
+
+function IsPrompt(prefix)
+    if not IsAddonReady("SelectYesno") then
+        return false
+    end
+
+    return string.find(GetPromptText(), prefix, 1, true) ~= nil
+end
+
+function AcceptPrompt(prefix)
+    if not IsPrompt(prefix) then
+        return false
+    end
+
+    Execute("/callback SelectYesno true 0")
+    Wait(1)
+    return true
+end
+
+function IsPartnerInCombat()
+    local partner = Entity.NearestOtherCharacter
+    return partner ~= nil and partner.IsInCombat == true
+end
+
+--- Leaves through the duty menu, for when the direct leave request is refused.
+function AbandonDuty()
+    if AcceptPrompt(AbandonPrompt) then
+        return
+    end
+
+    if not IsAddonReady("ContentsFinderMenu") then
+        Execute("/dfinder")
+        Wait(1)
+    end
+
+    if IsAddonReady("ContentsFinderMenu") then
+        Execute("/callback ContentsFinderMenu true 0")
+        Wait(1)
+        AcceptPrompt(AbandonPrompt)
+    end
+end
+
+function GoHome()
+    IPC.Lifestream.ExecuteCommand("auto")
+    Wait(1)
+
+    if WaitUntil(function() return not LifestreamIsBusy() and IsPlayerAvailable() end, Timeouts.Home) then
+        return true
+    end
+
+    LogInfo(string.format("%s Lifestream did not finish in time; retrying.", LogPrefix))
+    Execute("/li stop")
+    return false
+end
+
 ----------------
 --    Duty    --
 ----------------
 
 function CharacterState.QueueForDuty()
     if IsInZone(Zones.MerchantTale.Id) then
+        SetState(CharacterState.EnterVariant)
+        return
+    end
+
+    if not PrimaryPlayer and IsAddonReady("ContentsFinderConfirm") then
         SetState(CharacterState.EnterVariant)
         return
     end
@@ -196,18 +335,32 @@ function CharacterState.QueueForDuty()
             Repair(RepairThreshold)
         end
 
-        Teleport("auto")
-        WaitForLifestream()
-        WaitForPlayer()
-
-        while not IsPartnerReady() do
-            Wait(1)
+        if not GoHome() then
+            return
         end
 
         QueueInitialized = true
+        StateStartedAt = os.time()
     end
 
-    if PrimaryPlayer and not IsAddonReady("VVDFinder") then
+    if StateTimedOut(Timeouts.Queue) then
+        LogInfo(string.format("%s Timed out waiting to queue; returning to the meeting point.", LogPrefix))
+        SetState(CharacterState.QueueForDuty)
+        return
+    end
+
+    if not PrimaryPlayer then
+        if IsBoundByDuty() or IsBetweenAreas() then
+            SetState(CharacterState.EnterVariant)
+        end
+        return
+    end
+
+    if not IsPartnerReady() then
+        return
+    end
+
+    if not IsAddonReady("VVDFinder") then
         Execute("/hold CONTROL")
         Execute("/send L")
         Wait(1.5)
@@ -215,21 +368,15 @@ function CharacterState.QueueForDuty()
         Wait(1)
     end
 
-    if not PrimaryPlayer and IsAddonReady("ContentsFinderConfirm") then
-        Execute("/callback ContentsFinderConfirm Commence")
-        Wait(1)
-    end
-
-    if PrimaryPlayer and IsAddonReady("VVDFinder") then
+    if IsAddonReady("VVDFinder") then
         Execute("/callback VVDFinder true 12")
-        SetState(CharacterState.EnterVariant)
-    elseif not PrimaryPlayer and (IsBoundByDuty() or IsBetweenAreas()) then
         SetState(CharacterState.EnterVariant)
     end
 end
 
 function CharacterState.EnterVariant()
     if IsInZone(Zones.MerchantTale.Id) then
+        LootFinished = false
         SetState(CharacterState.StartRoute)
         return
     end
@@ -237,16 +384,32 @@ function CharacterState.EnterVariant()
     if WaitForAddon("ContentsFinderConfirm", 3) then
         Execute("/callback ContentsFinderConfirm Commence")
         Wait(2)
+        return
+    end
+
+    if StateTimedOut(Timeouts.Enter) and IsOutsideInstance() then
+        LogInfo(string.format("%s Timed out entering the instance; requeueing.", LogPrefix))
+        SetState(CharacterState.QueueForDuty)
     end
 end
 
 function CharacterState.StartRoute()
+    if IsInArena() then
+        SetState(CharacterState.KillBoss)
+        return
+    end
+
+    if StateTimedOut(Timeouts.Route) then
+        FailRun("Timed out starting the route")
+        return
+    end
+
     if not IsPlayerAvailable() then
         return
     end
 
-    if not IsPartnerReady() then
-        Wait(1)
+    -- The partner may already have taken the Aetherial Flow once the route is selected.
+    if not RouteSelected and not IsPartnerReady() then
         return
     end
 
@@ -262,112 +425,132 @@ function CharacterState.StartRoute()
     end
 
     if not RouteSelected then
-        Wait(1)
         return
     end
 
     if MoveToTarget("Aetherial Flow", 3) then
         Wait(0.3)
         Interact("Aetherial Flow")
-        Wait(5)
-        WaitForPlayer()
-        SetState(CharacterState.KillBoss)
+        WaitUntil(IsInArena, Timeouts.Flow)
     end
 end
 
 function CharacterState.KillBoss()
-    local boss = Entity.GetEntityByName("Pari of Plenty")
-
     if IsDead() then
         DeadStartedAt = DeadStartedAt or os.time()
+        EncounterEndedAt = nil
 
-        if os.time() - DeadStartedAt >= 30 and IsAddonReady("SelectYesno") then
-            while IsDead() and IsAddonReady("SelectYesno") do
-                Execute("/callback SelectYesno true 0")
-                Wait(0.1)
-            end
-
-            RecoverAfterDeath = true
-            Wait(1)
+        if AcceptPrompt(RaisePrompt) then
+            return
         end
 
-        Wait(1)
+        local deadFor = os.time() - DeadStartedAt
+        if deadFor >= Timeouts.Release or (deadFor >= Timeouts.Raise and AcceptPrompt(ReturnPrompt)) then
+            FailRun("Died without a raise")
+        end
         return
     end
 
     DeadStartedAt = nil
 
-    -- BossMod keeps Player.IsBusy true while it is casting. Check for a completed
-    -- encounter before requiring the player to be available, otherwise the script
-    -- can never advance to loot after the boss dies.
-    if CombatStarted and not IsInCombat() and (not boss or (boss.CurrentHp ~= nil and boss.CurrentHp <= 0)) then
+    if IsInCombat() then
+        CombatStarted = true
+        EncounterEndedAt = nil
+
+        if StateTimedOut(Timeouts.Fight) then
+            FailRun("The fight timed out")
+        end
+        return
+    end
+
+    -- Only the chest proves a kill; the boss also disappears on a wipe.
+    if Entity.GetEntityByName(ChestName) then
         SetState(CharacterState.LootChest)
         return
     end
 
-    if not IsPlayerAvailable() then
-        return
-    end
-
-    if RecoverAfterDeath then
-        if not IsPartnerReady() then
-            Wait(1)
+    if CombatStarted then
+        -- A raised player is out of combat until they act, while the partner may still be fighting.
+        if IsPartnerInCombat() and not StateTimedOut(Timeouts.Fight) then
+            EncounterEndedAt = nil
             return
         end
 
-        if MoveToTarget("Shortcut", 3) then
-            Wait(0.3)
-            Interact("Shortcut")
-            if WaitForAddon("SelectYesno", 3) then
-                Execute("/callback SelectYesno true 0")
-                Wait(1)
-            end
+        EncounterEndedAt = EncounterEndedAt or os.time()
 
-            WaitForPlayer()
-            RecoverAfterDeath = false
-            CombatStarted = false
-        else
-            Wait(1)
+        if os.time() - EncounterEndedAt >= Timeouts.EncounterEnd then
+            FailRun("Combat ended without Personal Spoils")
         end
         return
     end
 
-    if not IsPartnerReady() then
-        Wait(1)
+    if StateTimedOut(Timeouts.Pull) then
+        FailRun("The pull timed out")
         return
     end
 
-    if not CombatStarted then
-        if MoveToTarget("Pari of Plenty") or IsInCombat() or Target("Pari of Plenty") then
-            CombatStarted = true
-        else
-            Wait(1)
-        end
-        return
+    if IsPlayerAvailable() and IsPartnerReady() then
+        MoveToTarget(BossName)
     end
-
-    Wait(2)
 end
 
 function CharacterState.LootChest()
-    if IsPlayerAvailable() and MoveToTarget("Personal Spoils", 3) then
+    LootBaseline = LootBaseline or GetItemCount(LootItemId)
+
+    local function IsLooted()
+        return GetItemCount(LootItemId) > LootBaseline
+    end
+
+    if IsPlayerAvailable() and not IsLooted() and MoveToTarget(ChestName, 3) then
         Wait(0.3)
-        Interact("Personal Spoils")
-        Wait(1)
+        Interact(ChestName)
+        WaitUntil(IsLooted, Timeouts.LootConfirm)
+    end
+
+    if IsLooted() then
+        LootFinished = true
+        RunsPlayed = RunsPlayed + 1
+        LogInfo(string.format("%s Runs played: %s", LogPrefix, RunsPlayed))
         SetState(CharacterState.LeaveRun)
+        return
+    end
+
+    if StateTimedOut(Timeouts.Loot) then
+        LootFinished = true
+        FailRun("Personal Spoils could not be confirmed")
     end
 end
 
 function CharacterState.LeaveRun()
-    if not IsInZone(Zones.MerchantTale.Id) then
-        RunsPlayed = RunsPlayed + 1
-        LogInfo(string.format("%s Runs played: %s", LogPrefix, RunsPlayed))
+    if IsOutsideInstance() then
         SetState(CharacterState.QueueForDuty)
         return
     end
 
-    if IsPlayerAvailable() and LeaveInstance() then
-        Wait(1)
+    if not LootFinished and not IsDead() and not IsInCombat() and Entity.GetEntityByName(ChestName) then
+        SetState(CharacterState.LootChest)
+        return
+    end
+
+    if StateTimedOut(Timeouts.Leave) then
+        LogInfo(string.format("%s Still unable to leave the instance; retrying.", LogPrefix))
+        SetState(CharacterState.LeaveRun)
+        return
+    end
+
+    if IsDead() and AcceptPrompt(ReturnPrompt) then
+        return
+    end
+
+    if IsBetweenAreas() then
+        return
+    end
+
+    if StateTimedOut(Timeouts.LeaveMenu) and not IsInCombat() then
+        LogInfo(string.format("%s Still in the instance; leaving through the duty menu.", LogPrefix))
+        AbandonDuty()
+    else
+        LeaveInstance()
     end
 
     Wait(2)
@@ -375,11 +558,22 @@ end
 
 --=========================== EXECUTION ==========================--
 
+InDutyStates = {
+    [CharacterState.StartRoute] = true,
+    [CharacterState.KillBoss]   = true,
+    [CharacterState.LootChest]  = true,
+}
+
 RotationON()
 AiON()
 SetState(CharacterState.QueueForDuty)
 
 while true do
+    if InDutyStates[State] and IsOutsideInstance() then
+        LogInfo(string.format("%s No longer in the instance; requeueing.", LogPrefix))
+        SetState(CharacterState.QueueForDuty)
+    end
+
     State()
     Wait(1)
 end
