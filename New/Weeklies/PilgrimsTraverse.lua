@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.0
+version: 1.1.0
 description: Pilgrim's Traverse - Floors 1 to 70 through DeDo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -21,9 +21,6 @@ configs:
   EnableCollection:
     description: Collection holding DeDo and BossMod, enabled for the run.
     default: "DeepDungeon"
-  DisableCollection:
-    description: Collection holding BossModReborn, disabled for the run. Leave empty to skip.
-    default: "Weeklies"
 
 [[End Metadata]]
 --]=====]
@@ -34,11 +31,11 @@ configs:
 --    General    --
 -------------------
 
-SaveSlot          = Config.Get("SaveSlot")
-TimeoutMinutes    = Config.Get("TimeoutMinutes")
-EnableCollection  = Config.Get("EnableCollection")
-DisableCollection = Config.Get("DisableCollection")
-LogPrefix         = "[PilgrimsTraverse]"
+SaveSlot            = Config.Get("SaveSlot")
+TimeoutMinutes      = Config.Get("TimeoutMinutes")
+EnableCollection    = Config.Get("EnableCollection")
+DisabledCollections = {}
+LogPrefix           = "[PilgrimsTraverse]"
 
 --=========================== CONSTANTS ==========================--
 
@@ -61,16 +58,25 @@ PollSeconds = 5
 -----------------------
 
 function EnableRunCollection()
-    if DisableCollection and DisableCollection ~= "" then
-        Execute(string.format("/xldisablecollection %s", DisableCollection))
+    local success
+    WasEnabled = IsCollectionEnabled(EnableCollection)
+    DisabledCollections, success = DisableOtherActivities(EnableCollection)
 
-        if not WaitForPlugin("BossModReborn", false, LoadTimeout) then
-            LogInfo(string.format("%s BossModReborn is still loaded after disabling %s..!!", LogPrefix, DisableCollection))
-            return false
-        end
+    if WasEnabled == nil or not success then
+        LogInfo(string.format("%s Could not switch to the %s collection..!!", LogPrefix, EnableCollection))
+        return false
     end
 
-    Execute(string.format("/xlenablecollection %s", EnableCollection))
+    if not WaitForPlugin("BossModReborn", false, LoadTimeout) then
+        Echo("BossModReborn is still loaded by another collection, turn it off..!!", LogPrefix)
+        LogInfo(string.format("%s BossModReborn is still loaded by another collection, turn it off..!!", LogPrefix))
+        return false
+    end
+
+    if not SetCollection(EnableCollection, true, LoadTimeout) then
+        LogInfo(string.format("%s %s did not turn on..!!", LogPrefix, EnableCollection))
+        return false
+    end
 
     if not WaitForDeDo(LoadTimeout) then
         LogInfo(string.format("%s DeDo IPC not found, is %s using the IPC build..!!", LogPrefix, EnableCollection))
@@ -85,13 +91,12 @@ function EnableRunCollection()
     return true
 end
 
-function RestoreCollections()
-    Execute(string.format("/xldisablecollection %s", EnableCollection))
-    WaitForPlugin("BossMod", false, LoadTimeout)
-
-    if DisableCollection and DisableCollection ~= "" then
-        Execute(string.format("/xlenablecollection %s", DisableCollection))
+function RestoreRunCollections()
+    if WasEnabled == false then
+        SetCollection(EnableCollection, false, LoadTimeout)
     end
+
+    RestoreCollections(DisabledCollections)
 end
 
 ----------------
@@ -152,7 +157,7 @@ function Finish(success)
         DeDoStop()
     end
 
-    RestoreCollections()
+    RestoreRunCollections()
 
     if not success then
         LogInfo(string.format("%s Pilgrim's Traverse script failed..!!", LogPrefix))
