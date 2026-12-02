@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Fates Macro - Macro for enabling or disabling Fates collection
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -11,28 +11,19 @@ dependencies:
 [[End Metadata]]
 --]=====]
 
---============================ CONSTANT ==========================--
+--=========================== VARIABLES ==========================--
 
 -------------------
---    Plugins    --
+--    General    --
 -------------------
 
-RequiredPlugins = {
-    "RotationSolver",
-    "BossModReborn",
-    "vnavmesh",
-    "YesAlready",
-    "TextAdvance",
-    "AutoRetainer",
-    "SkipCutscene"
-}
+LogPrefix = "[FatesMacro]"
 
 --=========================== EXECUTION ==========================--
 
-local status = ToggleCollection("Fates", {
-    runAfterEnable = "MultiZoneFarming"
-})
+local status = ToggleCollection("Fates")
 
-Echo(string.format("|| Fates %s ||", status))
+Echo(string.format("|| Fates %s ||", status), LogPrefix)
+LogInfo(string.format("%s Fates collection: %s", LogPrefix, status))
 
 --============================== END =============================--
