@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Weeklies Macro - Macro for enabling or disabling Weeklies collection
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -11,28 +11,19 @@ dependencies:
 [[End Metadata]]
 --]=====]
 
---============================ CONSTANT ==========================--
+--=========================== VARIABLES ==========================--
 
 -------------------
---    Plugins    --
+--    General    --
 -------------------
 
-RequiredPlugins = {
-    "AutoDuty",
-    "RotationSolver",
-    "BossModReborn",
-    "vnavmesh",
-    "visland",
-    "Avarice",
-    "YesAlready",
-    "TextAdvance",
-    "SkipCutscene"
-}
+LogPrefix = "[WeekliesMacro]"
 
 --=========================== EXECUTION ==========================--
 
 local status = ToggleCollection("Weeklies", {
     runAfterEnable = "MacroChainer(Weeklies)",
+    waitFor = { "AutoDuty", "RotationSolver" },
     shouldRun = function()
         return (not Player.Bingo.HasWeeklyBingoJournal)
             or Player.Bingo.IsWeeklyBingoExpired
@@ -40,6 +31,7 @@ local status = ToggleCollection("Weeklies", {
     end
 })
 
-Echo(string.format("|| Weeklies %s ||", status))
+Echo(string.format("|| Weeklies %s ||", status), LogPrefix)
+LogInfo(string.format("%s Weeklies collection: %s", LogPrefix, status))
 
 --============================== END =============================--
