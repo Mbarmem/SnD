@@ -1979,9 +1979,10 @@ function Interact(name, maxRetries, sleepTime)
     sleepTime  = sleepTime or 0.1
 
     local success = Target(name, maxRetries, sleepTime)
-    if success and Entity.Target then
-        Entity.Target:Interact()
-        LogDebug(string.format("[MoLib] Interacted with -> %s", Entity.Target.Name))
+    local target = Entity.Target
+    if success and target then
+        target:Interact()
+        LogDebug(string.format("[MoLib] Interacted with -> %s", target.Name))
         Wait(sleepTime)
         return true
     end
