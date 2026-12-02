@@ -56,57 +56,16 @@ LogPrefix        = "[Crucible]"
 
 FirstBoard     = 1
 LastBoard      = 5
-BoardsPerRun   = 1
-Rotation       = 1 -- RotationPlugin.RotationSolverReborn
-Ai             = 1 -- DodgeAi.BossModReborn
+Runs           = 1
+Rotation       = "RotationSolverReborn"
+DodgeAi        = "BossModReborn"
 BeastmasterJob = 43
 CentralShroud  = 148
 Aetheryte      = "Bentbranch Meadows"
 LoadTimeout    = 90
 PollSeconds    = 5
 
--------------------
---    Choices    --
--------------------
-
-TeamIDs = {
-    Keep     = 0,
-    Leveling = 1,
-    Farming  = 2,
-}
-
-DifficultyIDs = {
-    ["Leave as it is"] = -1,
-    ["Standard"]       =  0,
-    ["First Degree"]   =  1,
-    ["Second Degree"]  =  2,
-    ["Third Degree"]   =  3,
-}
-
----------------
---    IPC    --
----------------
-
-CaZoGates = {
-    ConfigureRun     = { "int", "int", "int", "int", "int", "int", "bool" },
-    StartRun         = { "int", "bool" },
-    StopRun          = { "bool" },
-    IsRunning        = { "bool" },
-    BoardCount       = { "int" },
-    BoardName        = { "int", "string" },
-    Status           = { "string" },
-    LastRunCompleted = { "bool" },
-}
-
 --=========================== FUNCTIONS ==========================--
-
--------------------
---    Helpers    --
--------------------
-
-function CaZo(gate, ...)
-    return CallIpc("CaZo." .. gate, CaZoGates[gate], ...)
-end
 
 -----------------------
 --    Collections    --
@@ -115,7 +74,7 @@ end
 function EnableRunCollection()
     Execute(string.format("/xlenablecollection %s", EnableCollection))
 
-    if not WaitForIpc("CaZo.IsRunning", CaZoGates.IsRunning, LoadTimeout) then
+    if not WaitForCaZo(LoadTimeout) then
         LogInfo(string.format("%s CaZo IPC not found, is %s using the IPC build..!!", LogPrefix, EnableCollection))
         return false
     end
@@ -156,8 +115,27 @@ end
 --    Main    --
 ----------------
 
-function PlayBoard(board, teamId, difficultyId)
-    local name = tostring(CaZo("BoardName", board))
+function ConfigureCaZo()
+    local settings = {
+        { "Runs",         Runs                       },
+        { "Team",         Team                       },
+        { "CrucibleMode", (Difficulty:gsub(" ", "")) },
+        { "Rotation",     Rotation                   },
+        { "DodgeAi",      DodgeAi                    },
+    }
+
+    for _, setting in ipairs(settings) do
+        if not CaZoConfig(setting[1], setting[2]) then
+            LogInfo(string.format("%s CaZo refused %s = %s..!!", LogPrefix, setting[1], tostring(setting[2])))
+            return false
+        end
+    end
+
+    return true
+end
+
+function PlayBoard(board)
+    local name = CaZoBoardName(board)
 
     local startTime = os.time()
     while not (IsInZone(CentralShroud) and IsPlayerAvailable()) do
@@ -169,19 +147,19 @@ function PlayBoard(board, teamId, difficultyId)
         Wait(1)
     end
 
-    if CaZo("ConfigureRun", board, BoardsPerRun, teamId, difficultyId, Rotation, Ai) ~= true then
-        LogInfo(string.format("%s CaZo rejected the settings for board %d (%s)..!!", LogPrefix, board, name))
+    if not CaZoConfig("Board", board) then
+        LogInfo(string.format("%s CaZo refused board %d (%s)..!!", LogPrefix, board, name))
         return false
     end
 
     LogInfo(string.format("%s Starting board %d: %s.", LogPrefix, board, name))
-    if CaZo("StartRun", BoardsPerRun) ~= true then
-        LogInfo(string.format("%s CaZo did not start board %d: %s..!!", LogPrefix, board, tostring(CaZo("Status"))))
+    if not CaZoStart() then
+        LogInfo(string.format("%s CaZo did not start board %d: %s..!!", LogPrefix, board, CaZoStatus()))
         return false
     end
 
     local elapsed = 0
-    while CaZo("IsRunning") == true do
+    while CaZoIsRunning() do
         if elapsed >= TimeoutMinutes * 60 then
             LogInfo(string.format("%s Board %d timed out after %d minutes..!!", LogPrefix, board, TimeoutMinutes))
             return false
@@ -191,8 +169,8 @@ function PlayBoard(board, teamId, difficultyId)
         elapsed = elapsed + PollSeconds
     end
 
-    if CaZo("LastRunCompleted") ~= true then
-        LogInfo(string.format("%s Board %d did not complete: %s..!!", LogPrefix, board, tostring(CaZo("Status"))))
+    if not CaZoCompleted() then
+        LogInfo(string.format("%s Board %d did not complete: %s..!!", LogPrefix, board, CaZoStatus()))
         return false
     end
 
@@ -201,26 +179,18 @@ function PlayBoard(board, teamId, difficultyId)
 end
 
 function PlayBoards()
-    local teamId = TeamIDs[Team]
-    if not teamId then
-        LogInfo(string.format("%s Invalid team '%s' - defaulting to Farming.", LogPrefix, tostring(Team)))
-        teamId = TeamIDs.Farming
-    end
-
-    local difficultyId = DifficultyIDs[Difficulty]
-    if not difficultyId then
-        LogInfo(string.format("%s Invalid difficulty '%s' - defaulting to Standard.", LogPrefix, tostring(Difficulty)))
-        difficultyId = DifficultyIDs["Standard"]
-    end
-
-    local boardCount = CaZo("BoardCount") or 0
+    local boardCount = CaZoBoardCount()
     if boardCount < LastBoard then
         LogInfo(string.format("%s CaZo knows %d boards, %d needed..!!", LogPrefix, boardCount, LastBoard))
         return false
     end
 
+    if not ConfigureCaZo() then
+        return false
+    end
+
     for board = FirstBoard, LastBoard do
-        if not PlayBoard(board, teamId, difficultyId) then
+        if not PlayBoard(board) then
             return false
         end
     end
@@ -229,8 +199,8 @@ function PlayBoards()
 end
 
 function Finish(success)
-    if CaZo("IsRunning") == true then
-        CaZo("StopRun")
+    if CaZoIsRunning() then
+        CaZoStop()
     end
 
     DisableRunCollection()
