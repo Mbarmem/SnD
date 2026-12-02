@@ -4,8 +4,6 @@ author: Mo
 version: 2.1.1
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
-- AutoDuty
-- Automaton
 - BossMod
 - Lifestream
 - RotationSolver
