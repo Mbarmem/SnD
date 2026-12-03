@@ -1135,7 +1135,7 @@ end
 --------------------------------------------------------------------
 
 --- Sets the Visland route to pause state
---- @param paused boolean  true to pause the route, false to resume
+--- @param paused boolean    true to pause the route, false to resume
 --- @return nil
 function VislandSetRoutePaused(paused)
     LogDebug(string.format("[MoLib] Setting Visland route paused: %s", tostring(paused)))
@@ -1852,7 +1852,7 @@ end
 --- Retries setting target, and falls back to /target Name if needed.
 --- @param name string           the full or partial name of the target (prefix match, case-insensitive)
 --- @param maxRetries number?    [optional] maximum retry attempts (default 20)
---- @param sleepTime  number?    [optional] wait time between retries in seconds (default 0.1)
+--- @param sleepTime number?     [optional] wait time between retries in seconds (default 0.1)
 --- @return boolean success      true if target was successfully acquired, false otherwise
 --- @overload fun(name: string): boolean
 --- @overload fun(name: string, maxRetries: number): boolean
@@ -2318,9 +2318,9 @@ end
 --------------------------------------------------------------------
 
 --- Resolves the active Weather ID for a zone at a given time using its cumulative rate table.
---- @param territoryId number       the Territory ID of the zone (see EorzeaWeatherRates)
---- @param unixSeconds number?      [optional] real Unix timestamp to evaluate; defaults to now
---- @return integer? weatherId      the row ID of the active weather, or nil if the zone is unknown
+--- @param territoryId number     the Territory ID of the zone (see EorzeaWeatherRates)
+--- @param unixSeconds number?    [optional] real Unix timestamp to evaluate; defaults to now
+--- @return integer? weatherId    the row ID of the active weather, or nil if the zone is unknown
 function GetCurrentWeatherId(territoryId, unixSeconds)
     unixSeconds = unixSeconds or os.time()
     local rates = EorzeaWeatherRates[territoryId]
@@ -2343,9 +2343,9 @@ end
 --------------------------------------------------------------------
 
 --- Resolves the display name of the active weather for a zone at a given time.
---- @param territoryId number       the Territory ID of the zone (see EorzeaWeatherRates)
---- @param unixSeconds number?      [optional] real Unix timestamp to evaluate; defaults to now
---- @return string? weatherName     the name of the active weather, or nil if unresolvable
+--- @param territoryId number      the Territory ID of the zone (see EorzeaWeatherRates)
+--- @param unixSeconds number?     [optional] real Unix timestamp to evaluate; defaults to now
+--- @return string? weatherName    the name of the active weather, or nil if unresolvable
 function GetCurrentWeatherName(territoryId, unixSeconds)
     local weatherId = GetCurrentWeatherId(territoryId, unixSeconds)
     return weatherId and WeatherName[weatherId] or nil
@@ -2355,9 +2355,9 @@ end
 
 --- Resolves the weather name from the previous 8-Eorzea-hour period for a zone.
 --- Useful for fish that require a weather transition (e.g. Rain after Clear Skies).
---- @param territoryId number       the Territory ID of the zone (see EorzeaWeatherRates)
---- @param unixSeconds number?      [optional] real Unix timestamp to evaluate; defaults to now
---- @return string? weatherName     the weather name of the previous period, or nil if unresolvable
+--- @param territoryId number      the Territory ID of the zone (see EorzeaWeatherRates)
+--- @param unixSeconds number?     [optional] real Unix timestamp to evaluate; defaults to now
+--- @return string? weatherName    the weather name of the previous period, or nil if unresolvable
 function GetPreviousWeatherName(territoryId, unixSeconds)
     unixSeconds = unixSeconds or os.time()
     return GetCurrentWeatherName(territoryId, unixSeconds - 1400) -- 8 Eorzea hours = 8 * 175s
@@ -2816,15 +2816,130 @@ end
 
 --------------------------------------------------------------------
 
+--- Switches to a plugin collection for the length of a script, remembering what to put back
+--- Turns other activity collections off first; pair it with EndCollection in the OnCleanup of the script
+--- @class StartCollectionOptions
+--- @field unload? string       plugin that must not stay loaded, e.g. the other boss plugin
+--- @field waitFor? string[]    plugins that must be loaded before it counts as ready
+--- @field timeout? number      seconds allowed for each step (default 90)
+
+--- @param collectionName string           the name of the collection
+--- @param opts? StartCollectionOptions    [optional] options table
+--- @return boolean success                true once the collection is on and its plugins are loaded
+--- @return string reason                  why it failed, or an empty string
+--- @overload fun(collectionName: string): boolean, string
+--- @overload fun(collectionName: string, opts: StartCollectionOptions): boolean, string
+function StartCollection(collectionName, opts)
+    opts = opts or {}
+
+    local timeout    = opts.timeout or 90
+    local wasEnabled = IsCollectionEnabled(collectionName)
+
+    if wasEnabled == nil then
+        return false, string.format("%s does not exist or could not be read", collectionName)
+    end
+
+    RunCollection = { name = collectionName, wasEnabled = wasEnabled, others = {} }
+
+    for _, name in ipairs(ActivityCollections) do
+        if name ~= collectionName and IsCollectionEnabled(name) then
+            table.insert(RunCollection.others, name)
+        end
+    end
+
+    local _, success = DisableOtherActivities(collectionName)
+    if not success then
+        return false, "another activity collection did not turn off"
+    end
+
+    if opts.unload and not WaitForPlugin(opts.unload, false, timeout) then
+        return false, string.format("%s is still loaded by another collection", opts.unload)
+    end
+
+    if not SetCollection(collectionName, true, timeout) then
+        return false, string.format("%s did not turn on", collectionName)
+    end
+
+    for _, plugin in ipairs(opts.waitFor or {}) do
+        if not WaitForPlugin(plugin, true, timeout) then
+            return false, string.format("%s did not load with %s", plugin, collectionName)
+        end
+    end
+
+    LogDebug(string.format("[MoLib] StartCollection('%s'): ready", collectionName))
+    return true, ""
+end
+
+--------------------------------------------------------------------
+
+--- Waits until the collection from StartCollection is the only activity on again, e.g. after another macro switched it
+--- Switches back itself when that does not happen in time
+--- @param timeout number?     [optional] seconds to wait before switching back (default 120)
+--- @return boolean success    true once the collection is on and no other activity is, false otherwise
+--- @overload fun(): boolean
+function ResumeCollection(timeout)
+    if not RunCollection then
+        return false
+    end
+
+    timeout = timeout or 120
+    local startTime = os.time()
+    local reader    = GetProfileReader()
+
+    while (os.time() - startTime) < timeout do
+        local ready = IsCollectionEnabled(RunCollection.name) and not reader.busy:GetValue(reader.manager)
+
+        for _, name in ipairs(ActivityCollections) do
+            if name ~= RunCollection.name and IsCollectionEnabled(name) then
+                ready = false
+            end
+        end
+
+        if ready then
+            return true
+        end
+        Wait(1)
+    end
+
+    LogDebug(string.format("[MoLib] ResumeCollection: switching back to '%s'", RunCollection.name))
+    local _, success = DisableOtherActivities(RunCollection.name)
+    return success and SetCollection(RunCollection.name, true)
+end
+
+--------------------------------------------------------------------
+
+--- Puts the collections back as they were before StartCollection; does nothing when it was not called
+--- @return boolean success    true if every collection is back as it was, false otherwise
+function EndCollection()
+    if not RunCollection then
+        return true
+    end
+
+    local run     = RunCollection
+    local success = true
+
+    RunCollection = nil
+
+    if not run.wasEnabled then
+        success = SetCollection(run.name, false)
+    end
+
+    success = RestoreCollections(run.others) and success
+    LogDebug(string.format("[MoLib] EndCollection('%s'): %s", run.name, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --- Toggles a plugin collection on or off, turning other activity collections off first when it is one
 --- @class ToggleOptions
---- @field runAfterEnable? string        macro to run after enabling the collection (e.g. MacroChainer(Dailies))
---- @field shouldRun? fun():boolean      function to decide whether to run the post-enable macro
---- @field waitFor? string[]             plugins that must be loaded before the post-enable macro runs
+--- @field runAfterEnable? string      macro to run after enabling the collection (e.g. MacroChainer(Dailies))
+--- @field shouldRun? fun():boolean    function to decide whether to run the post-enable macro
+--- @field waitFor? string[]           plugins that must be loaded before the post-enable macro runs
 
---- @param collectionName string         the name of the collection to toggle
---- @param opts? ToggleOptions           [optional] options table
---- @return string state                 one of: Disabled, Enabled, Running, Failed
+--- @param collectionName string    the name of the collection to toggle
+--- @param opts? ToggleOptions      [optional] options table
+--- @return string state            one of: Disabled, Enabled, Running, Failed
 --- @overload fun(collectionName: string): string
 --- @overload fun(collectionName: string, opts: ToggleOptions): string
 function ToggleCollection(collectionName, opts)
@@ -3017,8 +3132,8 @@ end
 --- Checks whether an SND macro with the given name is currently running
 --- Matches on the exact macro name, since SND also lists internal helper entries such as Temporary Macro
 --- Returns false when the scheduler is unavailable, so check GetMacroScheduler before relying on the result
---- @param macroName string     the exact name of the macro to look for
---- @return boolean running     true if the macro is present in the SND running macro list
+--- @param macroName string    the exact name of the macro to look for
+--- @return boolean running    true if the macro is present in the SND running macro list
 function IsMacroRunning(macroName)
     local scheduler = GetMacroScheduler()
     if not scheduler then
@@ -3054,9 +3169,9 @@ end
 --- Starts an SND macro and blocks until it is no longer running
 --- Completion is detected through the SND scheduler itself, so the macro does not need to echo anything
 --- @class RunMacroOptions
---- @field startTimeout? number     seconds to wait for the macro to appear as running (default 10)
---- @field runTimeout? number       [optional] maximum seconds to let the macro run; it is stopped if exceeded
---- @field pollInterval? number     seconds between running checks while waiting (default 1)
+--- @field startTimeout? number    seconds to wait for the macro to appear as running (default 10)
+--- @field runTimeout? number      [optional] maximum seconds to let the macro run; it is stopped if exceeded
+--- @field pollInterval? number    seconds between running checks while waiting (default 1)
 
 --- @param macroName string         the exact name of the macro to run
 --- @param opts? RunMacroOptions    [optional] options table
@@ -3423,10 +3538,10 @@ end
 --==============--
 
 --- Retrieves a property value from an Excel sheet row by ID
---- @param sheetName string          the Excel sheet name (e.g., ENpcResident, PlaceName)
---- @param id number                 the row ID to fetch
---- @param property string           the property/column name to read from the row
---- @return any|nil value            the property value if found, otherwise nil
+--- @param sheetName string    the Excel sheet name (e.g., ENpcResident, PlaceName)
+--- @param id number           the row ID to fetch
+--- @param property string     the property/column name to read from the row
+--- @return any|nil value      the property value if found, otherwise nil
 --- @overload fun(sheetName: string, id: number, property: string): any|nil
 function GetAttribute(sheetName, id, property)
     local sheet = Excel and Excel.GetSheet and Excel.GetSheet(sheetName)
@@ -3450,8 +3565,8 @@ end
 --------------------------------------------------------------------
 
 --- Gets the name of an NPC (Singular) from ENpcResident by ID
---- @param id number               the ENpcResident row ID
---- @return string|nil name        the NPC singular name if found, otherwise nil
+--- @param id number           the ENpcResident row ID
+--- @return string|nil name    the NPC singular name if found, otherwise nil
 --- @overload fun(id: number): string|nil
 function GetNPCName(id)
     local name = GetAttribute("ENpcResident", id, "Singular")
@@ -3462,8 +3577,8 @@ end
 --------------------------------------------------------------------
 
 --- Gets a place name from PlaceName by ID
---- @param id number               the PlaceName row ID
---- @return string|nil name        the place name if found, otherwise nil
+--- @param id number           the PlaceName row ID
+--- @return string|nil name    the place name if found, otherwise nil
 --- @overload fun(id: number): string|nil
 function GetPlaceName(id)
     local name = GetAttribute("PlaceName", id, "Name")
@@ -3478,7 +3593,7 @@ end
 --===========--
 
 -- Defines available log levels
-local LogLevel = {
+LogLevel = {
     Info    = "Info",
     Debug   = "Debug",
     Verbose = "Verbose"
