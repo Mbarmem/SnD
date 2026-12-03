@@ -1,16 +1,16 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 0.6.1
-description: Delubrum Reginae Multi-Account - all accounts run the same recorded route, sync at bosses via combat, recover from trap deaths via raise. Role (register vs accept) via PrimaryPlayer.
+version: 0.6.2
+description: Delubrum Reginae Multi-Account - all accounts run the same recorded route, sync at bosses via combat, recover from trap deaths via raise. Role (register vs accept) via PrimaryPlayer
 plugin_dependencies:
+- AntiAfkKick-Dalamud
 - BossModReborn
 - Lifestream
 - RotationSolver
 - SkipCutscene
 - vnavmesh
 - YesAlready
-- AntiAfkKick-Dalamud
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
@@ -72,7 +72,7 @@ DeathWait          = tonumber(Config.Get("DeathWait")) or 180
 LootWait           = tonumber(Config.Get("LootWait")) or 5
 AbortOnStranger    = Config.Get("AbortOnStranger")
 StrangerCooldown   = tonumber(Config.Get("StrangerCooldown")) or 3600
-LogPrefix          = "[DR(Normal)]"
+LogPrefix          = "[DRNormal]"
 
 StopFlag           = false -- Abort the current route pass.
 StopScript         = false -- Hard-stop the whole script.
@@ -103,11 +103,13 @@ InTrapPassage          = false -- Enable the no-one-left-behind leash.
 
 -- SnD list configs are normally zero-indexed .NET collections. Accept plain
 -- Lua tables and newline/comma-separated text as fallbacks for portability.
-Accounts = {}
+Accounts  = {}
 Whitelist = {}
 
-local function AddConfiguredAccount(name)
-    if name == nil then return end
+function AddConfiguredAccount(name)
+    if name == nil then
+        return
+    end
     name = tostring(name):gsub("^%s+", ""):gsub("%s+$", "")
     local key = name:lower()
     if name ~= "" and not Whitelist[key] then
@@ -116,9 +118,9 @@ local function AddConfiguredAccount(name)
     end
 end
 
-local okCount, accountCount = pcall(function() return AccountsConfig and AccountsConfig.Count end)
-if okCount and type(accountCount) == "number" then
-    for i = 0, accountCount - 1 do
+AccountCount = type(AccountsConfig) == "userdata" and AccountsConfig.Count
+if type(AccountCount) == "number" then
+    for i = 0, AccountCount - 1 do
         AddConfiguredAccount(AccountsConfig[i])
     end
 elseif type(AccountsConfig) == "table" then
@@ -330,28 +332,36 @@ Route = {
 -------------------
 
 function AiON()
-    if AiState == true then return end
+    if AiState == true then
+        return
+    end
     AiState = true
     Execute("/bmrai on")
     Wait(0.3)
 end
 
 function AiOFF()
-    if AiState == false then return end
+    if AiState == false then
+        return
+    end
     AiState = false
     Execute("/bmrai off")
     Wait(0.3)
 end
 
 function RotationON()
-    if RotationState == "on" then return end
+    if RotationState == "on" then
+        return
+    end
     RotationState = "on"
     Execute("/rotation auto")
     Wait(0.3)
 end
 
 function RotationOFF()
-    if RotationState == "off" then return end
+    if RotationState == "off" then
+        return
+    end
     RotationState = "off"
     Execute("/rotation off")
     Wait(0.3)
@@ -378,20 +388,27 @@ end
 
 --- Best-effort stranger detection (no ObjectKind): party roster + nearest other char.
 function FindStranger()
-    if not AbortOnStranger or next(Whitelist) == nil then return nil end
-    local okLen, len = pcall(function() return Svc.Party.Length end)
-    if okLen and len then
+    if not AbortOnStranger or next(Whitelist) == nil then
+        return nil
+    end
+    local len = Svc.Party and Svc.Party.Length
+    if len then
         for i = 0, len - 1 do
-            local okN, nm = pcall(function()
-                local m = Svc.Party[i]; return m and m.Name and m.Name.TextValue
-            end)
-            if okN and nm and nm ~= "" and not Whitelist[nm:lower()] then return nm end
+            local nm = PartyMemberName(Svc.Party[i])
+            if nm and nm ~= "" and not Whitelist[nm:lower()] then
+                return nm
+            end
         end
     end
-    local okO, other = pcall(function() return Entity.NearestOtherCharacter end)
-    if okO and other then
-        local okNm, nm = pcall(function() return (other.Name and other.Name.TextValue) or other.Name end)
-        if okNm and type(nm) == "string" and nm ~= "" and not Whitelist[nm:lower()] then return nm end
+    local other = Entity.NearestOtherCharacter
+    if other then
+        local nm = other.Name
+        if nm and type(nm) ~= "string" then
+            nm = nm.TextValue
+        end
+        if type(nm) == "string" and nm ~= "" and not Whitelist[nm:lower()] then
+            return nm
+        end
     end
     return nil
 end
@@ -404,7 +421,9 @@ function WaitForDutyExit(timeout)
 end
 
 function CheckStrangerAbort()
-    if StrangerCooldownUntil and os.time() < StrangerCooldownUntil then return true end
+    if StrangerCooldownUntil and os.time() < StrangerCooldownUntil then
+        return true
+    end
 
     local stranger = FindStranger()
     if stranger then
@@ -430,7 +449,9 @@ function CheckStrangerAbort()
 end
 
 function WaitForStrangerCooldown()
-    if not StrangerCooldownUntil then return end
+    if not StrangerCooldownUntil then
+        return
+    end
 
     RotationOFF()
     AiOFF()
@@ -454,33 +475,36 @@ function WaitForStrangerCooldown()
     end
 end
 
-local function ResetWipeState()
+function ResetWipeState()
     WipeLatched = false
     WipeSeenAt = nil
     WipeLatchedAt = nil
 end
 
-local function PartyMemberName(member)
-    local ok, name = pcall(function()
-        if not member or not member.Name then return nil end
-        return member.Name.TextValue or tostring(member.Name)
-    end)
-    return ok and name or nil
+function PartyMemberName(member)
+    if not member or not member.Name then
+        return nil
+    end
+    return member.Name.TextValue or tostring(member.Name)
 end
 
-local function PartyMemberHp(member)
-    local ok, hp = pcall(function()
-        if member.CurrentHP ~= nil then return member.CurrentHP end
-        return member.CurrentHp
-    end)
-    return ok and tonumber(hp) or nil
+function PartyMemberHp(member)
+    if not member then
+        return nil
+    end
+    if member.CurrentHP ~= nil then
+        return tonumber(member.CurrentHP)
+    end
+    return tonumber(member.CurrentHp)
 end
 
 --- Are all configured accounts confirmed at 0 HP in the party roster? Missing or unreadable
 --- members make this false; distance-based object visibility is never used to declare a wipe.
 function IsFullWipe()
-    local okLen, len = pcall(function() return Svc.Party.Length end)
-    if not okLen or not len or len < 1 then return false end
+    local len = Svc.Party and Svc.Party.Length
+    if not len or len < 1 then
+        return false
+    end
 
     local expected = {}
     for _, accountName in ipairs(Accounts) do
@@ -494,7 +518,9 @@ function IsFullWipe()
         local lname = name and string.lower(name) or nil
         if lname and expected[lname] then
             local hp = PartyMemberHp(member)
-            if hp == nil or hp > 0 then return false end
+            if hp == nil or hp > 0 then
+                return false
+            end
             seen[lname] = true
         end
     end
@@ -503,12 +529,16 @@ function IsFullWipe()
     -- only for that one expected member.
     local myName = string.lower(GetCharacterName() or "")
     if expected[myName] and not seen[myName] then
-        if not IsDead() then return false end
+        if not IsDead() then
+            return false
+        end
         seen[myName] = true
     end
 
     for lname in pairs(expected) do
-        if not seen[lname] then return false end
+        if not seen[lname] then
+            return false
+        end
     end
     return true
 end
@@ -535,8 +565,12 @@ end
 --- Take DR's return-to-entrance prompt, then flag a route restart only after the callback actually
 --- produces a living player. `allowSolo` is reserved for a boss confirmed dead while we were down.
 function RecoverFromWipe(reason, allowSolo)
-    if not IsDead() then return false end
-    if not allowSolo and not WipeLatched then return false end
+    if not IsDead() then
+        return false
+    end
+    if not allowSolo and not WipeLatched then
+        return false
+    end
 
     LogInfo(string.format("%s Wipe recovery: %s -- returning to the entrance.", LogPrefix, reason))
     PathStop()
@@ -554,7 +588,9 @@ function RecoverFromWipe(reason, allowSolo)
     end
 
     if IsDead() or not returnRequested then
-        if not IsDead() then ResetWipeState() end
+        if not IsDead() then
+            ResetWipeState()
+        end
         return false
     end
 
@@ -584,15 +620,21 @@ end
 --- a full-party wipe uses the independently latched recovery path immediately.
 --- Returns true if we were dead (caller should re-issue movement afterwards).
 function HandleDeath()
-    if not IsDead() then return false end
+    if not IsDead() then
+        return false
+    end
     LogInfo(string.format("%s Died -- waiting for raise.", LogPrefix))
     PathStop()
     local deadSince = os.time()
     while IsDead() and not StopFlag and not StopScript and IsBoundByDuty() do
         if DetectWipe() then
-            if RecoverFromWipe("full party wipe", false) then return true end
+            if RecoverFromWipe("full party wipe", false) then
+                return true
+            end
         elseif SoloReturnAllowed and (os.time() - deadSince) >= DeathWait then
-            if RecoverFromWipe("boss cleared while down", true) then return true end
+            if RecoverFromWipe("boss cleared while down", true) then
+                return true
+            end
         end
         Wait(1)
     end
@@ -611,8 +653,12 @@ end
 --- Accept only the sealed-boss-arena teleport. RunInstance consumes ArenaJoinBossIndex
 --- and discards every obsolete navigation or transition step before that boss.
 function TryJoinSealedArea()
-    if StopFlag or IsDead() or not UpcomingBossIndex or ArenaJoinBossIndex then return false end
-    if not IsAddonReady("SelectYesno") then return false end
+    if StopFlag or IsDead() or not UpcomingBossIndex or ArenaJoinBossIndex then
+        return false
+    end
+    if not IsAddonReady("SelectYesno") then
+        return false
+    end
 
     local prompt = GetNodeText("SelectYesno", 1, 2)
     if type(prompt) ~= "string" or not string.find(prompt, SealedAreaPrompt, 1, true) then
@@ -620,14 +666,18 @@ function TryJoinSealedArea()
     end
 
     local bossSegment = Route[UpcomingBossIndex]
-    if not bossSegment or not (bossSegment.Boss or bossSegment.WalkIn) then return false end
+    if not bossSegment or not (bossSegment.Boss or bossSegment.WalkIn) then
+        return false
+    end
 
     LogInfo(string.format("%s Sealed-area teleport offered -- joining %s and discarding stale navigation.", LogPrefix, bossSegment.Name))
     PathStop()
 
     local deadline = os.time() + 5
     while os.time() < deadline do
-        if not IsAddonReady("SelectYesno") then break end
+        if not IsAddonReady("SelectYesno") then
+            break
+        end
         local currentPrompt = GetNodeText("SelectYesno", 1, 2)
         if type(currentPrompt) ~= "string" or not string.find(currentPrompt, SealedAreaPrompt, 1, true) then
             break
@@ -650,7 +700,9 @@ function TryJoinSealedArea()
     PathStop()
     local settleDeadline = os.time() + ArenaTeleportSettleTime
     while os.time() < settleDeadline and (IsBetweenAreas() or not IsPlayerAvailable()) do Wait(0.2) end
-    if not IsPlayerAvailable() then LogInfo(string.format("%s Sealed-area teleport still reports busy after %ds -- resuming route control anyway.", LogPrefix, ArenaTeleportSettleTime)) end
+    if not IsPlayerAvailable() then
+        LogInfo(string.format("%s Sealed-area teleport still reports busy after %ds -- resuming route control anyway.", LogPrefix, ArenaTeleportSettleTime))
+    end
     Wait(1)
     return true
 end
@@ -660,8 +712,12 @@ end
 function UseTeleportationCrystal()
     LogInfo(string.format("%s Wipe replay: attempting the Teleportation Crystal checkpoint.", LogPrefix))
     MoveToWaypoint(TeleportCrystalApproach[1], TeleportCrystalApproach[2], TeleportCrystalApproach[3])
-    if StopFlag then return false end
-    if ArenaJoinBossIndex then return true end
+    if StopFlag then
+        return false
+    end
+    if ArenaJoinBossIndex then
+        return true
+    end
 
     if not MoveToTarget(TeleportCrystalName, 3) then
         LogInfo(string.format("%s Teleportation Crystal could not be reached -- continuing the full route.", LogPrefix))
@@ -675,7 +731,9 @@ function UseTeleportationCrystal()
 
     local deadline = os.time() + TeleportCrystalTimeout
     while os.time() < deadline and not StopFlag and IsBoundByDuty() do
-        if TryJoinSealedArea() then return true end
+        if TryJoinSealedArea() then
+            return true
+        end
         if IsBetweenAreas() then
             WaitForPlayer()
             Wait(2)
@@ -697,7 +755,9 @@ function UseTeleportationCrystal()
                 Execute("/callback SelectYesno true 0")
             end
         end
-        if CheckStrangerAbort() then return false end
+        if CheckStrangerAbort() then
+            return false
+        end
         Wait(0.3)
     end
 
@@ -706,22 +766,23 @@ function UseTeleportationCrystal()
     return false
 end
 
-----------------------
---   Party Leash    --
-----------------------
+-----------------------
+--    Party Leash    --
+-----------------------
 
 --- 3D distance between two points.
-local function Dist3(ax, ay, az, bx, by, bz)
+function Dist3(ax, ay, az, bx, by, bz)
     local dx, dy, dz = ax - bx, ay - by, az - bz
     return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
 --- Look up a nearby whitelisted teammate by name. Returns hp, obj, dist (nil if not in the object table).
-local function TeammateInfo(lname)
+function TeammateInfo(lname)
     local obj, dist = FindNearestObjectByName(lname)
-    if not obj then return nil end
-    local ok, hp = pcall(function() return obj.CurrentHp end)
-    return (ok and hp) or nil, obj, dist
+    if not obj then
+        return nil
+    end
+    return obj.CurrentHp, obj, dist
 end
 
 --- Is any whitelisted teammate (not us) dead within `range`?
@@ -730,7 +791,9 @@ function DeadTeammateNearby(range)
     for lname in pairs(Whitelist) do
         if lname ~= me then
             local hp, _, dist = TeammateInfo(lname)
-            if hp ~= nil and hp <= 0 and dist and dist <= range then return true end
+            if hp ~= nil and hp <= 0 and dist and dist <= range then
+                return true
+            end
         end
     end
     return false
@@ -745,8 +808,8 @@ function StragglerBehind(nextWp, gap)
         if lname ~= me then
             local hp, obj, distToMe = TeammateInfo(lname)
             if hp ~= nil and hp > 0 and obj and distToMe and distToMe > gap then
-                local ok, tx, ty, tz = pcall(function() local p = obj.Position; return p.X, p.Y, p.Z end)
-                if ok and tx and Dist3(tx, ty, tz, nextWp[1], nextWp[2], nextWp[3]) > myToNext + ConvoyMargin then
+                local pos = obj.Position
+                if pos and Dist3(pos.X, pos.Y, pos.Z, nextWp[1], nextWp[2], nextWp[3]) > myToNext + ConvoyMargin then
                     return true   -- behind me on the route AND still too far back
                 end
             end
@@ -758,14 +821,25 @@ end
 --- Freeze while a teammate is down nearby, so the rezzer (also held here) stays in raise range.
 --- Loop exits the instant nobody is down; the timeout is only the give-up bound for an impossible rez.
 function WaitForDownedTeammates(range, timeout)
-    if not DeadTeammateNearby(range) then return end
+    if not DeadTeammateNearby(range) then
+        return
+    end
     LogInfo(string.format("%s Teammate down within %dy -- holding for raise.", LogPrefix, range))
     PathStop(); RotationON()
     local deadline = os.time() + timeout
     while not StopFlag and not ArenaJoinBossIndex and DeadTeammateNearby(range) do
-        if TryJoinSealedArea() then return end
-        if IsDead() then HandleDeath(); if StopFlag then return end end
-        if CheckStrangerAbort() then return end
+        if TryJoinSealedArea() then
+            return
+        end
+        if IsDead() then
+            HandleDeath()
+            if StopFlag then
+                return
+            end
+        end
+        if CheckStrangerAbort() then
+            return
+        end
         if os.time() >= deadline then
             LogInfo(string.format("%s Raise wait timed out (%ds) -- proceeding short-handed.", LogPrefix, timeout)); return
         end
@@ -776,14 +850,27 @@ end
 
 --- Don't outrun the tail: hold at a waypoint until stragglers behind me close up (rez any down meanwhile).
 function WaitForConvoy(nextWp, gap, timeout)
-    if not nextWp then return end
+    if not nextWp then
+        return
+    end
     local deadline = os.time() + timeout
     while not StopFlag and not ArenaJoinBossIndex and StragglerBehind(nextWp, gap) do
-        if TryJoinSealedArea() then return end
-        if IsDead() then HandleDeath(); if StopFlag then return end end
-        if CheckStrangerAbort() then return end
+        if TryJoinSealedArea() then
+            return
+        end
+        if IsDead() then
+            HandleDeath()
+            if StopFlag then
+                return
+            end
+        end
+        if CheckStrangerAbort() then
+            return
+        end
         WaitForDownedTeammates(RaiseRange, RaiseHoldTimeout)   -- a straggler may be dead, not just slow
-        if ArenaJoinBossIndex then return end
+        if ArenaJoinBossIndex then
+            return
+        end
         if os.time() >= deadline then
             LogInfo(string.format("%s Convoy wait timed out -- advancing.", LogPrefix)); return
         end
@@ -800,11 +887,17 @@ function MoveToWaypoint(x, y, z)
     PathfindAndMoveTo(x, y, z, false)
     local t0 = os.time()
     while not StopFlag and not ArenaJoinBossIndex do
-        if TryJoinSealedArea() then return end
-        if CheckStrangerAbort() then return end
+        if TryJoinSealedArea() then
+            return
+        end
+        if CheckStrangerAbort() then
+            return
+        end
         if IsDead() then
             HandleDeath()
-            if StopFlag then return end
+            if StopFlag then
+                return
+            end
             PathfindAndMoveTo(x, y, z, false)   -- resume after raise
             t0 = os.time()
         end
@@ -812,16 +905,24 @@ function MoveToWaypoint(x, y, z)
         -- Trap-passage leash: freeze the instant a teammate drops so a rezzer stays in range.
         if InTrapPassage and not PrimaryPlayer and DeadTeammateNearby(RaiseRange) then
             WaitForDownedTeammates(RaiseRange, RaiseHoldTimeout)
-            if StopFlag or ArenaJoinBossIndex then return end
+            if StopFlag or ArenaJoinBossIndex then
+                return
+            end
             PathfindAndMoveTo(x, y, z, false)   -- resume toward the waypoint after the hold
             t0 = os.time()
         end
 
         local d = GetDistanceToPoint(x, y, z)
-        if d and d <= StopDistance then PathStop(); return end
+        if d and d <= StopDistance then
+            PathStop()
+            return
+        end
 
         if not PathIsRunning() and not PathfindInProgress() then
-            if d and d <= StopDistance + 2 then PathStop(); return end
+            if d and d <= StopDistance + 2 then
+                PathStop()
+                return
+            end
             PathfindAndMoveTo(x, y, z, false)   -- path ended short; re-issue
         end
         if (os.time() - t0) >= WaypointTimeout then
@@ -836,10 +937,14 @@ function WalkWaypoints(waypoints, trapPause)
     RotationON()
     InTrapPassage = trapPause and true or false
     for i, wp in ipairs(waypoints) do
-        if StopFlag or ArenaJoinBossIndex then break end
+        if StopFlag or ArenaJoinBossIndex then
+            break
+        end
         LogInfo(string.format("%s Waypoint %d/%d -> %.1f, %.1f, %.1f", LogPrefix, i, #waypoints, wp[1], wp[2], wp[3]))
         MoveToWaypoint(wp[1], wp[2], wp[3])
-        if StopFlag or ArenaJoinBossIndex then break end
+        if StopFlag or ArenaJoinBossIndex then
+            break
+        end
         WaypointsMoved = WaypointsMoved + 1
         if WaypointsMoved <= SlowStartCount then
             LogInfo(string.format("%s Slow-start pause (%d/%d).", LogPrefix, WaypointsMoved, SlowStartCount))
@@ -851,9 +956,13 @@ function WalkWaypoints(waypoints, trapPause)
         if trapPause and not PrimaryPlayer then
             RotationON()
             WaitForDownedTeammates(RaiseRange, RaiseHoldTimeout)
-            if ArenaJoinBossIndex then break end
+            if ArenaJoinBossIndex then
+                break
+            end
             WaitForConvoy(waypoints[i + 1], ConvoyDist, ConvoyTimeout)
-            if ArenaJoinBossIndex then break end
+            if ArenaJoinBossIndex then
+                break
+            end
         end
     end
     InTrapPassage = false
@@ -869,14 +978,21 @@ function DoTransition(dir, start)
         PathfindAndMoveTo(start[1], start[2], start[3], false)
         local by = os.time() + 15
         while not StopFlag and not IsBetweenAreas() do
-            if TryJoinSealedArea() then return end
+            if TryJoinSealedArea() then
+                return
+            end
             if IsDead() then
                 HandleDeath(); if StopFlag then return end
                 PathfindAndMoveTo(start[1], start[2], start[3], false); by = os.time() + 15
             end
             local d = GetDistanceToPoint(start[1], start[2], start[3])
-            if d and d <= 1.5 then PathStop(); break end
-            if os.time() >= by then break end
+            if d and d <= 1.5 then
+                PathStop()
+                break
+            end
+            if os.time() >= by then
+                break
+            end
             if not PathIsRunning() and not PathfindInProgress() then
                 PathfindAndMoveTo(start[1], start[2], start[3], false)
             end
@@ -889,10 +1005,14 @@ function DoTransition(dir, start)
     PathStop()
     local deadline = os.time() + 20
     while not StopFlag and not IsBetweenAreas() do
-        if TryJoinSealedArea() then return end
+        if TryJoinSealedArea() then
+            return
+        end
         if IsDead() then
             HandleDeath()
-            if StopFlag then return end
+            if StopFlag then
+                return
+            end
             deadline = os.time() + 20            -- fresh push window after the raise
         elseif os.time() >= deadline then
             break
@@ -911,7 +1031,9 @@ end
 --- pad contact, `BetweenAreas` on the load. Mirrors DoTransition; used where vnav can't path the pad.
 function DoPadTransition(start, dir, landing)
     local function HasLanded()
-        if not landing then return false end
+        if not landing then
+            return false
+        end
         local distance = GetDistanceToPoint(landing[1], landing[2], landing[3])
         return distance ~= nil and distance <= PadLandingDist
     end
@@ -926,7 +1048,9 @@ function DoPadTransition(start, dir, landing)
 
     local attempt = 0
     while not StopFlag and IsBoundByDuty() do
-        if TryJoinSealedArea() then return true end
+        if TryJoinSealedArea() then
+            return true
+        end
         attempt = attempt + 1
 
         -- Return to the recorded edge before every attempt. This is also the fallback after
@@ -935,25 +1059,39 @@ function DoPadTransition(start, dir, landing)
         PathfindAndMoveTo(start[1], start[2], start[3], false)
         local approachDeadline = os.time() + 20
         while not StopFlag and IsBoundByDuty() and not IsBetweenAreas() and not IsJumping() do
-            if TryJoinSealedArea() then return true end
-            if HasLanded() then break end
+            if TryJoinSealedArea() then
+                return true
+            end
+            if HasLanded() then
+                break
+            end
             if IsDead() then
                 HandleDeath()
-                if StopFlag then return false end
+                if StopFlag then
+                    return false
+                end
                 PathfindAndMoveTo(start[1], start[2], start[3], false)
                 approachDeadline = os.time() + 20
             end
 
             local distance = GetDistanceToPoint(start[1], start[2], start[3])
-            if distance and distance <= 1.5 then PathStop(); break end
-            if os.time() >= approachDeadline then break end
+            if distance and distance <= 1.5 then
+                PathStop()
+                break
+            end
+            if os.time() >= approachDeadline then
+                break
+            end
             if not PathIsRunning() and not PathfindInProgress() then
                 PathfindAndMoveTo(start[1], start[2], start[3], false)
             end
             Wait(0.3)
         end
 
-        if StopFlag or not IsBoundByDuty() then PathStop(); return false end
+        if StopFlag or not IsBoundByDuty() then
+            PathStop()
+            return false
+        end
         if IsBetweenAreas() or IsJumping() or HasLanded() then
             return FinishLaunch(attempt)
         end
@@ -968,11 +1106,17 @@ function DoPadTransition(start, dir, landing)
         PathStop()
         local launchDeadline = os.time() + 15
         while not StopFlag and IsBoundByDuty() and not IsBetweenAreas() and not IsJumping() do
-            if TryJoinSealedArea() then return true end
-            if HasLanded() then break end
+            if TryJoinSealedArea() then
+                return true
+            end
+            if HasLanded() then
+                break
+            end
             if IsDead() then
                 HandleDeath()
-                if StopFlag then return false end
+                if StopFlag then
+                    return false
+                end
                 break
             elseif os.time() >= launchDeadline then
                 break
@@ -1005,23 +1149,36 @@ end
 function WaitForParty(maxDist, timeout)
     timeout = timeout or 60
     local need = RequiredPartySize - 1
-    if need < 1 then return true end
+    if need < 1 then
+        return true
+    end
     local myName = string.lower(GetCharacterName() or "")
     local deadline = os.time() + timeout
 
     while not StopFlag do
-        if TryJoinSealedArea() then return true end
-        if CheckStrangerAbort() then return false end
-        if IsDead() then HandleDeath() end
+        if TryJoinSealedArea() then
+            return true
+        end
+        if CheckStrangerAbort() then
+            return false
+        end
+        if IsDead() then
+            HandleDeath()
+        end
         WaitForDownedTeammates(RaiseRange, RaiseHoldTimeout)   -- rez anyone down before we count / pull
         local near = 0
         for lname in pairs(Whitelist) do
             if lname ~= myName then
                 local hp, _, dist = TeammateInfo(lname)
-                if hp ~= nil and hp > 0 and dist and dist <= maxDist then near = near + 1 end   -- living only
+                -- living only
+                if hp ~= nil and hp > 0 and dist and dist <= maxDist then
+                    near = near + 1
+                end
             end
         end
-        if near >= need then return true end
+        if near >= need then
+            return true
+        end
         if os.time() >= deadline then
             LogInfo(string.format("%s Party gather timeout: %d/%d within %dy -- pulling anyway.", LogPrefix, near, need, maxDist))
             return false
@@ -1031,7 +1188,7 @@ function WaitForParty(maxDist, timeout)
     return false
 end
 
-local function MissingNearbyAccounts(maxDist)
+function MissingNearbyAccounts(maxDist)
     local myName = string.lower(GetCharacterName() or "")
     local missing = {}
     local unsafeNearby = false
@@ -1040,11 +1197,7 @@ local function MissingNearbyAccounts(maxDist)
         local lname = string.lower(accountName)
         if lname ~= myName then
             local hp, obj, dist = TeammateInfo(lname)
-            local targetable = false
-            if obj then
-                local ok, value = pcall(function() return obj.IsTargetable end)
-                targetable = ok and value == true
-            end
+            local targetable = obj ~= nil and obj.IsTargetable == true
 
             if hp == nil or hp <= 0 or not dist or dist > maxDist or not targetable then
                 table.insert(missing, accountName)
@@ -1063,11 +1216,15 @@ function WaitForRetryParty(maxDist)
     local lastMissing = ""
     local nextLogAt = 0
     while IsBoundByDuty() and not StopScript do
-        if CheckStrangerAbort() then return false end
+        if CheckStrangerAbort() then
+            return false
+        end
 
         if IsDead() then
             HandleDeath()
-            if StopScript then return false end
+            if StopScript then
+                return false
+            end
         end
 
         local missing = MissingNearbyAccounts(maxDist)
@@ -1097,13 +1254,19 @@ function WaitForPostBossParty(maxDist, timeout)
     local releaseAt = nil
 
     while IsBoundByDuty() and not StopScript and not StopFlag do
-        if TryJoinSealedArea() then return true end
-        if CheckStrangerAbort() then return false end
+        if TryJoinSealedArea() then
+            return true
+        end
+        if CheckStrangerAbort() then
+            return false
+        end
         if IsDead() then
             stableSince = nil
             releaseAt = nil
             HandleDeath()
-            if StopFlag or StopScript then return false end
+            if StopFlag or StopScript then
+                return false
+            end
         end
 
         local missing, unsafeNearby = MissingNearbyAccounts(maxDist)
@@ -1131,7 +1294,9 @@ function WaitForPostBossParty(maxDist, timeout)
 
         local missingText = table.concat(missing, ", ")
         if os.time() >= deadline then
-            if missingText == "" then missingText = "stability confirmation" end
+            if missingText == "" then
+                missingText = "stability confirmation"
+            end
             LogInfo(string.format("%s Post-boss gather timed out after %ds; continuing without: %s", LogPrefix, timeout, missingText))
             return false
         end
@@ -1155,13 +1320,19 @@ function FightBoss(seg)
     if not seg.WalkIn and name then
         local engageBy = os.time() + 30
         while not IsInCombat() and os.time() < engageBy and not StopFlag do
-            if IsDead() then HandleDeath() else MoveToTarget(name, 5) end
+            if IsDead() then
+                HandleDeath()
+            else
+                MoveToTarget(name, 5)
+            end
             Wait(1)
         end
     else
         local engageBy = os.time() + 20
         while not IsInCombat() and os.time() < engageBy and not StopFlag do
-            if IsDead() then HandleDeath() end
+            if IsDead() then
+                HandleDeath()
+            end
             Wait(1)
         end
     end
@@ -1180,10 +1351,14 @@ function FightBoss(seg)
             Wait(1)
             RotationON()
             AiON()
-            if not IsDead() and name and not seg.WalkIn then MoveToTarget(name, 5) end
+            if not IsDead() and name and not seg.WalkIn then
+                MoveToTarget(name, 5)
+            end
             deadline = os.time() + BossTimeout
         end
-        if CheckStrangerAbort() then break end
+        if CheckStrangerAbort() then
+            break
+        end
 
         local boss        = name and Entity.GetEntityByName(name) or nil
         local bossKilled  = not seg.CombatSettleOnly and name and boss and boss.CurrentHp and boss.CurrentHp <= 0
@@ -1193,7 +1368,9 @@ function FightBoss(seg)
         -- the wipe timer. Loot/movement will then wait for a raise or recover at the entrance.
         if bossKilled then
             LogInfo(string.format("%s Boss down: %s (HP 0).", LogPrefix, tostring(name)))
-            if IsDead() then SoloReturnAllowed = true end
+            if IsDead() then
+                SoloReturnAllowed = true
+            end
             return "cleared"
         elseif IsDead() then
             endedAt = nil
@@ -1213,7 +1390,9 @@ function FightBoss(seg)
             end
         elseif bossPresent then
             endedAt = nil                           -- alive but not engaged -> pull it
-            if name and not seg.WalkIn then MoveToTarget(name, 5) end
+            if name and not seg.WalkIn then
+                MoveToTarget(name, 5)
+            end
         else
             -- Never engaged and boss not on the field. For a targetable boss that means it's
             -- already dead (a straggler arriving late) -> advance. For a walk-in boss, nil is
@@ -1238,9 +1417,13 @@ end
 function LootSpoils(coffers)
     RotationON()
     for _, c in ipairs(coffers) do
-        if StopFlag then return false end
+        if StopFlag then
+            return false
+        end
         MoveToWaypoint(c[1], c[2], c[3])
-        if StopFlag then return false end
+        if StopFlag then
+            return false
+        end
         Interact("Personal Spoils")
         Wait(1.5)
     end
@@ -1309,7 +1492,9 @@ function RegisterForDelubrum()
     LogInfo(string.format("%s Interacting with '%s'...", LogPrefix, npcName))
     MoveToTarget(npcName, 3); Interact(npcName); Wait(1)
     for _, idx in ipairs(MenuPath) do
-        if not SelectTalkOption(idx, 5) then return end
+        if not SelectTalkOption(idx, 5) then
+            return
+        end
     end
 end
 
@@ -1317,7 +1502,10 @@ function WaitForRequiredParty()
     local last = -1
     while not HasPartySize(RequiredPartySize) and not StopFlag do
         local c = GetPartyCount()
-        if c ~= last then LogInfo(string.format("%s Waiting for party: %d/%d.", LogPrefix, c, RequiredPartySize)); last = c end
+        if c ~= last then
+            LogInfo(string.format("%s Waiting for party: %d/%d.", LogPrefix, c, RequiredPartySize))
+            last = c
+        end
         Wait(PartyCheckDelay)
     end
 end
@@ -1328,7 +1516,9 @@ function WaitUntilBound(timeout)
     local idle = os.time()
     while not IsBoundByDuty() do
         AcceptEntryConfirms()
-        if not HasPartySize(RequiredPartySize) then return false end
+        if not HasPartySize(RequiredPartySize) then
+            return false
+        end
         if IsInDutyQueue() then
             idle = os.time()                       -- still queued -- keep waiting
         elseif (os.time() - idle) >= timeout then
@@ -1346,7 +1536,10 @@ function EnterDuty()
         -- Confirm the registration actually put us in the queue; if not, retry (re-register).
         local queued = false
         for _ = 1, 15 do
-            if IsInDutyQueue() or IsBoundByDuty() then queued = true; break end
+            if IsInDutyQueue() or IsBoundByDuty() then
+                queued = true
+                break
+            end
             Wait(1)
         end
         if not queued then
@@ -1368,9 +1561,11 @@ end
 --    Instance    --
 --------------------
 
-local function FindUpcomingBossIndex(startIndex)
+function FindUpcomingBossIndex(startIndex)
     for i = startIndex, #Route do
-        if (Route[i].Boss or Route[i].WalkIn) and not BossKilled[Route[i].Name] then return i end
+        if (Route[i].Boss or Route[i].WalkIn) and not BossKilled[Route[i].Name] then
+            return i
+        end
     end
     return nil
 end
@@ -1399,7 +1594,9 @@ function RunInstance()
 
         local routeIndex = 1
         while routeIndex <= #Route do
-            if StopFlag then break end
+            if StopFlag then
+                break
+            end
 
             local joinedBoss = false
             local joinSource = nil
@@ -1443,7 +1640,9 @@ function RunInstance()
                 if BossKilled[seg.Name] then
                     LogInfo(string.format("%s Already cleared: %s -- skipping fight.", LogPrefix, seg.Name))
                 else
-                    if seg.TrapPause and not joinedBoss then WaitForParty(PartyGatherDist) end
+                    if seg.TrapPause and not joinedBoss then
+                        WaitForParty(PartyGatherDist)
+                    end
 
                     -- WaitForParty may itself accept the prompt for this boss.
                     if ArenaJoinBossIndex == routeIndex then
@@ -1470,14 +1669,18 @@ function RunInstance()
             -- following boss, including prompts that appear during loot or checkpoint waits.
             UpcomingBossIndex = FindUpcomingBossIndex(routeIndex + 1)
             if not StopFlag and not ArenaJoinBossIndex and seg.Loot and not LootCollected[seg.Name] then
-                if LootSpoils(seg.Loot) then LootCollected[seg.Name] = true end
+                if LootSpoils(seg.Loot) then
+                    LootCollected[seg.Name] = true
+                end
             end
 
             if not StopFlag and not ArenaJoinBossIndex and LastClearedSegment == seg.Name then
                 if ReplayingRoute then
                     LogInfo(string.format("%s Reached catch-up checkpoint: %s.", LogPrefix, seg.Name))
                     WaitForPostBossParty(PartyGatherDist, CatchUpGatherTimeout)
-                    if not StopFlag then ReplayingRoute = false end
+                    if not StopFlag then
+                        ReplayingRoute = false
+                    end
                 else
                     WaitForPostBossParty(PartyGatherDist, PostBossGatherTimeout)
                 end
@@ -1503,7 +1706,9 @@ function RunInstance()
             WaitForPlayer()
             StopFlag = false
             LogInfo(string.format("%s Regrouping at the entrance before retry %d.", LogPrefix, RetryCount))
-            if not WaitForRetryParty(PartyGatherDist) then return false end
+            if not WaitForRetryParty(PartyGatherDist) then
+                return false
+            end
             Wait(3)
         else
             return not StopFlag
@@ -1519,18 +1724,26 @@ if #Accounts ~= RequiredPartySize then
     return
 end
 
-if not Setup() then return end
+if not Setup() then
+    return
+end
 
-local runCount = 0
+RunCount = 0
 while not StopScript do
     WaitForStrangerCooldown()
-    if StopScript then break end
+    if StopScript then
+        break
+    end
 
     -- MaxRuns caps the primary only; secondaries cycle until the primary stops registering.
-    if PrimaryPlayer and MaxRuns > 0 and runCount >= MaxRuns then break end
+    if PrimaryPlayer and MaxRuns > 0 and RunCount >= MaxRuns then
+        break
+    end
 
     WaitForRequiredParty()
-    if StopScript then break end
+    if StopScript then
+        break
+    end
 
     if not IsBoundByDuty() and RepairThreshold > 0 and NeedsRepair(RepairThreshold) then
         Repair(RepairThreshold); Wait(1)
@@ -1539,7 +1752,10 @@ while not StopScript do
     local entered = IsBoundByDuty()
     if not entered then
         entered = EnterDuty()
-        if not entered then LogInfo(string.format("%s Entry failed. Retrying.", LogPrefix)); Wait(5) end
+        if not entered then
+            LogInfo(string.format("%s Entry failed. Retrying.", LogPrefix))
+            Wait(5)
+        end
     end
 
     if entered then
@@ -1561,8 +1777,8 @@ while not StopScript do
             end
         end
         if cleared and not StopScript then
-            runCount = runCount + 1
-            LogInfo(string.format("%s Run finished: %d.", LogPrefix, runCount))
+            RunCount = RunCount + 1
+            LogInfo(string.format("%s Run finished: %d.", LogPrefix, RunCount))
         elseif not StopScript then
             LogInfo(string.format("%s Run ended without a clear -- not counted.", LogPrefix))
         end
@@ -1571,6 +1787,6 @@ while not StopScript do
 end
 
 RotationOFF(); AiOFF()
-LogInfo(string.format("%s Stopped after %d run(s).", LogPrefix, runCount))
+LogInfo(string.format("%s Stopped after %d run(s).", LogPrefix, RunCount))
 
 --============================== END =============================--
