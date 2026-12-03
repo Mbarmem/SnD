@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.2
+version: 1.3.3
 description: Forager - BigFish - Automates catching newly-tracked Dawntrail/Endwalker Big Fish
 plugin_dependencies:
 - AutoHook
@@ -363,32 +363,32 @@ ForceQuitDelaySeconds       = Config.Get("ForceQuitDelaySeconds")
 SwimBaitPrepSeconds         = Config.Get("SwimBaitPrepSeconds")
 LogPrefix                   = "[BigFish]"
 
-local idleHoldoff           = 60
+IdleHoldoff           = 60
 
-local lastAttempt           = {}
-local disabledFish          = {}
-local enabledFish           = {}
-local baitItemIds           = {}
-local missingBaitLog        = {}
-local unknownFishLog        = {}
-local invalidTimeLog        = {}
-local invalidNameLog        = {}
-local invalidWeatherLog     = {}
-local invalidCoordinateLog  = {}
-local fishDataNames         = nil
+LastAttempt           = {}
+DisabledFish          = {}
+EnabledFish           = {}
+BaitItemIdCache       = {}
+MissingBaitLog        = {}
+UnknownFishLog        = {}
+InvalidTimeLog        = {}
+InvalidNameLog        = {}
+InvalidWeatherLog     = {}
+InvalidCoordinateLog  = {}
+FishDataNames         = nil
 
-local loggedIdle            = false
-local idleTeleported        = false
-local loggedIdleBusy        = false
-local fishingStarted        = false
-local catchDetected         = false
-local catchMessage          = nil
-local forcedQuit            = false
-local windowClosedAt        = nil
-local windowOpenedAt        = false
-local baitChecksReady       = false
+LoggedIdle            = false
+IdleTeleported        = false
+LoggedIdleBusy        = false
+FishingStarted        = false
+CatchDetected         = false
+CatchMessage          = nil
+ForcedQuit            = false
+WindowClosedAt        = nil
+WindowOpenedAt        = false
+BaitChecksReady       = false
 
---============================ CONSTANT ===========================--
+--============================ CONSTANT ==========================--
 
 ----------------------------
 --    State Management    --
@@ -1230,7 +1230,7 @@ FishData = {
     },
 }
 
---=========================== FUNCTIONS ===========================--
+--=========================== FUNCTIONS ==========================--
 
 -------------------
 --    Utility    --
@@ -1239,14 +1239,14 @@ FishData = {
 function OnChatMessage()
     local message = TriggerData and TriggerData.message
 
-    if type(message) ~= "string" or not SelectedFish or not fishingStarted then
+    if type(message) ~= "string" or not SelectedFish or not FishingStarted then
         return
     end
 
     local selectedFishName = GetFishName(SelectedFish)
     if selectedFishName and message:find(selectedFishName, 1, true) then
-        catchDetected = true
-        catchMessage = message
+        CatchDetected = true
+        CatchMessage = message
         LogInfo(string.format("%s Detected chat match for %s: %s", LogPrefix, selectedFishName, message))
     end
 end
@@ -1257,7 +1257,9 @@ end
 --- pattern), so a plain ipairs()/type()=="table" check silently finds
 --- nothing and leaves the set empty.
 function ConfigListAt(list, index)
-    if not list then return nil end
+    if not list then
+        return nil
+    end
     if list[0] ~= nil then
         return list[index]
     end
@@ -1294,22 +1296,22 @@ function BuildFishNameSet(configKey)
 end
 
 function GetFishDataNames()
-    if not fishDataNames then
-        fishDataNames = {}
+    if not FishDataNames then
+        FishDataNames = {}
         for _, fish in ipairs(FishData) do
             local fishName = GetFishName(fish)
             if fishName then
-                fishDataNames[fishName] = true
+                FishDataNames[fishName] = true
             else
                 local logKey = GetFishLogKey(fish, "missing-name")
-                if not invalidNameLog[logKey] then
+                if not InvalidNameLog[logKey] then
                     LogInfo(string.format("%s WARNING: encountered a FishData entry without a valid string name - config name validation will skip it until fixed.", LogPrefix))
-                    invalidNameLog[logKey] = true
+                    InvalidNameLog[logKey] = true
                 end
             end
         end
     end
-    return fishDataNames
+    return FishDataNames
 end
 
 function ValidateFishNameSet(configKey, set)
@@ -1317,32 +1319,32 @@ function ValidateFishNameSet(configKey, set)
     for fishName in pairs(set) do
         if not validNames[fishName] then
             local logKey = configKey .. ":" .. fishName
-            if not unknownFishLog[logKey] then
+            if not UnknownFishLog[logKey] then
                 LogInfo(string.format("%s WARNING: '%s' in %s does not match any DT Big Fish. Check spelling.", LogPrefix, fishName, configKey))
-                unknownFishLog[logKey] = true
+                UnknownFishLog[logKey] = true
             end
         end
     end
 end
 
 function BuildDisabledFishSet()
-    disabledFish = BuildFishNameSet("DisabledFish")
-    ValidateFishNameSet("DisabledFish", disabledFish)
+    DisabledFish = BuildFishNameSet("DisabledFish")
+    ValidateFishNameSet("DisabledFish", DisabledFish)
 end
 
 function BuildEnabledFishSet()
-    enabledFish = BuildFishNameSet("EnabledFish")
-    ValidateFishNameSet("EnabledFish", enabledFish)
+    EnabledFish = BuildFishNameSet("EnabledFish")
+    ValidateFishNameSet("EnabledFish", EnabledFish)
 end
 
 function BuildBaitItemIdMap()
-    baitItemIds = BaitItemIds
-    baitChecksReady = true
+    BaitItemIdCache = BaitItemIds
+    BaitChecksReady = true
     LogInfo(string.format("%s Loaded static bait item ID map.", LogPrefix))
 end
 
 function HasRequiredBait(fish)
-    if not baitChecksReady then
+    if not BaitChecksReady then
         return true
     end
 
@@ -1350,26 +1352,26 @@ function HasRequiredBait(fish)
         return true
     end
 
-    local baitItemId = baitItemIds[fish.bait]
+    local baitItemId = BaitItemIdCache[fish.bait]
     local fishKey = GetFishStateKey(fish)
     local fishLabel = GetFishLogLabel(fish)
     if not baitItemId then
-        if not missingBaitLog[fishKey] then
+        if not MissingBaitLog[fishKey] then
             LogInfo(string.format("%s Skipping %s: could not resolve bait item ID for '%s'.", LogPrefix, fishLabel, fish.bait))
-            missingBaitLog[fishKey] = true
+            MissingBaitLog[fishKey] = true
         end
         return false
     end
 
     if GetItemCount(baitItemId) <= 0 then
-        if not missingBaitLog[fishKey] then
+        if not MissingBaitLog[fishKey] then
             LogInfo(string.format("%s Skipping %s: no bait '%s' in inventory.", LogPrefix, fishLabel, fish.bait))
-            missingBaitLog[fishKey] = true
+            MissingBaitLog[fishKey] = true
         end
         return false
     end
 
-    missingBaitLog[fishKey] = nil
+    MissingBaitLog[fishKey] = nil
     return true
 end
 
@@ -1451,9 +1453,9 @@ function HasValidFishName(fish)
     end
 
     local logKey = GetFishLogKey(fish, "missing-name")
-    if not invalidNameLog[logKey] then
+    if not InvalidNameLog[logKey] then
         LogInfo(string.format("%s WARNING: %s has no valid string name - skipping this fish until fixed.", LogPrefix, GetFishLogLabel(fish)))
-        invalidNameLog[logKey] = true
+        InvalidNameLog[logKey] = true
     end
     return false
 end
@@ -1493,9 +1495,9 @@ function WarnInvalidCoordinatesOnce(fish)
     end
 
     local logKey = GetFishLogKey(fish, "missing-coordinates")
-    if not invalidCoordinateLog[logKey] then
+    if not InvalidCoordinateLog[logKey] then
         LogInfo(string.format("%s WARNING: %s is missing required coordinates (%s) - skipping until fixed.", LogPrefix, GetFishLogLabel(fish), table.concat(missing, ", ")))
-        invalidCoordinateLog[logKey] = true
+        InvalidCoordinateLog[logKey] = true
     end
 end
 
@@ -1512,9 +1514,9 @@ function GetWeatherRequirement(fish, fieldName)
     if type(value) ~= "string" then
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, fieldName .. "-non-string")
-        if not invalidWeatherLog[logKey] then
+        if not InvalidWeatherLog[logKey] then
             LogInfo(string.format("%s WARNING: %s has a non-string %s requirement (%s) - skipping this fish until fixed.", LogPrefix, fishLabel, fieldName, type(value)))
-            invalidWeatherLog[logKey] = true
+            InvalidWeatherLog[logKey] = true
         end
         return false, nil
     end
@@ -1530,9 +1532,9 @@ function ParseFishTimeWindow(fish)
     if fish.time == nil then
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "missing")
-        if not invalidTimeLog[logKey] then
+        if not InvalidTimeLog[logKey] then
             LogInfo(string.format("%s WARNING: %s is missing a time window - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'.", LogPrefix, fishLabel))
-            invalidTimeLog[logKey] = true
+            InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
     end
@@ -1544,9 +1546,9 @@ function ParseFishTimeWindow(fish)
     if type(fish.time) ~= "string" then
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "non-string")
-        if not invalidTimeLog[logKey] then
+        if not InvalidTimeLog[logKey] then
             LogInfo(string.format("%s WARNING: %s has a non-string time window (%s) - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'.", LogPrefix, fishLabel, type(fish.time)))
-            invalidTimeLog[logKey] = true
+            InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
     end
@@ -1555,9 +1557,9 @@ function ParseFishTimeWindow(fish)
     if not startHour then
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "malformed")
-        if not invalidTimeLog[logKey] then
+        if not InvalidTimeLog[logKey] then
             LogInfo(string.format("%s WARNING: %s has an unparseable time window '%s' - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'.", LogPrefix, fishLabel, fish.time))
-            invalidTimeLog[logKey] = true
+            InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
     end
@@ -1577,9 +1579,9 @@ function ParseFishTimeWindow(fish)
     if not startValid or not endValid then
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "out-of-range")
-        if not invalidTimeLog[logKey] then
+        if not InvalidTimeLog[logKey] then
             LogInfo(string.format("%s WARNING: %s has an out-of-range time window '%s' - skipping this fish until fixed. Expected 0:00-23:59, with 24:00 only allowed as an end time.", LogPrefix, fishLabel, fish.time))
-            invalidTimeLog[logKey] = true
+            InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
     end
@@ -1589,9 +1591,9 @@ function ParseFishTimeWindow(fish)
     if startMinutes == endMinutes then
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "zero-width")
-        if not invalidTimeLog[logKey] then
+        if not InvalidTimeLog[logKey] then
             LogInfo(string.format("%s WARNING: %s has a zero-width time window '%s' - skipping this fish until fixed.", LogPrefix, fishLabel, fish.time))
-            invalidTimeLog[logKey] = true
+            InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
     end
@@ -1728,10 +1730,10 @@ end
 -------------------
 
 function IsFishAllowed(fish)
-    if next(enabledFish) ~= nil then
-        return enabledFish[GetFishName(fish)] == true
+    if next(EnabledFish) ~= nil then
+        return EnabledFish[GetFishName(fish)] == true
     end
-    return not disabledFish[GetFishName(fish)]
+    return not DisabledFish[GetFishName(fish)]
 end
 
 function IsFishSelectable(fish)
@@ -1739,7 +1741,7 @@ function IsFishSelectable(fish)
         return false
     end
 
-    local cooldownUntil = lastAttempt[GetFishStateKey(fish)]
+    local cooldownUntil = LastAttempt[GetFishStateKey(fish)]
     return IsFishAllowed(fish)
         and HasRequiredBait(fish)
         and FishCanUseAutoHookPreset(fish)
@@ -1783,28 +1785,28 @@ function TeleportToIdleOnce()
         return
     end
 
-    if idleTeleported then
+    if IdleTeleported then
         return
     end
 
-    if HasUpcomingSelectableFish(idleHoldoff) then
-        if not loggedIdleBusy then
+    if HasUpcomingSelectableFish(IdleHoldoff) then
+        if not LoggedIdleBusy then
             LogInfo(string.format("%s Idle teleport skipped: fish window or swim-bait prep is close.", LogPrefix))
-            loggedIdleBusy = true
+            LoggedIdleBusy = true
         end
         return
     end
 
     if not IsPlayerAvailable() or IsFishing() or IsGathering() or LifestreamIsBusy() then
-        if not loggedIdleBusy then
+        if not LoggedIdleBusy then
             LogInfo(string.format("%s Idle teleport postponed: player is busy or unavailable.", LogPrefix))
-            loggedIdleBusy = true
+            LoggedIdleBusy = true
         end
         return
     end
 
-    idleTeleported = true
-    loggedIdleBusy = false
+    IdleTeleported = true
+    LoggedIdleBusy = false
     LogInfo(string.format("%s Returning to Lifestream auto idle spot.", LogPrefix))
     Teleport("auto")
 end
@@ -1816,17 +1818,17 @@ function CharacterState.selectFish()
     local fish = SelectNextFish()
 
     if not fish then
-        if not loggedIdle then
+        if not LoggedIdle then
             LogInfo(string.format("%s No fish window currently open. Waiting...", LogPrefix))
-            loggedIdle = true
+            LoggedIdle = true
         end
         TeleportToIdleOnce()
         return
     end
 
-    loggedIdle = false
-    idleTeleported = false
-    loggedIdleBusy = false
+    LoggedIdle = false
+    IdleTeleported = false
+    LoggedIdleBusy = false
     SelectedFish = fish
     LogInfo(string.format("%s Selected fish: %s (%s, bait: %s)", LogPrefix, GetFishLogLabel(SelectedFish), tostring(SelectedFish.spotName), tostring(SelectedFish.bait)))
     State = CharacterState.teleportToZone
@@ -1903,7 +1905,7 @@ function CharacterState.travelToSpot()
 
     if not arrived then
         LogInfo(string.format("%s Failed to reach %s's spot. Cooling down and retrying later.", LogPrefix, GetFishLogLabel(SelectedFish)))
-        lastAttempt[GetFishStateKey(SelectedFish)] = os.time() + RetryCooldownSeconds
+        LastAttempt[GetFishStateKey(SelectedFish)] = os.time() + RetryCooldownSeconds
         State = CharacterState.selectFish
         LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
         return
@@ -1919,7 +1921,7 @@ function CharacterState.travelToSpot()
 
         if not fishArrived then
             LogInfo(string.format("%s Failed to reach %s's casting spot. Cooling down and retrying later.", LogPrefix, GetFishLogLabel(SelectedFish)))
-            lastAttempt[GetFishStateKey(SelectedFish)] = os.time() + RetryCooldownSeconds
+            LastAttempt[GetFishStateKey(SelectedFish)] = os.time() + RetryCooldownSeconds
             State = CharacterState.selectFish
             LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
             return
@@ -1932,7 +1934,7 @@ function CharacterState.travelToSpot()
 end
 
 function CharacterState.fishing()
-    if not fishingStarted then
+    if not FishingStarted then
         if not IsFishReady(SelectedFish) then
             LogInfo(string.format("%s %s's window closed before fishing started.", LogPrefix, GetFishLogLabel(SelectedFish)))
             CleanupAutoHookPreset(SelectedFish)
@@ -1946,11 +1948,11 @@ function CharacterState.fishing()
         end
 
         LogInfo(string.format("%s Starting AutoHook preset: %s", LogPrefix, GetFishLogLabel(SelectedFish)))
-        catchDetected = false
-        catchMessage = nil
-        forcedQuit = false
-        windowClosedAt = nil
-        windowOpenedAt = IsFishUp(SelectedFish)
+        CatchDetected = false
+        CatchMessage = nil
+        ForcedQuit = false
+        WindowClosedAt = nil
+        WindowOpenedAt = IsFishUp(SelectedFish)
         SelectAutoHookPreset(SelectedFish)
         SetAutoHookState(true)
         Wait(1)
@@ -1961,7 +1963,7 @@ function CharacterState.fishing()
         end
 
         if IsFishing() then
-            fishingStarted = true
+            FishingStarted = true
         else
             LogInfo(string.format("%s AutoHook failed to start fishing for %s. Forcing quit to recover.", LogPrefix, GetFishLogLabel(SelectedFish)))
             CleanupAutoHookPreset(SelectedFish)
@@ -1972,17 +1974,17 @@ function CharacterState.fishing()
     end
 
     if IsFishUp(SelectedFish) then
-        windowOpenedAt = true
-        windowClosedAt = nil
-    elseif windowOpenedAt then
+        WindowOpenedAt = true
+        WindowClosedAt = nil
+    elseif WindowOpenedAt then
         if IsFishing() or IsGathering() then
-            if not windowClosedAt then
-                windowClosedAt = os.time()
+            if not WindowClosedAt then
+                WindowClosedAt = os.time()
                 LogInfo(string.format("%s %s's window closed while fishing. Forcing quit in %.0f seconds.", LogPrefix, GetFishLogLabel(SelectedFish), ForceQuitDelaySeconds))
             end
 
-            if os.time() - windowClosedAt >= ForceQuitDelaySeconds then
-                forcedQuit = true
+            if os.time() - WindowClosedAt >= ForceQuitDelaySeconds then
+                ForcedQuit = true
                 ExecuteAction(CharacterAction.Actions.quitFishing)
                 Wait(0.3)
             end
@@ -1997,32 +1999,32 @@ function CharacterState.fishing()
 
     -- Gathering ended: either we saw a catch message, forced a quit when the
     -- window closed, or something external interrupted the attempt.
-    if catchDetected then
+    if CatchDetected then
         LogInfo(string.format("%s Confirmed catch for %s.", LogPrefix, GetFishLogLabel(SelectedFish)))
-        if catchMessage then
-            LogInfo(string.format("%s Catch message: %s", LogPrefix, catchMessage))
+        if CatchMessage then
+            LogInfo(string.format("%s Catch message: %s", LogPrefix, CatchMessage))
         end
-    elseif forcedQuit then
+    elseif ForcedQuit then
         LogInfo(string.format("%s Ended attempt on %s after the window closed.", LogPrefix, GetFishLogLabel(SelectedFish)))
     else
         LogInfo(string.format("%s Finished attempt on %s without a confirmed catch.", LogPrefix, GetFishLogLabel(SelectedFish)))
     end
 
-    local cooldownSeconds = catchDetected and CaughtCooldownSeconds or RetryCooldownSeconds
-    lastAttempt[GetFishStateKey(SelectedFish)] = os.time() + cooldownSeconds
+    local cooldownSeconds = CatchDetected and CaughtCooldownSeconds or RetryCooldownSeconds
+    LastAttempt[GetFishStateKey(SelectedFish)] = os.time() + cooldownSeconds
     CleanupAutoHookPreset(SelectedFish)
-    fishingStarted = false
-    catchDetected = false
-    catchMessage = nil
-    forcedQuit = false
-    windowClosedAt = nil
-    windowOpenedAt = false
+    FishingStarted = false
+    CatchDetected = false
+    CatchMessage = nil
+    ForcedQuit = false
+    WindowClosedAt = nil
+    WindowOpenedAt = false
     State = CharacterState.selectFish
     LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
     Wait(0.3)
 end
 
---=========================== EXECUTION ===========================--
+--=========================== EXECUTION ==========================--
 
 for _, fish in ipairs(FishData) do
     IsFishRuntimeValid(fish)
