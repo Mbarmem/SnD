@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Occult Crescent - Script for Quick Buffs
 plugin_dependencies:
 - vnavmesh
@@ -13,7 +13,7 @@ configs:
   UseSimpleTweaksCommand:
     description: Requires Simple Tweaks command support.
     default: true
-  JobChangeCommand :
+  JobChangeCommand:
     description: Command name in Simple Tweaks.
     default: /phantomjob
 
@@ -119,11 +119,9 @@ function IsNearKnowledgeCrystal()
         local obj = Svc.Objects[i]
 
         if obj and obj.Position then
-            local ok, baseId = pcall(function()
-                return tonumber(obj.BaseId)
-            end)
+            local baseId = tonumber(obj.BaseId)
 
-            if ok and baseId == KnowledgeCrystalBaseId then
+            if baseId == KnowledgeCrystalBaseId then
                 local dx = playerPos.X - obj.Position.X
                 local dz = playerPos.Z - obj.Position.Z
                 local distance = math.sqrt(dx * dx + dz * dz)
@@ -190,9 +188,9 @@ function ChangeSupportJob(jobName)
     return true
 end
 
-----------------
+-----------------
 --    Buffs    --
-----------------
+-----------------
 
 function CastInquiringMind()
     if IsMounted() then
@@ -228,8 +226,8 @@ end
 
 --=========================== EXECUTION ==========================--
 
-originalJob = GetCurrentJobName()
-LogInfo(string.format("%s Original job: %s", LogPrefix, originalJob))
+OriginalJob = GetCurrentJobName()
+LogInfo(string.format("%s Original job: %s", LogPrefix, OriginalJob))
 
 if IsNearKnowledgeCrystal() then
     LogInfo(string.format("%s Near a crystal, switching to Freelancer for Inquiring Mind.", LogPrefix))
@@ -243,8 +241,8 @@ else
 end
 
 if SwitchedJob then
-    LogInfo(string.format("%s Reverting to original job: %s", LogPrefix, originalJob))
-    ChangeSupportJob(originalJob)
+    LogInfo(string.format("%s Reverting to original job: %s", LogPrefix, OriginalJob))
+    ChangeSupportJob(OriginalJob)
 end
 
 Echo("Job Buufs script completed successfully..!!", LogPrefix)
