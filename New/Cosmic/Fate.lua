@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Cosmic Exploration - Script for Auto Fate
 plugin_dependencies:
 - vnavmesh
@@ -99,7 +99,7 @@ end
 function CharacterState.thirdStep()
     MoveIfConfigured()
     MoveToTarget(ThirdTarget)
-    While not IsPlayerAvailable() do
+    while not IsPlayerAvailable() do
         Interact(ThirdTarget)
         Wait(1)
     end
