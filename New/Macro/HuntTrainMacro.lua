@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: HuntTrain Macro - Macro for enabling or disabling HuntTrain collection
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -21,9 +21,9 @@ LogPrefix = "[HuntTrainMacro]"
 
 --=========================== EXECUTION ==========================--
 
-local status = ToggleCollection("HuntTrain")
+Status = ToggleCollection("HuntTrain")
 
-Echo(string.format("|| HuntTrain %s ||", status), LogPrefix)
-LogInfo(string.format("%s HuntTrain collection: %s", LogPrefix, status))
+Echo(string.format("|| HuntTrain %s ||", Status), LogPrefix)
+LogInfo(string.format("%s HuntTrain collection: %s", LogPrefix, Status))
 
 --============================== END =============================--
