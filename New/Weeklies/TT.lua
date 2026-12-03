@@ -1,14 +1,12 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.0.1
+version: 3.1.0
 description: Triple Triad - A barebones script for weeklies
 plugin_dependencies:
 - Lifestream
 - Saucy
-- TextAdvance
 - vnavmesh
-- YesAlready
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
@@ -49,9 +47,11 @@ RegularMatches          = Config.Get("RegularMatches")
 PlayTournament          = Config.Get("PlayTournament")
 TournamentMatches       = Config.Get("TournamentMatches")
 ClaimTournamentPrizes   = false
+Collection              = "Weeklies"
+WaitPlugins             = { "TextAdvance", "YesAlready" }
 LogPrefix               = "[TT]"
 
---=========================== CONSTANTS ==========================--
+--============================ CONSTANT ==========================--
 
 --------------------
 --    Schedule    --
@@ -61,6 +61,25 @@ SecondsPerWeek          = 7 * 24 * 60 * 60
 WeeklyResetOffsetUtc    = (5 * 24 * 60 * 60) + (8 * 60 * 60) -- Tuesday 11:00 AST / 08:00 UTC, relative to Unix epoch Thursday.
 
 --=========================== FUNCTIONS ==========================--
+
+----------------------
+--    Collection    --
+----------------------
+
+function EnableRunCollection()
+    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins })
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+    end
+
+    return success
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    EndCollection()
+end
 
 --------------------
 --    Schedule    --
@@ -116,9 +135,9 @@ function SelectPlayMode()
     end
 end
 
---------------------
---    Tournament  --
---------------------
+----------------------
+--    Tournament    --
+----------------------
 
 function EnrollTournament()
     LogInfo(string.format("%s Enrolling in tournament...", LogPrefix))
@@ -250,11 +269,11 @@ end
 
 -- Stopping 3y out leaves the player too far from the NPC. The challenge menu uses
 -- SelectIconString, not SelectString, so the script opens and accepts the first one itself.
-NpcStopDistance  = 1.5
-MatchIdleSeconds = 15
-MatchStartGrace  = 30
-MatchMinTimeout  = 30 * 60
-MatchSecondsEach = 120 -- matches ran about 55-60s each on client 2
+NpcStopDistance        = 1.5
+MatchIdleSeconds       = 15
+MatchStartGrace        = 30
+MatchMinTimeout        = 30 * 60
+MatchSecondsEach       = 120 -- matches ran about 55-60s each on client 2
 BattleHallQueueTimeout = 60
 
 function AcceptChallengeMenu()
@@ -390,8 +409,12 @@ end
 
 --=========================== EXECUTION ==========================--
 
+if not EnableRunCollection() then
+    return
+end
+
 SelectPlayMode()
-local completed = true
+Completed = true
 
 if not PlayTournament and not PlayRegular then
     LogInfo(string.format("%s Nothing to do. Enable PlayRegular or PlayTournament.", LogPrefix))
@@ -411,29 +434,29 @@ else
     end
 
     if not inBattleHall then
-        completed = false
+        Completed = false
     else
         WaitForPlayer()
 
         if PlayTournament then
-            completed = DoTournamentMatches() and completed
+            Completed = DoTournamentMatches() and Completed
         end
 
         if PlayRegular then
-            completed = DoRegularTT() and completed
+            Completed = DoRegularTT() and Completed
         end
 
         if LeaveInstance() then
-            completed = WaitForCondition("BoundByDuty", false) and completed
+            Completed = WaitForCondition("BoundByDuty", false) and Completed
         else
             LogInfo(string.format("%s Could not leave Battle Hall.", LogPrefix))
-            completed = false
+            Completed = false
         end
         WaitForPlayer()
     end
 end
 
-if completed then
+if Completed then
     Echo("Triple Triad script completed successfully..!!", LogPrefix)
     LogInfo(string.format("%s Triple Triad script completed successfully..!!", LogPrefix))
 else
