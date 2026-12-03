@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Bozja/Zadnor - Automates FATE farming in Save the Queen areas
 plugin_dependencies:
 - BossModReborn
@@ -236,13 +236,13 @@ BlacklistNames  = {}
 -------------------
 
 function NormalizeFatesNameOrId(token)
-    token = (token and token:gsub("^%s+",""):gsub("%s+$","")) or token
+    token = (token and token:gsub("^%s+", ""):gsub("%s+$", "")) or token
     if token and #token > 0 then
         local num = tonumber(token)
         if num then
             FateIds[num] = true
         else
-            FateNames[(token and token:lower():gsub("%s+"," ")) or token] = true
+            FateNames[(token and token:lower():gsub("%s+", " ")) or token] = true
         end
     end
 end
@@ -250,11 +250,9 @@ end
 function BuildFateBlacklist(raw)
     FateIds   = {}
     FateNames = {}
-    local ok, count = pcall(function()
-        return raw.Count
-    end)
+    local count = type(raw) == "userdata" and raw.Count
 
-    if ok and type(count) == "number" then
+    if type(count) == "number" then
         for i = 0, count - 1 do
             NormalizeFatesNameOrId(raw[i])
         end
@@ -280,7 +278,7 @@ function IsBlacklisted(fate)
         return true
     end
 
-    local name = (fate.Name and fate.Name:lower():gsub("^%s+",""):gsub("%s+$",""):gsub("%s+"," ")) or fate.Name
+    local name = (fate.Name and fate.Name:lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")) or fate.Name
     return name and BlacklistNames[name] or false
 end
 
@@ -289,11 +287,9 @@ function IsActiveState(state)
         return false
     end
 
-    local ok, number = pcall(function()
-        return state:GetHashCode()
-    end)
+    local number = type(state) == "userdata" and state:GetHashCode()
 
-    if ok and type(number) == "number" then
+    if type(number) == "number" then
         return number == 4
     end
 
@@ -399,9 +395,15 @@ function IsFateInSelectedZone(fate)
         end
     end
 
-    if Zone1Fates then addToLowerList(masterList[1]) end
-    if Zone2Fates then addToLowerList(masterList[2]) end
-    if Zone3Fates then addToLowerList(masterList[3]) end
+    if Zone1Fates then
+        addToLowerList(masterList[1])
+    end
+    if Zone2Fates then
+        addToLowerList(masterList[2])
+    end
+    if Zone3Fates then
+        addToLowerList(masterList[3])
+    end
 
     return allowedList[name] or false
 end
@@ -409,7 +411,9 @@ end
 function CheckForSpecialFateAlerts()
     local list = Fates.GetActiveFates()
     local count = (list and list.Count) or 0
-    if count == 0 then return end
+    if count == 0 then
+        return
+    end
 
     local ceTriggers = {
         ["All Pets Are Off"] = 1, ["More Machine Now than Man"] = 1, ["Red (Chocobo) Alert"] = 2,
