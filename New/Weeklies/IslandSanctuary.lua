@@ -1,11 +1,10 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Island Sanctuary - A barebones script for weeklies
 plugin_dependencies:
 - Lifestream
-- TextAdvance
 - visland
 - vnavmesh
 dependencies:
@@ -22,7 +21,9 @@ dependencies:
 --    General    --
 -------------------
 
-LogPrefix = "[IslandSanctuary]"
+Collection  = "Weeklies"
+WaitPlugins = { "TextAdvance" }
+LogPrefix   = "[IslandSanctuary]"
 
 --============================ CONSTANT ==========================--
 
@@ -31,7 +32,7 @@ LogPrefix = "[IslandSanctuary]"
 ----------------------------
 
 CharacterState = {}
-StopFlag = false
+StopFlag       = false
 
 ---------------------
 --    Locations    --
@@ -103,10 +104,29 @@ Locations = {
 
 --=========================== FUNCTIONS ==========================--
 
+----------------------
+--    Collection    --
+----------------------
+
+function EnableRunCollection()
+    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins })
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+    end
+
+    return success
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    EndCollection()
+end
+
 function GetStateName(stateFn)
     for key, fn in pairs(CharacterState) do
         if fn == stateFn then
-            return string.upper(key:sub(1,1)) .. key:sub(2)
+            return string.upper(key:sub(1, 1)) .. key:sub(2)
         end
     end
     return "Unknown"
@@ -215,7 +235,7 @@ function CharacterState.garden()
     OpenAndCloseNpc(Locations.sanctuary.garden, CharacterState.talkToFurball)
 end
 
-PathToFurball = "H4sIAAAAAAAACu1WTY/TMBD9K5XPIYodO4lzQ2VbFbRL2S0qLOLgEreJlHiK44BWVf874yT7UeDAFbW+eN6TPfM8ebJzIDeq0SQnS+XKyuwmWwvNZK5sYbSdOJjMOrtRdU0CMrfQ7XHlR7PzkS6QmwEUJI8Ccq1Mp+o+XCm7026O+bRdON305Fo97KEyriX5lwNZQlu5CgzJD+QTyV8xIcNMsiQNyGeSCxFSiQPRPckpj8JYCkGPCMHoxRvkIiECcquKqsOEcegFwA/daONIzoL+MNvKoDRnOx2QhXHaqm9uXbnyvU8QnXJjD8gp+5vKyJdBef18388oqS3h5+MmXItytqpuX9TsE9CAXDXg9GNtbMsYvu5XjOBDp1v3Mr7T34f2wmak7xzsp2CKURky76q6nkLnj47oFjqnn88zLZWbQtMo3wxPeL1rVblnoR7NwJ4m9eSqavR1ewKvVn82A5uwaJelMg6ap6T+C5DcdHWNxumtgOZaPexRlpR+ww0U+mm1B29hg+mOwV/cEcmQpVzwviIXYcwzniaDO5IoTGQiL+44X3dkYUoFZYM7WJgyyTgf3JElIac0yy53x7m6I8G7I2JcDO7Akn4M7mAxviw0SsTFHWfsjjiVcTK4g44vO6MY8Zj/86OC4PLL8d8a4+vxFx+sRHEGCwAA"
+PathToFurball   = "H4sIAAAAAAAACu1WTY/TMBD9K5XPIYodO4lzQ2VbFbRL2S0qLOLgEreJlHiK44BWVf874yT7UeDAFbW+eN6TPfM8ebJzIDeq0SQnS+XKyuwmWwvNZK5sYbSdOJjMOrtRdU0CMrfQ7XHlR7PzkS6QmwEUJI8Ccq1Mp+o+XCm7026O+bRdON305Fo97KEyriX5lwNZQlu5CgzJD+QTyV8xIcNMsiQNyGeSCxFSiQPRPckpj8JYCkGPCMHoxRvkIiECcquKqsOEcegFwA/daONIzoL+MNvKoDRnOx2QhXHaqm9uXbnyvU8QnXJjD8gp+5vKyJdBef18388oqS3h5+MmXItytqpuX9TsE9CAXDXg9GNtbMsYvu5XjOBDp1v3Mr7T34f2wmak7xzsp2CKURky76q6nkLnj47oFjqnn88zLZWbQtMo3wxPeL1rVblnoR7NwJ4m9eSqavR1ewKvVn82A5uwaJelMg6ap6T+C5DcdHWNxumtgOZaPexRlpR+ww0U+mm1B29hg+mOwV/cEcmQpVzwviIXYcwzniaDO5IoTGQiL+44X3dkYUoFZYM7WJgyyTgf3JElIac0yy53x7m6I8G7I2JcDO7Akn4M7mAxviw0SsTFHWfsjjiVcTK4g44vO6MY8Zj/86OC4PLL8d8a4+vxFx+sRHEGCwAA"
 TalkedToFurball = false
 
 function CharacterState.talkToFurball()
@@ -271,6 +291,10 @@ function CharacterState.endIslandSanctuary()
 end
 
 --=========================== EXECUTION ==========================--
+
+if not EnableRunCollection() then
+    return
+end
 
 Execute("/at y")
 State = CharacterState.enterIslandSanctuary
