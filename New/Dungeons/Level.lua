@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Dungeon Farm for Levelling  - A barebones script
 plugin_dependencies:
 - AutoDuty
@@ -498,7 +498,9 @@ do
                 end
 
                 local idx = BestRunnableDungeonIndex(level)
-                if not idx then goto next_job end
+                if not idx then
+                    goto next_job
+                end
 
                 local dungeon = Dungeons[idx]
                 -- Fix 4: Pass the whole job object to RunDungeon so it can save via ID
