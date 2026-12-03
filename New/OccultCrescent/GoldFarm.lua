@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Occult Crescent - Script for Gold Farming
 plugin_dependencies:
 - BossModReborn
@@ -104,7 +104,7 @@ function MoveToOC()
         Wait(1)
     end
     WaitForPlayer()
-	Wait(1)
+    Wait(1)
 end
 
 function MoveToEG()
