@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Daily Hunts Doer - A barebones script to accept Daily Hunts
 plugin_dependencies:
 - Lifestream
@@ -30,10 +30,10 @@ LogPrefix  = "[DailyHunts]"
 
 CharacterState   = {}
 
-local StopFlag    = false
-local State       = nil
-local BoardNumber = 1
-local HuntNumber  = 0
+StopFlag    = false
+State       = nil
+BoardNumber = 1
+HuntNumber  = 0
 
 -----------------------
 --    Hunt Boards    --
