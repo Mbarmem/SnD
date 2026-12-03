@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.1.0
+version: 1.2.0
 description: Pilgrim's Traverse - Floors 1 to 70 through DeDo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -31,13 +31,12 @@ configs:
 --    General    --
 -------------------
 
-SaveSlot            = Config.Get("SaveSlot")
-TimeoutMinutes      = Config.Get("TimeoutMinutes")
-EnableCollection    = Config.Get("EnableCollection")
-DisabledCollections = {}
-LogPrefix           = "[PilgrimsTraverse]"
+SaveSlot         = Config.Get("SaveSlot")
+TimeoutMinutes   = Config.Get("TimeoutMinutes")
+EnableCollection = Config.Get("EnableCollection")
+LogPrefix        = "[PilgrimsTraverse]"
 
---=========================== CONSTANTS ==========================--
+--============================ CONSTANT ==========================--
 
 ---------------
 --    Run    --
@@ -58,23 +57,15 @@ PollSeconds = 5
 -----------------------
 
 function EnableRunCollection()
-    local success
-    WasEnabled = IsCollectionEnabled(EnableCollection)
-    DisabledCollections, success = DisableOtherActivities(EnableCollection)
+    local success, reason = StartCollection(EnableCollection, {
+        unload  = "BossModReborn",
+        waitFor = { "BossMod" },
+        timeout = LoadTimeout,
+    })
 
-    if WasEnabled == nil or not success then
-        LogInfo(string.format("%s Could not switch to the %s collection..!!", LogPrefix, EnableCollection))
-        return false
-    end
-
-    if not WaitForPlugin("BossModReborn", false, LoadTimeout) then
-        Echo("BossModReborn is still loaded by another collection, turn it off..!!", LogPrefix)
-        LogInfo(string.format("%s BossModReborn is still loaded by another collection, turn it off..!!", LogPrefix))
-        return false
-    end
-
-    if not SetCollection(EnableCollection, true, LoadTimeout) then
-        LogInfo(string.format("%s %s did not turn on..!!", LogPrefix, EnableCollection))
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", EnableCollection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, EnableCollection, reason))
         return false
     end
 
@@ -83,20 +74,16 @@ function EnableRunCollection()
         return false
     end
 
-    if not WaitForPlugin("BossMod", true, LoadTimeout) then
-        LogInfo(string.format("%s BossMod did not load with %s..!!", LogPrefix, EnableCollection))
-        return false
-    end
-
     return true
 end
 
-function RestoreRunCollections()
-    if WasEnabled == false then
-        SetCollection(EnableCollection, false, LoadTimeout)
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    if DeDoIsRunning() then
+        DeDoStop()
     end
 
-    RestoreCollections(DisabledCollections)
+    EndCollection()
 end
 
 ----------------
@@ -153,12 +140,6 @@ function RunDeDo()
 end
 
 function Finish(success)
-    if DeDoIsRunning() then
-        DeDoStop()
-    end
-
-    RestoreRunCollections()
-
     if not success then
         LogInfo(string.format("%s Pilgrim's Traverse script failed..!!", LogPrefix))
         return
