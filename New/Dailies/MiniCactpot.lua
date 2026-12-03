@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Mini Cactpot - Script for Daily Mini Cactpot
 plugin_dependencies:
 - Lifestream
@@ -34,9 +34,9 @@ LogPrefix  = "[MiniCactpot]"
 
 CharacterState = {}
 
-local StopFlag  = false
-local State     = nil
-local Tickets   = false
+StopFlag  = false
+State     = nil
+Tickets   = false
 
 --=========================== FUNCTIONS ==========================--
 
