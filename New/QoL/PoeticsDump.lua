@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Poetics Dump - Buy Grade 3 Thanalan Topsoil
 plugin_dependencies:
 - Lifestream
@@ -57,7 +57,9 @@ IdyllshireTurnIn = {
 
 function SafeQtyToBuy(poetics, price)
     local qty = math.floor(poetics / price)
-    if qty < 1 then return 0 end
+    if qty < 1 then
+        return 0
+    end
     return qty
 end
 
