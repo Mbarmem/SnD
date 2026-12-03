@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.0.0
+version: 3.1.0
 description: Macro Chainer - Script for running multiple macros in sequence for weekly tasks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -37,19 +37,40 @@ configs:
 --    General    --
 -------------------
 
-local MacrosToRun  = Config.Get("MacrosToRun")
-local StartTimeout = Config.Get("StartTimeout")
-local RunTimeout   = Config.Get("RunTimeout")
-local LogPrefix    = "[MacroChainer]"
+MacrosToRun  = Config.Get("MacrosToRun")
+StartTimeout = Config.Get("StartTimeout")
+RunTimeout   = Config.Get("RunTimeout")
+Collection   = "Weeklies"
+LogPrefix    = "[MacroChainer]"
 
 -------------------
 --    Options    --
 -------------------
 
-local MacroOptions = {
+MacroOptions = {
     startTimeout = StartTimeout,
     runTimeout   = (RunTimeout > 0) and RunTimeout or nil,
 }
+
+--=========================== FUNCTIONS ==========================--
+
+----------------------
+--    Collection    --
+----------------------
+
+-- SND runs this when the chainer finishes, fails or is stopped
+function OnCleanup()
+    if CurrentMacro then
+        if IsMacroRunning(CurrentMacro) then
+            StopRunningMacros(CurrentMacro)
+        end
+
+        -- Gives the stopped macro time to put its own collections back first
+        ResumeCollection()
+    end
+
+    EndCollection()
+end
 
 --=========================== EXECUTION ==========================--
 
@@ -63,10 +84,17 @@ if not MacrosToRun or MacrosToRun.Count == 0 then
     return
 end
 
-local KnownMacros  = GetKnownMacroNames()
-local NamesChecked = next(KnownMacros) ~= nil
+KnownMacros  = GetKnownMacroNames()
+NamesChecked = next(KnownMacros) ~= nil
 
-local Macros = MacrosToRun:GetEnumerator()
+Started, Reason = StartCollection(Collection)
+if not Started then
+    Echo(string.format("Could not switch to %s: %s..!!", Collection, Reason), LogPrefix)
+    LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, Reason))
+    return
+end
+
+Macros = MacrosToRun:GetEnumerator()
 
 while Macros:MoveNext() do
     local macroName = tostring(Macros.Current)
@@ -75,16 +103,24 @@ while Macros:MoveNext() do
         LogInfo(string.format("%s Macro not found in SND, check the spelling -> %s", LogPrefix, macroName))
     else
         LogInfo(string.format("%s Starting macro -> %s", LogPrefix, macroName))
+        CurrentMacro = macroName
 
         if RunMacroAndWait(macroName, MacroOptions) then
             LogInfo(string.format("%s Completed macro -> %s", LogPrefix, macroName))
         else
             LogInfo(string.format("%s Skipped macro, it never ran to completion -> %s", LogPrefix, macroName))
         end
+
+        if not ResumeCollection() then
+            LogInfo(string.format("%s %s could not be turned back on after -> %s", LogPrefix, Collection, macroName))
+        end
+        CurrentMacro = nil
     end
 
     Wait(1)
 end
+
+EndCollection()
 
 Echo("All macros completed. Stopping any remaining..!!", LogPrefix)
 LogInfo(string.format("%s All macros completed. Stopping any remaining..!!", LogPrefix))
