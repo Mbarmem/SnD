@@ -1,14 +1,14 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
-description: Cosmic Exploration - Script for Token Farming with ICE integration.
+version: 2.0.1
+description: Cosmic Exploration - Script for Token Farming with ICE integration
 plugin_dependencies:
 - Artisan
 - ICE
-- vnavmesh
-- TextAdvance
 - SimpleTweaksPlugin
+- TextAdvance
+- vnavmesh
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
@@ -60,14 +60,18 @@ Ex4TimeConfig   = Config.Get("EX+ 4hr Timed Missions")
 Ex2TimeConfig   = Config.Get("EX+ 2hr Timed Missions")
 LogPrefix       = "[CosmicTokens]"
 
---========================= INITIALIZATION ========================--
+--============================ CONSTANT ==========================--
 
-local sheet = Excel.GetSheet("ClassJob")
-assert(sheet, "ClassJob sheet not found")
-Jobs = {}
+--------------------
+--    Job Data    --
+--------------------
+
+Sheet = Excel.GetSheet("ClassJob")
+assert(Sheet, "ClassJob sheet not found")
+Jobs          = {}
 JobNameByAbbr = {}
 for id = 8, 18 do
-    local row = sheet:GetRow(id)
+    local row = Sheet:GetRow(id)
     if row then
         local name = row.Name or row["Name"]
         local abbr = row.Abbreviation or row["Abbreviation"]
@@ -79,8 +83,6 @@ for id = 8, 18 do
         end
     end
 end
-
---============================ CONSTANT ==========================--
 
 -------------------
 --    General    --
@@ -221,7 +223,9 @@ Zones = {
 --=========================== FUNCTIONS ==========================--
 
 function ToNumber(s)
-    if type(s) ~= "string" then return tonumber(s) end
+    if type(s) ~= "string" then
+        return tonumber(s)
+    end
     s = s:match("^%s*(.-)%s*$")
     s = s:gsub(",", "")
     return tonumber(s)
@@ -234,9 +238,13 @@ end
 
 function GetENpcResidentName(dataId)
     local sheet = Excel.GetSheet("ENpcResident")
-    if not sheet then return nil, "ENpcResident sheet not available" end
+    if not sheet then
+        return nil, "ENpcResident sheet not available"
+    end
     local row = sheet:GetRow(dataId)
-    if not row then return nil, "no row for id "..tostring(dataId) end
+    if not row then
+        return nil, "no row for id " .. tostring(dataId)
+    end
     local name = row.Singular or row.Name
     return name, "ENpcResident"
 end
@@ -246,58 +254,37 @@ function Pos(x, y, z)
 end
 
 function PosFrom(p)
-    if not p then return nil end
+    if not p then
+        return nil
+    end
     return Pos(p.X, p.Y, p.Z)
 end
 
 function PlaceNameByTerritory(id)
-    local terr = Excel.GetSheet("TerritoryType"); if not terr then return nil end
-    local row  = terr:GetRow(id);                  if not row  then return nil end
-    local pn   = row.PlaceName;                    if not pn   then return nil end
-
-    if type(pn) == "string" and #pn > 0 then return pn end
-
-    if type(pn) == "userdata" then
-        local ok,val = pcall(function() return pn.Value end)
-        if ok and val then
-            local ok2,name = pcall(function() return val.Singular or val.Name or val:ToString() end)
-            if ok2 and name and name ~= "" then return name end
-        end
-        local okId,rid = pcall(function() return pn.RowId end)
-        if okId and type(rid) == "number" then
-            local place = Excel.GetSheet("PlaceName"); if not place then return nil end
-            local prow  = place:GetRow(rid);           if not prow  then return nil end
-            local ok3,name = pcall(function() return prow.Singular or prow.Name or prow:ToString() end)
-            if ok3 and name and name ~= "" then return name end
-        end
+    local row  = Excel.GetRow("TerritoryType", id)
+    local name = row and row.PlaceName and row.PlaceName.Name
+    if not name then
         return nil
     end
 
-    if type(pn) == "number" then
-        local place = Excel.GetSheet("PlaceName"); if not place then return nil end
-        local prow  = place:GetRow(pn);            if not prow  then return nil end
-        local ok,name = pcall(function() return prow.Singular or prow.Name or prow:ToString() end)
-        if ok and name and name ~= "" then return name end
-    end
-
-    return nil
+    name = tostring(name)
+    return name ~= "" and name or nil
 end
 
 function ObjName(o)
-    if not o then return nil end
-    local ok, name = pcall(function()
-        if o.Name and o.Name.GetText then return o.Name:GetText() end
-        if o.Name then return tostring(o.Name) end
+    if not o or not o.Name then
         return nil
-    end)
-    if ok then return name end
-    return nil
+    end
+
+    return o.Name.TextValue or tostring(o.Name)
 end
 
 function FindNearestByName(wantName, maxDist)
     maxDist = maxDist or 80
     local playerPos = GetPlayerPosition()
-    if not playerPos then return nil end
+    if not playerPos then
+        return nil
+    end
     local best, bestD = nil, 999999
     for o in luanet.each(Svc.Objects) do
         local n = ObjName(o)
@@ -313,7 +300,9 @@ end
 
 function GetRandomSpotAround(radius, minDist)
     minDist = minDist or 0
-    if not SpotPos or #SpotPos == 0 then return nil end
+    if not SpotPos or #SpotPos == 0 then
+        return nil
+    end
     if #SpotPos == 1 then
         LastSpotIndex = 1
         return SpotPos[1]
@@ -401,7 +390,9 @@ function IsDoHAbbr(abbr)
 end
 
 function NormalizeJobText(job)
-    if not job then return nil end
+    if not job then
+        return nil
+    end
     return tostring(job):gsub("^%s+", ""):gsub("%s+$", ""):lower()
 end
 
@@ -410,7 +401,9 @@ function ConfigJobCount()
 end
 
 function ConfigJobAt(index)
-    if not JobsConfig then return nil end
+    if not JobsConfig then
+        return nil
+    end
     if JobsConfig[0] ~= nil then
         return JobsConfig[index]
     end
@@ -419,7 +412,9 @@ end
 
 function CurrentJobMatches(job)
     local wanted = NormalizeJobText(job)
-    if not wanted or wanted == "" then return false end
+    if not wanted or wanted == "" then
+        return false
+    end
 
     local curName = NormalizeJobText(Player.Job and Player.Job.Name)
     local curAbbr = NormalizeJobText(Player.Job and Player.Job.Abbreviation)
@@ -429,7 +424,9 @@ end
 
 function JobMatchesConfig(jobAbbr, configuredJob)
     local wanted = NormalizeJobText(configuredJob)
-    if not wanted or wanted == "" then return false end
+    if not wanted or wanted == "" then
+        return false
+    end
 
     local abbr = NormalizeJobText(jobAbbr)
     local name = JobNameByAbbr[abbr]
@@ -446,8 +443,12 @@ function StartIceWhenFree()
 end
 
 function EnsureConfiguredJobStarted()
-    if ConfiguredJobStarted or TotalJobs <= 0 then return false end
-    if not IsPlayerAvailable() or Player.IsBusy or IsAddonReady("WKSMissionInfomation") then return false end
+    if ConfiguredJobStarted or TotalJobs <= 0 then
+        return false
+    end
+    if not IsPlayerAvailable() or Player.IsBusy or IsAddonReady("WKSMissionInfomation") then
+        return false
+    end
 
     local targetJob = ConfigJobAt(0)
     if not targetJob or tostring(targetJob) == "" then
@@ -478,7 +479,9 @@ function EnsureConfiguredJobStarted()
 end
 
 function PickCraftingJob(jobs)
-    if not jobs then return nil end
+    if not jobs then
+        return nil
+    end
 
     local jobCount = ConfigJobCount()
     if jobCount > 0 then
@@ -527,7 +530,9 @@ function TrackZoneTokens()
     end
 
     local current = GetZoneTokenCount(zone)
-    if not current then return end
+    if not current then
+        return
+    end
 
     local tokenName = tostring(zone.display or zone.key) .. " Exploration Token"
     if LastTokenCount == nil then
@@ -546,13 +551,23 @@ end
 function GetActiveZone()
     local tt = GetZoneID()
 
-    if tt == SinusTerritory then return Zones.sinus end
-    if tt == PhaennaTerritory then return Zones.phaenna end
-    if tt == OizysTerritory then return Zones.oizys end
-    if tt == AuxesiaTerritory then return Zones.auxesia end
+    if tt == SinusTerritory then
+        return Zones.sinus
+    end
+    if tt == PhaennaTerritory then
+        return Zones.phaenna
+    end
+    if tt == OizysTerritory then
+        return Zones.oizys
+    end
+    if tt == AuxesiaTerritory then
+        return Zones.auxesia
+    end
 
     local place = PlaceNameByTerritory(tt)
-    if not place then return nil end
+    if not place then
+        return nil
+    end
 
     local p = string.lower(place)
 
@@ -584,7 +599,9 @@ function EnsureActiveZone()
 end
 
 function DiscoverZoneHub(zone)
-    if not zone or zone.discovered then return end
+    if not zone or zone.discovered then
+        return
+    end
 
     if zone.creditNpc and zone.creditNpc.id and not zone.creditNpc.name then
         local name = GetENpcResidentName(zone.creditNpc.id)
@@ -638,10 +655,14 @@ end
 
 function ShouldCredit()
     local zone = ActiveZone or EnsureActiveZone()
-    if not zone or not zone.creditNpc then return end
+    if not zone or not zone.creditNpc then
+        return
+    end
 
     local npc = zone.creditNpc
-    if not npc.position then return end
+    if not npc.position then
+        return
+    end
 
     if CosmicCredits >= LimitConfig and IsPlayerAvailable() then
         Execute("/at enable")
@@ -666,10 +687,16 @@ function ShouldCredit()
         Wait(1)
 
         WaitForAddon("SelectString", 60)
-        if IsAddonReady("SelectString") then Execute("/callback SelectString true 0"); Wait(1) end
+        if IsAddonReady("SelectString") then
+            Execute("/callback SelectString true 0")
+            Wait(1)
+        end
 
         WaitForAddon("SelectString", 60)
-        if IsAddonReady("SelectString") then Execute("/callback SelectString true 0"); Wait(1) end
+        if IsAddonReady("SelectString") then
+            Execute("/callback SelectString true 0")
+            Wait(1)
+        end
 
         while IsOccupiedInQuestEvent() do
             Wait(1)
@@ -694,8 +721,12 @@ function ShouldCredit()
 end
 
 function ShouldCycle()
-    if TotalJobs <= 1 then return end
-    if LimitConfig > 0 and CosmicCredits >= LimitConfig then return end
+    if TotalJobs <= 1 then
+        return
+    end
+    if LimitConfig > 0 and CosmicCredits >= LimitConfig then
+        return
+    end
 
     if IsPlayerAvailable() then
         if (IsAddonReady("WKSMission")
@@ -814,10 +845,12 @@ if ConfigJobCount() > 0 and not HasPlugin("SimpleTweaksPlugin") then
     LogInfo(string.format("%s Cycling jobs requires SimpleTweaks plugin. Script will continue without changing jobs.", LogPrefix))
     JobsConfig = nil
 end
+
 if LimitConfig > 0 and not HasPlugin("TextAdvance") then
     LogInfo(string.format("%s Credit spending for Gamba requires TextAdvance plugin. Script will continue without playing Gamba.", LogPrefix))
     LimitConfig = 0
 end
+
 if Ex4TimeConfig and Ex2TimeConfig then
     LogInfo(string.format("%s Both EX+ modes not supported. Using EX+ 4HR only.", LogPrefix))
     Ex2TimeConfig = false
