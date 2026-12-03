@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.0
-description: Forager - BigFishCoordCapture - One-off tool that visits every BigFish.lua spot and records a manually-corrected, walkable worldX/worldZ.
+version: 1.0.1
+description: Forager - BigFishCoordCapture - One-off tool that visits every BigFish.lua spot and records a manually-corrected, walkable worldX/worldZ
 plugin_dependencies:
 - Lifestream
 - vnavmesh
@@ -45,9 +45,21 @@ configs:
 -- avoid redundant teleports.
 --------------------------------------------------------------------
 
+--=========================== VARIABLES ==========================--
+
+-------------------
+--    General    --
+-------------------
+
 LogPrefix          = "[BigFishCoordCapture]"
 LandingWaitSeconds = Config.Get("LandingWaitSeconds")
 CastWaitSeconds    = Config.Get("CastWaitSeconds")
+
+--============================ CONSTANT ==========================--
+
+---------------------
+--    Locations    --
+---------------------
 
 Locations = {
     { name = "Moongripper", zone = "Urqopacha", zoneId = 1187, aetheryte = "Worlar's Echo", spotName = "Sunken Stars", worldX = -57.21, worldZ = 304.67 },
@@ -56,7 +68,7 @@ Locations = {
     { name = "Hwittayoanaan Cichlid", zone = "Shaaloani", zoneId = 1190, aetheryte = "Mehwahhetsoan", spotName = "Niikwerepi", worldX = 420.92, worldZ = -708.28 },
 }
 
---=========================== FUNCTIONS ===========================--
+--=========================== FUNCTIONS ==========================--
 
 --- Travels to the spot. loc.noMount zones (e.g. Tuliyollal) re-teleport to
 --- the aetheryte first, then walk - vnavmesh failed to path there from an
@@ -112,9 +124,9 @@ function CapturePosition()
     return { x = pos.X, y = pos.Y, z = pos.Z }
 end
 
---=========================== EXECUTION ===========================--
+--=========================== EXECUTION ==========================--
 
-local results = {}
+Results = {}
 
 for _, loc in ipairs(Locations) do
     FlyToSpot(loc)
@@ -139,11 +151,11 @@ for _, loc in ipairs(Locations) do
         LogInfo(string.format("%s WARNING: could not read fishing position for %s.", LogPrefix, loc.name))
     end
 
-    table.insert(results, { name = loc.name, landing = landing, fishing = fishing })
+    table.insert(Results, { name = loc.name, landing = landing, fishing = fishing })
 end
 
-LogInfo(string.format("%s Done. Captured %d/%d locations:", LogPrefix, #results, #Locations))
-for _, r in ipairs(results) do
+LogInfo(string.format("%s Done. Captured %d/%d locations:", LogPrefix, #Results, #Locations))
+for _, r in ipairs(Results) do
     if r.landing then
         LogInfo(string.format('%s ["%s"] worldX = %.2f, worldZ = %.2f, worldY = %.2f', LogPrefix, r.name, r.landing.x, r.landing.z, r.landing.y))
     end
