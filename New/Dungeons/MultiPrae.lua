@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Multi-Account Praetorium Farm – barebones automation script
 plugin_dependencies:
 - AutoDuty
@@ -20,15 +20,13 @@ dependencies:
 [[End Metadata]]
 --]=====]
 
---============================= USAGE =============================--
-
 --[[
 Script to help farm The Praetorium with 4 accounts.
 
 Configuration:
-    repairThreshold   – Gear condition (%) at or below which we will repair.
+    RepairThreshold   – Gear condition (%) at or below which we will repair.
                         Set to 0 to completely disable repairs.
-    maxpraetime       – Maximum time in seconds to stay inside a Praetorium run
+    MaxPraeTime       – Maximum time in seconds to stay inside a Praetorium run
                         before abandoning it.
 
 Requirements:
@@ -42,7 +40,7 @@ Requirements:
         Alternative:
             You may also use a regular party and park everyone in some remote
             corner of the world where no one will realistically visit.
-            In this case, repairs will not work, so set "repairThreshold" to 0.
+            In this case, repairs will not work, so set "RepairThreshold" to 0.
 
     Rotation Solver Reborn (RSR):
         - Enable “Record knockback actions” under the "List" configuration.
@@ -111,73 +109,72 @@ Paths:
     this may shave off ~30 seconds if your gear and comfort allow for it.
 ]]
 
---=========================== VARIABLES ===========================--
+--=========================== VARIABLES ==========================--
 
 -------------------
 --    General    --
 -------------------
 
-local repairThreshold   = 10        -- % at or below which we will repair gear (0 to disable repairs)
-local maxpraetime       = 1200      -- Maximum time allowed inside Praetorium (in seconds) before abandoning
-local zoneid            = 1044      -- Praetorium zone ID
-local gearfine          = true      -- True when gear is in acceptable condition
-local inprae            = 0         -- Approximate time spent in Praetorium (seconds)
-local isdead            = 0         -- Counts consecutive seconds spent dead
-local maxzone           = 0         -- Tracks maximum remaining time seen (for elapsed calculation)
-local zoneleft          = 0         -- Remaining duty time from InstancedContent.ContentTimeLeft
+RepairThreshold   = 10        -- % at or below which we will repair gear (0 to disable repairs)
+MaxPraeTime       = 1200      -- Maximum time allowed inside Praetorium (in seconds) before abandoning
+ZoneId            = 1044      -- Praetorium zone ID
+GearFine          = true      -- True when gear is in acceptable condition
+InPrae            = 0         -- Approximate time spent in Praetorium (seconds)
+DeadSeconds       = 0         -- Counts consecutive seconds spent dead
+MaxZone           = 0         -- Tracks maximum remaining time seen (for elapsed calculation)
+ZoneLeft          = 0         -- Remaining duty time from InstancedContent.ContentTimeLeft
+LogPrefix         = "[MultiPrae]"
 
---=========================== STARTUP =============================--
+--=========================== EXECUTION ==========================--
 
 Execute("/bmrai on")
 Execute("/rotation auto")
 
---=========================== EXECUTION ==========================--
-
 while 1 == 1 do
     Wait(1)
 
-    if IsInZone(zoneid) then
+    if IsInZone(ZoneId) then
         -- Crude counter for time in Praetorium; refined below using duty timer
-        inprae = inprae + 1
+        InPrae = InPrae + 1
     end
 
     if IsPlayerAvailable() and not IsDead() then
-        if IsInZone(zoneid) then
-            zoneleft = InstancedContent.ContentTimeLeft
+        if IsInZone(ZoneId) then
+            ZoneLeft = InstancedContent.ContentTimeLeft
 
-            if type(zoneleft) == "number" then
+            if type(ZoneLeft) == "number" then
                 -- Track the largest remaining time seen so far to derive elapsed time
-                if zoneleft > maxzone then
-                    maxzone = zoneleft
+                if ZoneLeft > MaxZone then
+                    MaxZone = ZoneLeft
                 end
 
-                -- During the first 10 seconds, sync inprae with the duty timer
-                if (maxzone - zoneleft) < 10 then
-                    inprae = maxzone - zoneleft
+                -- During the first 10 seconds, sync InPrae with the duty timer
+                if (MaxZone - ZoneLeft) < 10 then
+                    InPrae = MaxZone - ZoneLeft
                 end
             end
 
             -- Pre-flag that we need repairs after this run
-            if gearfine and repairThreshold > 0 and NeedsRepair(repairThreshold) then
-                LogInfo("Need repairs after this run.")
+            if GearFine and RepairThreshold > 0 and NeedsRepair(RepairThreshold) then
+                LogInfo(string.format("%s Need repairs after this run.", LogPrefix))
                 SetYesAlready(false)
-                gearfine = false
+                GearFine = false
             end
 
             -- If this Praetorium run is taking too long, bail out
-            if inprae > maxpraetime then
-                LogInfo("Run is taking too long, leaving instance.")
+            if InPrae > MaxPraeTime then
+                LogInfo(string.format("%s Run is taking too long, leaving instance.", LogPrefix))
                 LeaveInstance()
             end
         else
             -- Outside Praetorium
-            if not gearfine then
+            if not GearFine then
                 -- Attempt repairs if flagged
-                Repair(repairThreshold)
+                Repair(RepairThreshold)
                 SetYesAlready(true)
             end
 
-            if inprae > 0 then
+            if InPrae > 0 then
                 -- Stop AutoDuty if we had previously been in Praetorium
                 AutoDutyStop()
             end
@@ -191,16 +188,16 @@ while 1 == 1 do
                 end
             end
 
-            -- This branch is effectively dead code as inprae never goes negative,
+            -- This branch is effectively dead code as InPrae never goes negative,
             -- but kept for compatibility with existing logic.
-            if inprae < 0 then
-                inprae = inprae + 1
+            if InPrae < 0 then
+                InPrae = InPrae + 1
             end
         end
     end
 
     -- Once we've been in Prae for a bit, handle confirm prompts and death
-    if inprae > 10 and IsInZone(zoneid) then
+    if InPrae > 10 and IsInZone(ZoneId) then
         -- Auto-confirm typical yes/no prompts (e.g., elevator, cutscene skips)
         if IsAddonReady("SelectYesno") then
             Execute("/click SelectYesno Yes")
@@ -208,13 +205,13 @@ while 1 == 1 do
 
         -- Track time spent dead; if dead for too long, log and optionally leave
         if IsDead() then
-            isdead = isdead + 1
-            if isdead > 120 then
-                LogInfo("Dead for too long; consider leaving instance.")
+            DeadSeconds = DeadSeconds + 1
+            if DeadSeconds > 120 then
+                LogInfo(string.format("%s Dead for too long; consider leaving instance.", LogPrefix))
                 -- LeaveInstance()
             end
         else
-            isdead = 0
+            DeadSeconds = 0
         end
     end
 end
