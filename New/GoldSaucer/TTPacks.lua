@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: TT Packs Buying Script - Buys Triple Triad Packs and opens them
 plugin_dependencies:
 - Lifestream
@@ -160,7 +160,7 @@ function Main()
 
     if IsAddonReady("ShopExchangeCurrency") then
         LogInfo(string.format("%s Buying a new pack: %s.", LogPrefix, SelectedPackToBuy.packName))
-        Execute("/callback ShopExchangeCurrency true 0 "..SelectedPackToBuy.subcategoryMenu.." 10")
+        Execute("/callback ShopExchangeCurrency true 0 " .. SelectedPackToBuy.subcategoryMenu .. " 10")
         return true
     end
 
