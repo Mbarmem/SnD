@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Kupo Of Fortunes - Script for Diadem Fortunes
 plugin_dependencies:
 - vnavmesh
@@ -46,9 +46,9 @@ end
 
 --=========================== EXECUTION ==========================--
 
-local Loop          = 0
-local VoucherItemId = 26807    -- Kupo Voucher (adjust if needed)
-local LoopCount     = GetItemCount(VoucherItemId)
+Loop          = 0
+VoucherItemId = 26807    -- Kupo Voucher (adjust if needed)
+LoopCount     = GetItemCount(VoucherItemId)
 
 if LoopCount == 0 then
     Echo("No Kupo Vouchers found. Script stopped..!!", LogPrefix)
