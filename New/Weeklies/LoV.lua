@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Lord of Verminion - A barebones script for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -31,12 +31,13 @@ configs:
 --    General    --
 -------------------
 
-RunsToPlay   = Config.Get("RunsToPlay")
-RunsPlayed   = Config.Get("RunsPlayed")
-Mode         = Config.Get("Mode")
-LogPrefix    = "[LoV]"
+RunsToPlay = Config.Get("RunsToPlay")
+RunsPlayed = Config.Get("RunsPlayed")
+Mode       = Config.Get("Mode")
+Collection = "Weeklies"
+LogPrefix  = "[LoV]"
 
---=========================== CONSTANTS ==========================--
+--============================ CONSTANT ==========================--
 
 ----------------
 --    Mode    --
@@ -49,6 +50,25 @@ ModeIDs = {
 }
 
 --=========================== FUNCTIONS ==========================--
+
+----------------------
+--    Collection    --
+----------------------
+
+function EnableRunCollection()
+    local success, reason = StartCollection(Collection)
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+    end
+
+    return success
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    EndCollection()
+end
 
 ----------------
 --    Main    --
@@ -88,6 +108,10 @@ function EndMatch()
 end
 
 --=========================== EXECUTION ==========================--
+
+if not EnableRunCollection() then
+    return
+end
 
 while RunsPlayed < RunsToPlay do
     DutyFinder()
