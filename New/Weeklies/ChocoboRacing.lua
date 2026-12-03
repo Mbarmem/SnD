@@ -1,10 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Chocobo Racing - A barebones script for weeklies
-plugin_dependencies:
-- SkipCutscene
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
@@ -29,12 +27,33 @@ configs:
 --    General    --
 -------------------
 
-RunsToPlay   = Config.Get("RunsToPlay")
-RunsPlayed   = Config.Get("RunsPlayed")
-SuperSprint  = Config.Get("SuperSprint")
-LogPrefix    = "[ChocoboRacing]"
+RunsToPlay  = Config.Get("RunsToPlay")
+RunsPlayed  = Config.Get("RunsPlayed")
+SuperSprint = Config.Get("SuperSprint")
+Collection  = "Weeklies"
+WaitPlugins = { "SkipCutscene" }
+LogPrefix   = "[ChocoboRacing]"
 
 --=========================== FUNCTIONS ==========================--
+
+----------------------
+--    Collection    --
+----------------------
+
+function EnableRunCollection()
+    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins })
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+    end
+
+    return success
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    EndCollection()
+end
 
 ----------------
 --    Main    --
@@ -92,6 +111,10 @@ function EndRace()
 end
 
 --=========================== EXECUTION ==========================--
+
+if not EnableRunCollection() then
+    return
+end
 
 while RunsPlayed < RunsToPlay do
     DutyFinder()
