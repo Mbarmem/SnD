@@ -1,7 +1,7 @@
-﻿--[=====[
+--[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.2
+version: 2.2.3
 description: Red Alert Hunter
 plugin_dependencies:
 - Artisan
@@ -108,7 +108,7 @@ ZoneCycle = {
 
 --=========================== FUNCTIONS ==========================--
 
-local function WaitUntil(predicate, timeout, interval)
+function WaitUntil(predicate, timeout, interval)
     timeout  = timeout or 30
     interval = interval or AddonPollInterval
 
@@ -133,9 +133,9 @@ function ZoneByTerritory(tt)
     return nil
 end
 
-local function CallbackWhenReady(addonName, callback, timeout)
+function CallbackWhenReady(addonName, callback, timeout)
     if not WaitForAddon(addonName, timeout or 10) then
-        LogInfo("%s %s did not appear.", LogPrefix, addonName)
+        LogInfo(string.format("%s %s did not appear.", LogPrefix, addonName))
         return false
     end
 
@@ -144,17 +144,17 @@ local function CallbackWhenReady(addonName, callback, timeout)
     return true
 end
 
-local function WaitForAddonStateChange(addonName, timeout)
+function WaitForAddonStateChange(addonName, timeout)
     return WaitUntil(function()
         return not IsAddonReady(addonName)
     end, timeout or 5, AddonPollInterval)
 end
 
-local function ConfirmYesNo(timeout)
+function ConfirmYesNo(timeout)
     return CallbackWhenReady("SelectYesno", "/callback SelectYesno true 0", timeout)
 end
 
-local function ParseCountdown(text)
+function ParseCountdown(text)
     if not text or text == "" then
         return nil
     end
@@ -187,7 +187,7 @@ local function ParseCountdown(text)
     return secs
 end
 
-local function GetFirstNodeText(addonName, paths)
+function GetFirstNodeText(addonName, paths)
     for _, path in ipairs(paths) do
         local text = GetNodeText(addonName, table.unpack(path))
         if text and text ~= "" then
@@ -198,7 +198,7 @@ local function GetFirstNodeText(addonName, paths)
     return nil
 end
 
-local function RedAlertTitleVisible()
+function RedAlertTitleVisible()
     local title = GetFirstNodeText("WKSAnnounce", {
         {1, 9, 11},
         {1, 2, 4},
@@ -226,7 +226,7 @@ function RedAlertAnnouncementCountdown()
     }))
 end
 
-local function MoveToCruisingway(zone)
+function MoveToCruisingway(zone)
     if UseCruisingwayCoords and zone.cruisingway then
         local p = zone.cruisingway
         local x, y, z = p[1], p[2], p[3]
@@ -234,7 +234,7 @@ local function MoveToCruisingway(zone)
         -- If coordinates are still TODO / 0,0,0, fallback to target pathing.
         if x and y and z and not (x == 0 and y == 0 and z == 0) then
             if GetDistanceToPoint(x, y, z) > 4 then
-                LogInfo("%s Moving to Cruisingway coords in %s.", LogPrefix, zone.display)
+                LogInfo(string.format("%s Moving to Cruisingway coords in %s.", LogPrefix, zone.display))
                 return MoveTo(x, y, z, 3, false)
             end
 
@@ -243,13 +243,13 @@ local function MoveToCruisingway(zone)
     end
 
     -- Fallback: path to nearest object named Cruisingway.
-    LogInfo("%s Cruisingway coordinates missing; using MoveToTarget fallback.", LogPrefix)
+    LogInfo(string.format("%s Cruisingway coordinates missing; using MoveToTarget fallback.", LogPrefix))
     return MoveToTarget("Cruisingway", 4)
 end
 
-local function OpenCruisingwayMenu()
+function OpenCruisingwayMenu()
     if not Interact("Cruisingway", 20, 0.2) then
-        LogInfo("%s Failed to interact with Cruisingway.", LogPrefix)
+        LogInfo(string.format("%s Failed to interact with Cruisingway.", LogPrefix))
         return false
     end
 
@@ -283,7 +283,7 @@ local function OpenCruisingwayMenu()
     if not WaitUntil(function()
         return IsAddonReady("SelectString") or IsAddonReady("WKSPlanetSelect")
     end, 10, AddonPollInterval) then
-        LogInfo("%s SelectString did not appear.", LogPrefix)
+        LogInfo(string.format("%s SelectString did not appear.", LogPrefix))
         return false
     end
 
@@ -303,13 +303,13 @@ local function OpenCruisingwayMenu()
     return true
 end
 
-local function SelectDestinationPlanet(target)
+function SelectDestinationPlanet(target)
     if not CallbackWhenReady("WKSPlanetSelect", string.format("/callback WKSPlanetSelect true 11 %d %d", target.planet[1], target.planet[2]), 10) then
         return false
     end
 
     if not ConfirmYesNo(10) then
-        LogInfo("%s SelectYesno did not appear after destination selection.", LogPrefix)
+        LogInfo(string.format("%s SelectYesno did not appear after destination selection.", LogPrefix))
         return false
     end
 
@@ -327,15 +327,15 @@ function TravelToZone(target)
     local here = ZoneByTerritory(GetZoneID())
 
     if not here then
-        LogInfo("%s Not in a known cosmic zone. Current zone: %s", LogPrefix, tostring(GetZoneID()))
+        LogInfo(string.format("%s Not in a known cosmic zone. Current zone: %s", LogPrefix, tostring(GetZoneID())))
         return false
     end
 
-    LogInfo("%s Travelling from %s to %s.", LogPrefix, here.display, target.display)
+    LogInfo(string.format("%s Travelling from %s to %s.", LogPrefix, here.display, target.display))
     WaitForPlayer()
 
     if not MoveToCruisingway(here) then
-        LogInfo("%s Could not move to Cruisingway.", LogPrefix)
+        LogInfo(string.format("%s Could not move to Cruisingway.", LogPrefix))
         return false
     end
 
@@ -358,7 +358,7 @@ function TravelToZone(target)
     if startedZoning then
         WaitForPlayer()
     else
-        LogInfo("%s Travel confirmation sent, but zoning did not start within timeout.", LogPrefix)
+        LogInfo(string.format("%s Travel confirmation sent, but zoning did not start within timeout.", LogPrefix))
     end
 
     local arrived = WaitUntil(function()
@@ -366,7 +366,7 @@ function TravelToZone(target)
     end, 120, 1)
 
     CloseAddons()
-    LogInfo("%s Travel to %s: %s", LogPrefix, target.display, arrived and "Arrived" or "Failed")
+    LogInfo(string.format("%s Travel to %s: %s", LogPrefix, target.display, arrived and "Arrived" or "Failed"))
     return arrived
 end
 
@@ -395,7 +395,7 @@ function StellarReturn()
         return
     end
 
-    LogInfo("%s Stellar Return.", LogPrefix)
+    LogInfo(string.format("%s Stellar Return.", LogPrefix))
     ExecuteAction(CharacterAction.Actions.stellarReturn)
     Wait(1)
 
@@ -409,7 +409,7 @@ end
 function HandleRedAlert(zone, secs)
     local mss = string.format("%d:%02d", math.floor(secs / 60), secs % 60)
 
-    LogInfo("%s RED ALERT active in %s - %s remaining. Starting ICE.", LogPrefix, zone.display, mss)
+    LogInfo(string.format("%s RED ALERT active in %s - %s remaining. Starting ICE.", LogPrefix, zone.display, mss))
 
     local iceStarted = StartICE()
     local deadline = os.time() + secs + 120
@@ -443,7 +443,7 @@ function HandleRedAlert(zone, secs)
             if remaining and remaining > 0 then
                 deadline = os.time() + remaining + 120
             else
-                LogInfo("%s Red Alert grace window ended in %s and timer is %s. Stopping ICE.", LogPrefix, zone.display, remaining == 0 and "0:00" or "gone")
+                LogInfo(string.format("%s Red Alert grace window ended in %s and timer is %s. Stopping ICE.", LogPrefix, zone.display, remaining == 0 and "0:00" or "gone"))
                 break
             end
         end
@@ -459,7 +459,7 @@ function HandleRedAlert(zone, secs)
         StopICE()
     end
 
-    LogInfo("%s %s alert ended - ICE stopped.", LogPrefix, zone.display)
+    LogInfo(string.format("%s %s alert ended - ICE stopped.", LogPrefix, zone.display))
 
     if RunScript then
         StellarReturn()
@@ -470,13 +470,13 @@ function HandleRedAlertAnnouncement(zone, secs)
     local mss = string.format("%d:%02d", math.floor(secs / 60), secs % 60)
     local waitSecs = secs + 60
 
-    LogInfo("%s RED ALERT announcement in %s - %s remaining. Waiting %ds before rechecking active timer.", LogPrefix, zone.display, mss, waitSecs)
+    LogInfo(string.format("%s RED ALERT announcement in %s - %s remaining. Waiting %ds before rechecking active timer.", LogPrefix, zone.display, mss, waitSecs))
     Wait(waitSecs)
 end
 
 --=========================== EXECUTION ==========================--
 
-LogInfo("%s Red Alert hunter started.", LogPrefix)
+LogInfo(string.format("%s Red Alert hunter started.", LogPrefix))
 Wait(StartupDelay)
 
 while RunScript do
@@ -513,7 +513,7 @@ while RunScript do
                     Wait(10 + NodePollInterval)
                 end
             else
-                LogInfo("%s Could not reach %s, skipping.", LogPrefix, zone.display)
+                LogInfo(string.format("%s Could not reach %s, skipping.", LogPrefix, zone.display))
             end
         end
     end
@@ -521,6 +521,6 @@ end
 
 StopICE()
 CloseAddons()
-LogInfo("%s Red Alert hunter stopped.", LogPrefix)
+LogInfo(string.format("%s Red Alert hunter stopped.", LogPrefix))
 
 --============================== END =============================--
