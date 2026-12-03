@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Cosmic Exploration - Hybrid Fishing and Crafting
 plugin_dependencies:
 - Artisan
@@ -63,20 +63,20 @@ FisherUmbralPreset        = ""
 FisherUmbralItem          = 0
 FisherUmbralAmount        = 0
 
-local missionName         = ""
-local SuccessCount        = 0
-local coords              = ""
-local preset              = ""
-local itemId              = 0
-local itemAmount          = 0
-local classId             = Player.Job.Id
-local weatherId           = Instances.EnvManager.ActiveWeather
-local previousWeatherType = ""
+MissionName         = ""
+SuccessCount        = 0
+Coords              = ""
+Preset              = ""
+ItemId              = 0
+ItemAmount          = 0
+ClassId             = Player.Job.Id
+WeatherId           = Instances.EnvManager.ActiveWeather
+PreviousWeatherType = ""
 
 --=========================== FUNCTIONS ==========================--
 
 function Init()
-    if classId == 18 then
+    if ClassId == 18 then
         Class = Player.Gearset.Name
 
         local weatherData = {
@@ -103,15 +103,15 @@ function Init()
             }
         }
 
-        local selectedType = WeatherSelection == "All" and previousWeatherType or WeatherSelection
+        local selectedType = WeatherSelection == "All" and PreviousWeatherType or WeatherSelection
         local data = weatherData[selectedType]
 
         if data then
-            missionName = data.missionName
-            coords = data.coords
-            preset = data.preset
-            itemId = data.itemId
-            itemAmount = data.itemAmount
+            MissionName = data.missionName
+            Coords = data.coords
+            Preset = data.preset
+            ItemId = data.itemId
+            ItemAmount = data.itemAmount
         end
     else
         LogInfo(string.format("%s Wrong Class!!!", LogPrefix))
@@ -142,7 +142,7 @@ function WaitForFishingItem(maxWaitSeconds)
     local retryCount = 0
     local maxRetries = 3
 
-    SetAutoHookPreset(preset)
+    SetAutoHookPreset(Preset)
     SetAutoHookState(true)
     Wait(1)
 
@@ -158,20 +158,20 @@ function WaitForFishingItem(maxWaitSeconds)
         return false
     end
 
-    LogInfo(string.format("%s Waiting to obtain item ID %s x%d", LogPrefix, tostring(itemId), itemAmount))
-    while GetItemCount(itemId) < itemAmount and waitElapsed < maxWaitSeconds do
+    LogInfo(string.format("%s Waiting to obtain item ID %s x%d", LogPrefix, tostring(ItemId), ItemAmount))
+    while GetItemCount(ItemId) < ItemAmount and waitElapsed < maxWaitSeconds do
         Wait(1)
         waitElapsed = waitElapsed + 1
     end
 
-    if GetItemCount(itemId) < itemAmount then
+    if GetItemCount(ItemId) < ItemAmount then
         SetAutoHookState(false)
         Wait(1)
         while IsGathering() do
             ExecuteAction(CharacterAction.Actions.quitFishing)
             Wait(0.1)
         end
-        LogInfo(string.format("%s Timeout acquiring item ID %s", LogPrefix, tostring(itemId)))
+        LogInfo(string.format("%s Timeout acquiring item ID %s", LogPrefix, tostring(ItemId)))
         return false
     end
 
@@ -237,11 +237,11 @@ end
 
 --=========================== EXECUTION ==========================--
 
-previousWeatherType = GetWeatherType(weatherId)
+PreviousWeatherType = GetWeatherType(WeatherId)
 if Init() then
-    LogInfo(string.format("%s MissionName: %s", LogPrefix, tostring(missionName)))
-    LogInfo(string.format("%s MissionCoords: %s", LogPrefix, tostring(coords)))
-    LogInfo(string.format("%s MissionPreset: %s", LogPrefix, tostring(preset)))
+    LogInfo(string.format("%s MissionName: %s", LogPrefix, tostring(MissionName)))
+    LogInfo(string.format("%s MissionCoords: %s", LogPrefix, tostring(Coords)))
+    LogInfo(string.format("%s MissionPreset: %s", LogPrefix, tostring(Preset)))
 else
     return
 end
@@ -261,12 +261,12 @@ while true do
     local currentMissionName = ""
 
     if WeatherSelection == "All" then
-        if (currentWeatherType ~= previousWeatherType) then
+        if currentWeatherType ~= PreviousWeatherType then
             return
         end
     end
 
-    while (currentMissionName ~= missionName) do
+    while currentMissionName ~= MissionName do
         Wait(0.5)
         if IsAddonReady("WKSMissionInfomation") then
             currentMissionName = GetNodeText("WKSMissionInfomation", 1, 3) or ""
@@ -279,7 +279,7 @@ while true do
         WaitForPlayer()
         SubmitReport()
         SuccessCount = 0
-    elseif GetItemCount(itemId) >= itemAmount then
+    elseif GetItemCount(ItemId) >= ItemAmount then
         LogInfo(string.format("%s Sufficient items available, starting crafting.", LogPrefix))
         WaitForPlayer()
         StartCrafting()
