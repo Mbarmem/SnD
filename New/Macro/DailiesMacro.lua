@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Dailies Macro - Macro for enabling or disabling Dailies collection
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -41,7 +41,7 @@ end
 
 --=========================== EXECUTION ==========================--
 
-local status = ToggleCollection("Dailies", {
+Status = ToggleCollection("Dailies", {
     runAfterEnable = "MacroChainer(Dailies)",
     waitFor = { "Questionable", "RotationSolver" },
     shouldRun = function()
@@ -51,7 +51,7 @@ local status = ToggleCollection("Dailies", {
     end
 })
 
-Echo(string.format("|| Dailies %s ||", status), LogPrefix)
-LogInfo(string.format("%s Dailies collection: %s", LogPrefix, status))
+Echo(string.format("|| Dailies %s ||", Status), LogPrefix)
+LogInfo(string.format("%s Dailies collection: %s", LogPrefix, Status))
 
 --============================== END =============================--
