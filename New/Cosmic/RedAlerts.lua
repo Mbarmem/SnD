@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Cosmic Exploration - Critical mission crafting automation aka RedAlerts
 plugin_dependencies:
 - Artisan
@@ -87,7 +87,7 @@ Missions = {
 
 --=========================== FUNCTIONS ==========================--
 
-function Find_Mission_ID(mission)
+function FindMissionId(mission)
     local lower_search = mission:lower()
     for name, id in pairs(Missions) do
         if name:lower():find(lower_search, 1, true) then
@@ -99,9 +99,9 @@ end
 
 --=========================== EXECUTION ==========================--
 
-local mission_id = Find_Mission_ID(MissionName)
+MissionId = FindMissionId(MissionName)
 
-if not mission_id then
+if not MissionId then
     LogInfo(string.format("%s Mission name not found, stopping script", LogPrefix))
     return
 end
@@ -113,9 +113,9 @@ while true do
 
     WaitForAddon("WKSMission")
 
-    LogInfo(string.format("%s Selecting mission ID: %s", LogPrefix, tostring(mission_id)))
+    LogInfo(string.format("%s Selecting mission ID: %s", LogPrefix, tostring(MissionId)))
     Execute("/callback WKSMission true 12 216 2 1")
-    Execute(string.format("/callback WKSMission true 13 %d", mission_id))
+    Execute(string.format("/callback WKSMission true 13 %d", MissionId))
 
     repeat
         if IsAddonReady("SelectYesno") then
