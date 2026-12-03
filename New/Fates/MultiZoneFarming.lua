@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Multi Zone Farming - Secondary script for FateFarming
 plugin_dependencies:
 - Lifestream
@@ -69,7 +69,7 @@ while true do
             FateMacroRunning = true
 
             while FateMacroRunning do
-                yield("/wait 3")
+                Wait(3)
             end
 
             NewBicolorGemCount = GetItemCount(26807)
