@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Occult Demiatma Farming - Secondary script for FateFarming
 plugin_dependencies:
 - Lifestream
@@ -123,7 +123,7 @@ while NextAtmaTable ~= nil do
             Execute(string.format("/snd run %s", FateMacro))
 
             while FateMacroRunning do
-                yield("/wait 3")
+                Wait(3)
             end
 
             LogInfo(string.format("%s FateMacro has stopped", LogPrefix))
