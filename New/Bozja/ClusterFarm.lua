@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Zadnor - Automates Bozjan Cluster farming in Zadnor
 plugin_dependencies:
 - BossModReborn
@@ -85,10 +85,10 @@ while true do
     -- 1. If in Gangos, move to Zadnor
     if IsInZone(Zones.Gangos.Id) then
         StanceOff()
-		RotationOFF()
-		AiOFF()
+        RotationOFF()
+        AiOFF()
 
-        LogInfo("[Loop] In Gangos. Entering Zadnor...")
+        LogInfo(string.format("%s In Gangos. Entering Zadnor...", LogPrefix))
         Lifestream("EnterZadnor") -- Standard Lifestream shortcut for Zadnor
         while not IsInZone(Zones.Zadnor.Id) do
             Wait(2)
@@ -98,33 +98,33 @@ while true do
 
     -- 2. Move to Aetheryte coordinates
     if IsInZone(Zones.Zadnor.Id) then
-        LogInfo("[Loop] Moving to Aetheryte coordinates...")
+        LogInfo(string.format("%s Moving to Aetheryte coordinates...", LogPrefix))
         MoveToTarget("Bozjan Aetheryte", 3)
         Wait(1)
 
         -- 3. Teleport using Lifestream command
-        LogInfo("[Loop] Executing Teleport command...")
+        LogInfo(string.format("%s Executing Teleport command...", LogPrefix))
         Lifestream("Hrmovir Point")
         Wait(5)
         WaitForPlayer()
-		Mount()
+        Mount()
 
         -- 4. Move to second set of coordinates
-        LogInfo("[Loop] Moving to secondary coordinates...")
+        LogInfo(string.format("%s Moving to secondary coordinates...", LogPrefix))
         MoveTo(-228.05629, 301.59552, -226.71388)
-		RotationON()
-		AiON()
-		Dismount()
+        RotationON()
+        AiON()
+        Dismount()
 
         -- 5. Wait until we are back in Gangos
-        LogInfo("[Loop] Waiting to return to Gangos...")
+        LogInfo(string.format("%s Waiting to return to Gangos...", LogPrefix))
         while not IsInZone(Zones.Gangos.Id) do
             Wait(2)
         end
     end
 
     -- 6. Repeat
-    LogInfo("[Loop] Cycle complete. Restarting...")
+    LogInfo(string.format("%s Cycle complete. Restarting...", LogPrefix))
     Wait(2)
 end
 
