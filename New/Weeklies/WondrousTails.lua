@@ -1,17 +1,11 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Wondrous Tails Doer - A barebones script for weeklies
 plugin_dependencies:
-- AutoDuty
-- BossModReborn
 - Lifestream
-- RotationSolver
-- SkipCutscene
-- TextAdvance
 - vnavmesh
-- YesAlready
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
@@ -27,6 +21,8 @@ dependencies:
 -------------------
 
 CurrentLevel = Player.Job.Level
+Collection   = "Weeklies"
+WaitPlugins  = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready" }
 LogPrefix    = "[WondrousTails]"
 
 Khloe        = {
@@ -81,7 +77,7 @@ WonderousTailsDuties = {
         { instanceId = 20092, dutyId = 1169, dutyName = "The Abyssal Fracture (Extreme)",          minLevel = 90 }
     },
     {                                                                      -- type 1: expansion cap dungeons
-        { dutyName = "Dungeons (Lv. 100)", dutyId = 1266, minLevel = 100 } --Underkeep
+        { dutyName = "Dungeons (Lv. 100)", dutyId = 1266, minLevel = 100 } -- Underkeep
     },
     2,
     3,
@@ -102,14 +98,14 @@ WonderousTailsDuties = {
         -- { dutyName="AAC Light-heavyweight M3 or M4", dutyId=1229, minLevel=100 }
     },
     {                                                                                            -- type 5: leveling dungeons
-        { dutyName = "Leveling Dungeons (Lv. 1-49)",              dutyId = 1331, minLevel = 15 }, --The Aurum Vale (Duty Support remake; was 172)
-        { dutyName = "Leveling Dungeons (Lv. 51-59/61-69/71-79)", dutyId = 1366, minLevel = 51 }, --The Dusk Vigil (Duty Support remake; was 434)
-        { dutyName = "Leveling Dungeons (Lv. 81-89/91-99)",       dutyId = 952, minLevel = 81 }, --The Tower of Zot
+        { dutyName = "Leveling Dungeons (Lv. 1-49)",              dutyId = 1331, minLevel = 15 }, -- The Aurum Vale (Duty Support remake; was 172)
+        { dutyName = "Leveling Dungeons (Lv. 51-59/61-69/71-79)", dutyId = 1366, minLevel = 51 }, -- The Dusk Vigil (Duty Support remake; was 434)
+        { dutyName = "Leveling Dungeons (Lv. 81-89/91-99)",       dutyId = 952, minLevel = 81 }, -- The Tower of Zot
     },
     {                                                                                            -- type 6: expansion cap dungeons
-        { dutyName = "High-level Dungeons (Lv. 50 & 60)", dutyId = 362,  minLevel = 50 },        --Brayflox Longstop (Hard)
-        { dutyName = "High-level Dungeons (Lv. 70 & 80)", dutyId = 1146, minLevel = 70 },        --Ala Mhigo
-        { dutyName = "High-level Dungeons (Lv. 90)",      dutyId = 973,  minLevel = 90 },        --The Dead Ends
+        { dutyName = "High-level Dungeons (Lv. 50 & 60)", dutyId = 362,  minLevel = 50 },        -- Brayflox Longstop (Hard)
+        { dutyName = "High-level Dungeons (Lv. 70 & 80)", dutyId = 1146, minLevel = 70 },        -- Ala Mhigo
+        { dutyName = "High-level Dungeons (Lv. 90)",      dutyId = 973,  minLevel = 90 },        -- The Dead Ends
 
     },
     {                                                                                          -- type 7: ex trials
@@ -149,6 +145,25 @@ WonderousTailsDuties = {
 
 --=========================== FUNCTIONS ==========================--
 
+----------------------
+--    Collection    --
+----------------------
+
+function EnableRunCollection()
+    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins })
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+    end
+
+    return success
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    EndCollection()
+end
+
 ----------------
 --    Main    --
 ----------------
@@ -184,6 +199,10 @@ function GetDutyMode(type, duty)
 end
 
 --=========================== EXECUTION ==========================--
+
+if not EnableRunCollection() then
+    return
+end
 
 if Player.Bingo.IsWeeklyBingoExpired or Player.Bingo.WeeklyBingoNumPlacedStickers == 9 or not Player.Bingo.HasWeeklyBingoJournal then
     if not IsInZone(478) then
@@ -230,7 +249,6 @@ for i = 0, 12 do
         LogInfo(string.format("%s Wonderous Tails #%d Type: %s", LogPrefix, i + 1, type))
         LogInfo(string.format("%s Wonderous Tails #%d Data: %s", LogPrefix, i + 1, data))
         LogInfo(string.format("%s Wonderous Tails #%d Text: %s", LogPrefix, i + 1, text))
-
 
         if duty == nil then
             LogInfo(string.format("%s duty is nil", LogPrefix))
