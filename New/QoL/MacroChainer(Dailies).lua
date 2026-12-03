@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.0.0
+version: 3.0.1
 description: Macro Chainer - Script for running multiple macros in sequence for daily tasks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -37,16 +37,16 @@ configs:
 --    General    --
 -------------------
 
-local MacrosToRun  = Config.Get("MacrosToRun")
-local StartTimeout = Config.Get("StartTimeout")
-local RunTimeout   = Config.Get("RunTimeout")
-local LogPrefix    = "[MacroChainer]"
+MacrosToRun  = Config.Get("MacrosToRun")
+StartTimeout = Config.Get("StartTimeout")
+RunTimeout   = Config.Get("RunTimeout")
+LogPrefix    = "[MacroChainer]"
 
 -------------------
 --    Options    --
 -------------------
 
-local MacroOptions = {
+MacroOptions = {
     startTimeout = StartTimeout,
     runTimeout   = (RunTimeout > 0) and RunTimeout or nil,
 }
@@ -63,10 +63,10 @@ if not MacrosToRun or MacrosToRun.Count == 0 then
     return
 end
 
-local KnownMacros  = GetKnownMacroNames()
-local NamesChecked = next(KnownMacros) ~= nil
+KnownMacros  = GetKnownMacroNames()
+NamesChecked = next(KnownMacros) ~= nil
 
-local Macros = MacrosToRun:GetEnumerator()
+Macros = MacrosToRun:GetEnumerator()
 
 while Macros:MoveNext() do
     local macroName = tostring(Macros.Current)
