@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: Forasan - Script for Looping GBR and Artisan
 plugin_dependencies:
 - Artisan
@@ -120,7 +120,7 @@ end
 
 --=========================== EXECUTION ==========================--
 
-local mountedStartTime = nil
+MountedStartTime = nil
 
 ::MainLoop::
 
@@ -129,7 +129,7 @@ while true do
 
     if IsInZone(Zones.FreeCompany) and available then
         LogInfo(string.format("%s Entered zone %d with player available → executing artisan start.", LogPrefix, Zones.FreeCompany))
-        mountedStartTime = nil
+        MountedStartTime = nil
         Execute(string.format("/artisan lists %s start", ArtisanList))
 
         local startClock = os.clock()
@@ -152,15 +152,15 @@ while true do
 
     if not available then
         LogInfo(string.format("%s Idle check skipped → Player not available (zoning/loading?).", LogPrefix))
-        mountedStartTime = nil
+        MountedStartTime = nil
         Wait(1)
 
     elseif SafeIsMounted() then
-        if mountedStartTime == nil then
-            mountedStartTime = os.clock()
+        if MountedStartTime == nil then
+            MountedStartTime = os.clock()
         end
 
-        local mountedDur = os.clock() - mountedStartTime
+        local mountedDur = os.clock() - MountedStartTime
         LogInfo(string.format("%s Player is mounted (%.0fs).", LogPrefix, mountedDur))
 
         if mountedDur >= 300 then
@@ -172,7 +172,7 @@ while true do
                 repeat
                     Wait(1)
                 until PlayerAvailable()
-                mountedStartTime = nil
+                MountedStartTime = nil
                 Execute("/gbr auto on")
             else
                 LogInfo(string.format("%s Mounted ≥5m but player busy/unavailable → postponing Teleport.", LogPrefix))
@@ -183,14 +183,14 @@ while true do
 
     elseif SafeIsGathering() then
         LogInfo(string.format("%s Skipping check → Player is gathering.", LogPrefix))
-        mountedStartTime = nil
+        MountedStartTime = nil
         Wait(1)
 
     else
         local startPos = SafeGetPos()
         if not startPos then
             LogInfo(string.format("%s Idle check skipped → Invalid start position.", LogPrefix))
-            mountedStartTime = nil
+            MountedStartTime = nil
             Wait(1)
         else
             LogInfo(string.format("%s Idle check started. Monitoring player position...", LogPrefix))
@@ -204,7 +204,7 @@ while true do
                     LogInfo(string.format("%s Player idle but currently gathering/unavailable → skipping Jump.", LogPrefix))
                 end
             end
-            mountedStartTime = nil
+            MountedStartTime = nil
         end
     end
 
