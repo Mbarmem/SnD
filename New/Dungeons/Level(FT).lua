@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.0
+version: 1.0.1
 description: Dungeon Farm for Levelling (Free Trial) - restricted to Free Trial job list
 plugin_dependencies:
 - AutoDuty
@@ -494,7 +494,9 @@ do
                 end
 
                 local idx = BestRunnableDungeonIndex(level)
-                if not idx then goto next_job end
+                if not idx then
+                    goto next_job
+                end
 
                 local dungeon = Dungeons[idx]
                 -- Fix 4: Pass the whole job object to RunDungeon so it can save via ID
