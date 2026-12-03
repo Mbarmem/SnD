@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: baanderson40 || orginially pot0to
-version: 3.0.21
+version: 3.0.22
 description: |
   Support via https://ko-fi.com/baanderson40
   Fate farming script with the following features:
@@ -15,8 +15,12 @@ description: |
   - Autobuys gysahl greens and grade 8 dark matter when you run out
 plugin_dependencies:
 - Lifestream
-- vnavmesh
 - TextAdvance
+- vnavmesh
+dependencies:
+- source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
+  name: latest
+  type: unknown
 configs:
   Rotation Plugin:
     description: What roation plugin to use?
@@ -232,71 +236,262 @@ This Plugins are Optional and not needed unless you have it enabled in the setti
 --------------------------------------------------------------------------------------------------------------------------------------------------------------
 ]]
 
---[[
-********************************************************************************
-*           Code: Dont touch this unless you know what youre doing           *
-********************************************************************************
-]]
-
 import("System.Numerics")
 
---#region Data
+--=========================== VARIABLES ==========================--
+
+-------------------
+--    General    --
+-------------------
+
+LogPrefix = "[FATE]"
+
+-----------------
+--    Buffs    --
+-----------------
+
+Food                            = Config.Get("Food")
+Potion                          = Config.Get("Potion")
+
+-------------------
+--    Chocobo    --
+-------------------
+
+ResummonChocoboTimeLeft = 3 * 60        -- Resummons chocobo if there's less than this many seconds left on the timer, so it doesn't disappear on you in the middle of a fate.
+ChocoboStance           = Config.Get("Chocobo Companion Stance") -- Options: Follow, Free, Defender, Healer, Attacker, None. Do not summon if None.
+ShouldSummonChocobo     =  ChocoboStance == "Follow"
+                    or ChocoboStance == "Free"
+                    or ChocoboStance == "Defender"
+                    or ChocoboStance == "Healer"
+                    or ChocoboStance == "Attacker"
+ShouldAutoBuyGysahlGreens       = Config.Get("Buy Gysahl Greens?")
+MountToUse                      = "mount roulette"       -- The mount youd like to use when flying between fates
+
+-----------------------
+--    Fate Combat    --
+-----------------------
+
+CompletionToIgnoreFate           = Config.Get("Ignore FATE if progress is over (%)")
+MinTimeLeftToIgnoreFate          = Config.Get("Ignore FATE if duration is less than (mins)") * 60
+CompletionToJoinBossFate         = Config.Get("Ignore boss FATEs until progress is at least (%)")
+CompletionToJoinSpecialBossFates = Config.Get("Ignore Special FATEs until progress is at least (%)")
+JoinCollectionsFates             = Config.Get("Do collection FATEs?")
+BonusFatesOnly                   = Config.Get("Do only bonus FATEs?") -- If true, will only do bonus fates and ignore everything else
+FatePriority                     = {"DistanceTeleport", "Progress", "Bonus", "TimeLeft", "Distance" }
+MeleeDist                        = Config.Get("Max melee distance")
+RangedDist                       = Config.Get("Max ranged distance")
+HitboxBuffer                     = 0.5
+-- ClassForBossFates                = ""            --If you want to use a different class for boss fates, set this to the 3 letter abbreviation
+
+-------------------
+--    Runtime    --
+-------------------
+
+StopScript                      = false
+DidFate                         = false
+GemAnnouncementLock             = false
+DeathAnnouncementLock           = false
+MovingAnnouncementLock          = false
+SuccessiveInstanceChanges       = 0
+LastInstanceChangeTimestamp     = 0
+LastTeleportTimeStamp           = 0
+GotCollectionsFullCredit        = false
+WaitingForFateRewards           = nil
+LastFateEndTime                 = os.clock()
+LastStuckCheckTime              = os.clock()
+LastStuckCheckPosition          = Player.Entity.Position
+MainClass                       = Player.Job
+BossFatesClass                  = nil
+CompanionScriptMode             = Config.Get("CompanionScriptMode")
+
+--------------------
+--    Forlorns    --
+--------------------
+
+IgnoreForlorns       = false
+IgnoreBigForlornOnly = false
+Forlorns             = string.lower(Config.Get("Forlorns"))
+if Forlorns == "none" then
+    IgnoreForlorns = true
+elseif Forlorns == "small" then
+    IgnoreBigForlornOnly = true
+end
+
+---------------------------
+--    Rotation plugin    --
+---------------------------
+
+ConfigRotationPlugin = string.lower(Config.Get("Rotation Plugin"))
+if ConfigRotationPlugin == "any" then
+    if HasPlugin("WrathCombo") then
+        RotationPlugin = "Wrath"
+    elseif HasPlugin("RotationSolver") then
+        RotationPlugin = "RSR"
+    elseif HasPlugin("BossModReborn") then
+        RotationPlugin = "BMR"
+    elseif HasPlugin("BossMod") then
+        RotationPlugin = "VBM"
+    end
+elseif ConfigRotationPlugin == "wrath" and HasPlugin("WrathCombo") then
+    RotationPlugin = "Wrath"
+elseif ConfigRotationPlugin == "rotationsolver" and HasPlugin("RotationSolver") then
+    RotationPlugin = "RSR"
+elseif ConfigRotationPlugin == "bossmodreborn" and HasPlugin("BossModReborn") then
+    RotationPlugin = "BMR"
+elseif ConfigRotationPlugin == "bossmod" and HasPlugin("BossMod") then
+    RotationPlugin = "VBM"
+else
+    StopScript = true
+end
+
+RSRAoeType                 = "Full"      -- Options: Cleave/Full/Off
+
+-- For BMR/VBM/Wrath rotation plugins
+RotationSingleTargetPreset      = Config.Get("Single Target Rotation") -- Preset name with single target strategies (for forlorns). TURN OFF AUTOMATIC TARGETING FOR THIS PRESET
+RotationAoePreset               = Config.Get("AoE Rotation")           -- Preset with AOE + Buff strategies.
+RotationHoldBuffPreset          = Config.Get("Hold Buff Rotation")     -- Preset to hold 2min burst when progress gets to seleted %
+PercentageToHoldBuff            = 65 -- Config.Get("Percentage to Hold Buff")--Ideally youll want to make full use of your buffs, higher than 70% will still waste a few seconds if progress is too fast.
+
+------------------------
+--    Dodge plugin    --
+------------------------
+
+DodgeConfig = string.lower(Config.Get("Dodging Plugin"))  -- Options: Any / BossModReborn / BossMod / None
+
+-- Resolve "any" or specific plugin if available
+if DodgeConfig == "any" then
+    if HasPlugin("BossModReborn") then
+        DodgingPlugin = "BMR"
+    elseif HasPlugin("BossMod") then
+        DodgingPlugin = "VBM"
+    else
+        DodgingPlugin = "None"
+    end
+elseif DodgeConfig == "bossmodreborn" and HasPlugin("BossModReborn") then
+    DodgingPlugin = "BMR"
+elseif DodgeConfig == "bossmod" and HasPlugin("BossMod") then
+    DodgingPlugin = "VBM"
+else
+    DodgingPlugin = "None"
+end
+
+-- Override if RotationPlugin already uses a dodging plugin
+if RotationPlugin == "BMR" then
+    DodgingPlugin = "BMR"
+elseif RotationPlugin == "VBM" then
+    DodgingPlugin = "VBM"
+end
+
+-- Final warning if no dodging plugin is active
+if DodgingPlugin == "None" then
+    Echo("Warning: you do not have an AI dodging plugin configured, so your character will stand in AOEs. Please install either Veyn's BossMod or BossMod Reborn", LogPrefix)
+end
+
+------------------------------
+--    Post Fate Settings    --
+------------------------------
+
+MinWait                        = 3          -- Min number of seconds it should wait until mounting up for next fate.
+MaxWait                        = 10         -- Max number of seconds it should wait until mounting up for next fate.
+    -- Actual wait time will be a randomly generated number between MinWait and MaxWait.
+DownTimeWaitAtNearestAetheryte = false      -- When waiting for fates to pop, should you fly to the nearest Aetheryte and wait there?
+MoveToRandomSpot               = false      -- Randomly fly to spot while waiting on fate.
+InventorySlotsLeft             = 5          -- how much inventory space before turning in
+WaitIfBonusBuff                = true       -- Dont change instances if you have the Twist of Fate bonus buff
+NumberOfInstances              = 2
+RemainingDurabilityToRepair    = 10         -- the amount it needs to drop before Repairing (set it to 0 if you don't want it to repair)
+ShouldAutoBuyDarkMatter        = true       -- Automatically buys a 99 stack of Grade 8 Dark Matter from the Limsa gil vendor if you're out
+ShouldExtractMateria           = true       -- should it Extract Materia
+
+---------------------------
+--    Config settings    --
+---------------------------
+
+EnableChangeInstance           = Config.Get("Change instances if no FATEs?")
+ItemToPurchase                 = Config.Get("Exchange bicolor gemstones for")
+ShouldExchangeBicolorGemstones = ItemToPurchase ~= "None"
+
+ReturnOnDeath                   = Config.Get("Return on death?")
+SelfRepair                      = Config.Get("Self repair?")
+Retainers                       = Config.Get("Pause for retainers?")
+ShouldGrandCompanyTurnIn        = Config.Get("Dump extra gear at GC?")
+EchoLevel                       = string.lower(Config.Get("Echo logs"))
+
+---------------------------
+--    Plugin warnings    --
+---------------------------
+
+if Retainers and not HasPlugin("AutoRetainer") then
+    Retainers = false
+    Echo("Warning: you have enabled the feature to process retainers, but you do not have AutoRetainer installed.", LogPrefix)
+end
+
+if ShouldGrandCompanyTurnIn and not HasPlugin("AutoRetainer") then
+    ShouldGrandCompanyTurnIn = false
+    Echo("Warning: you have enabled the feature to process GC turn ins, but you do not have AutoRetainer installed.", LogPrefix)
+end
+
+--============================ CONSTANT ==========================--
+
+----------------
+--    Data    --
+----------------
 
 CharacterCondition = {
-    dead=2,
-    mounted=4,
-    inCombat=26,
-    casting=27,
-    occupiedInEvent=31,
-    occupiedInQuestEvent=32,
-    occupied=33,
-    boundByDuty34=34,
-    occupiedMateriaExtractionAndRepair=39,
-    betweenAreas=45,
-    jumping48=48,
-    jumping61=61,
-    occupiedSummoningBell=50,
-    betweenAreasForDuty=51,
-    boundByDuty56=56,
-    mounting57=57,
-    mounting64=64,
-    beingMoved=70,
-    flying=77
+    dead = 2,
+    mounted = 4,
+    inCombat = 26,
+    casting = 27,
+    occupiedInEvent = 31,
+    occupiedInQuestEvent = 32,
+    occupied = 33,
+    boundByDuty34 = 34,
+    occupiedMateriaExtractionAndRepair = 39,
+    betweenAreas = 45,
+    jumping48 = 48,
+    jumping61 = 61,
+    occupiedSummoningBell = 50,
+    betweenAreasForDuty = 51,
+    boundByDuty56 = 56,
+    mounting57 = 57,
+    mounting64 = 64,
+    beingMoved = 70,
+    flying = 77
 }
 
 ClassList =
 {
-    gla = { classId=1, className="Gladiator", isMelee=true, isTank=true },
-    pgl = { classId=2, className="Pugilist", isMelee=true, isTank=false },
-    mrd = { classId=3, className="Marauder", isMelee=true, isTank=true },
-    lnc = { classId=4, className="Lancer", isMelee=true, isTank=false },
-    arc = { classId=5, className="Archer", isMelee=false, isTank=false },
-    cnj = { classId=6, className="Conjurer", isMelee=false, isTank=false },
-    thm = { classId=7, className="Thaumaturge", isMelee=false, isTank=false },
-    pld = { classId=19, className="Paladin", isMelee=true, isTank=true },
-    mnk = { classId=20, className="Monk", isMelee=true, isTank=false },
-    war = { classId=21, className="Warrior", isMelee=true, isTank=true },
-    drg = { classId=22, className="Dragoon", isMelee=true, isTank=false },
-    brd = { classId=23, className="Bard", isMelee=false, isTank=false },
-    whm = { classId=24, className="White Mage", isMelee=false, isTank=false },
-    blm = { classId=25, className="Black Mage", isMelee=false, isTank=false },
-    acn = { classId=26, className="Arcanist", isMelee=false, isTank=false },
-    smn = { classId=27, className="Summoner", isMelee=false, isTank=false },
-    sch = { classId=28, className="Scholar", isMelee=false, isTank=false },
-    rog = { classId=29, className="Rogue", isMelee=false, isTank=false },
-    nin = { classId=30, className="Ninja", isMelee=true, isTank=false },
-    mch = { classId=31, className="Machinist", isMelee=false, isTank=false},
-    drk = { classId=32, className="Dark Knight", isMelee=true, isTank=true },
-    ast = { classId=33, className="Astrologian", isMelee=false, isTank=false },
-    sam = { classId=34, className="Samurai", isMelee=true, isTank=false },
-    rdm = { classId=35, className="Red Mage", isMelee=false, isTank=false },
-    blu = { classId=36, className="Blue Mage", isMelee=false, isTank=false },
-    gnb = { classId=37, className="Gunbreaker", isMelee=true, isTank=true },
-    dnc = { classId=38, className="Dancer", isMelee=false, isTank=false },
-    rpr = { classId=39, className="Reaper", isMelee=true, isTank=false },
-    sge = { classId=40, className="Sage", isMelee=false, isTank=false },
-    vpr = { classId=41, className="Viper", isMelee=true, isTank=false },
-    pct = { classId=42, className="Pictomancer", isMelee=false, isTank=false }
+    gla = { classId = 1, className = "Gladiator", isMelee = true, isTank = true },
+    pgl = { classId = 2, className = "Pugilist", isMelee = true, isTank = false },
+    mrd = { classId = 3, className = "Marauder", isMelee = true, isTank = true },
+    lnc = { classId = 4, className = "Lancer", isMelee = true, isTank = false },
+    arc = { classId = 5, className = "Archer", isMelee = false, isTank = false },
+    cnj = { classId = 6, className = "Conjurer", isMelee = false, isTank = false },
+    thm = { classId = 7, className = "Thaumaturge", isMelee = false, isTank = false },
+    pld = { classId = 19, className = "Paladin", isMelee = true, isTank = true },
+    mnk = { classId = 20, className = "Monk", isMelee = true, isTank = false },
+    war = { classId = 21, className = "Warrior", isMelee = true, isTank = true },
+    drg = { classId = 22, className = "Dragoon", isMelee = true, isTank = false },
+    brd = { classId = 23, className = "Bard", isMelee = false, isTank = false },
+    whm = { classId = 24, className = "White Mage", isMelee = false, isTank = false },
+    blm = { classId = 25, className = "Black Mage", isMelee = false, isTank = false },
+    acn = { classId = 26, className = "Arcanist", isMelee = false, isTank = false },
+    smn = { classId = 27, className = "Summoner", isMelee = false, isTank = false },
+    sch = { classId = 28, className = "Scholar", isMelee = false, isTank = false },
+    rog = { classId = 29, className = "Rogue", isMelee = false, isTank = false },
+    nin = { classId = 30, className = "Ninja", isMelee = true, isTank = false },
+    mch = { classId = 31, className = "Machinist", isMelee = false, isTank = false},
+    drk = { classId = 32, className = "Dark Knight", isMelee = true, isTank = true },
+    ast = { classId = 33, className = "Astrologian", isMelee = false, isTank = false },
+    sam = { classId = 34, className = "Samurai", isMelee = true, isTank = false },
+    rdm = { classId = 35, className = "Red Mage", isMelee = false, isTank = false },
+    blu = { classId = 36, className = "Blue Mage", isMelee = false, isTank = false },
+    gnb = { classId = 37, className = "Gunbreaker", isMelee = true, isTank = true },
+    dnc = { classId = 38, className = "Dancer", isMelee = false, isTank = false },
+    rpr = { classId = 39, className = "Reaper", isMelee = true, isTank = false },
+    sge = { classId = 40, className = "Sage", isMelee = false, isTank = false },
+    vpr = { classId = 41, className = "Viper", isMelee = true, isTank = false },
+    pct = { classId = 42, className = "Pictomancer", isMelee = false, isTank = false }
 }
 
 BicolorExchangeData =
@@ -306,7 +501,7 @@ BicolorExchangeData =
         zoneName = "Old Sharlayan",
         zoneId = 962,
         aetheryteName = "Old Sharlayan",
-        position=Vector3(78, 5, -37),
+        position = Vector3(78, 5, -37),
         shopItems =
         {
             { itemName = "Bicolor Gemstone Voucher", itemIndex = 8, price = 100 },
@@ -335,10 +530,10 @@ BicolorExchangeData =
         zoneName = "Solution Nine",
         zoneId = 1186,
         aetheryteName = "Solution Nine",
-        position=Vector3(-198.47, 0.92, -6.95),
+        position = Vector3(-198.47, 0.92, -6.95),
         miniAethernet = {
             name = "Nexus Arcade",
-            position=Vector3(-157.74, 0.29, 17.43)
+            position = Vector3(-157.74, 0.29, 17.43)
         },
         shopItems =
         {
@@ -367,7 +562,7 @@ BicolorExchangeData =
         zoneName = "Yak T'el",
         zoneId = 1189,
         aetheryteName = "Iq Br'aax",
-        position=Vector3(-381, 23, -436),
+        position = Vector3(-381, 23, -436),
         shopItems =
         {
             { itemName = "Ut'ohmu Siderite", itemIndex = 8, price = 600 }
@@ -380,65 +575,65 @@ FatesData = {
         zoneName = "Middle La Noscea",
         zoneId = 134,
         fatesList = {
-            collectionsFates= {},
-            otherNpcFates= {
-                { fateName="Thwack-a-Mole" , npcName="Troubled Tiller" },
-                { fateName="Yellow-bellied Greenbacks", npcName="Yellowjacket Drill Sergeant"},
-                { fateName="The Orange Boxes", npcName="Farmer in Need" }
+            collectionsFates = {},
+            otherNpcFates = {
+                { fateName = "Thwack-a-Mole" , npcName = "Troubled Tiller" },
+                { fateName = "Yellow-bellied Greenbacks", npcName = "Yellowjacket Drill Sergeant"},
+                { fateName = "The Orange Boxes", npcName = "Farmer in Need" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Lower La Noscea",
         zoneId = 135,
         fatesList = {
-            collectionsFates= {},
-            otherNpcFates= {
-                { fateName="Away in a Bilge Hold" , npcName="Yellowjacket Veteran" },
-                { fateName="Fight the Flower", npcName="Furious Farmer" }
+            collectionsFates = {},
+            otherNpcFates = {
+                { fateName = "Away in a Bilge Hold" , npcName = "Yellowjacket Veteran" },
+                { fateName = "Fight the Flower", npcName = "Furious Farmer" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Central Thanalan",
         zoneId = 141,
         fatesList = {
-            collectionsFates= {
-                { fateName="Let them Eat Cactus", npcName="Hungry Hobbledehoy"},
+            collectionsFates = {
+                { fateName = "Let them Eat Cactus", npcName = "Hungry Hobbledehoy"},
             },
-            otherNpcFates= {
-                { fateName="A Few Arrows Short of a Quiver" , npcName="Crestfallen Merchant" },
-                { fateName="Wrecked Rats", npcName="Coffer & Coffin Heavy" },
-                { fateName="Something to Prove", npcName="Cowardly Challenger" }
+            otherNpcFates = {
+                { fateName = "A Few Arrows Short of a Quiver" , npcName = "Crestfallen Merchant" },
+                { fateName = "Wrecked Rats", npcName = "Coffer & Coffin Heavy" },
+                { fateName = "Something to Prove", npcName = "Cowardly Challenger" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Eastern Thanalan",
         zoneId = 145,
         fatesList = {
-            collectionsFates= {},
-            otherNpcFates= {
-                { fateName="Attack on Highbridge: Denouement" , npcName="Brass Blade" }
+            collectionsFates = {},
+            otherNpcFates = {
+                { fateName = "Attack on Highbridge: Denouement" , npcName = "Brass Blade" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Southern Thanalan",
         zoneId = 146,
         fatesList = {
-            collectionsFates= {},
-            otherNpcFates= {},
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         },
         flying = false
     },
@@ -446,244 +641,244 @@ FatesData = {
         zoneName = "Outer La Noscea",
         zoneId = 180,
         fatesList = {
-            collectionsFates= {},
-            otherNpcFates= {},
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         },
         flying = false
     },
     {
         zoneName = "Coerthas Central Highlands",
         zoneId = 155,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
             specialFates = {
-                "He Taketh It with His Eyes" --behemoth
+                "He Taketh It with His Eyes" -- behemoth
             },
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Coerthas Western Highlands",
         zoneId = 397,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Mor Dhona",
         zoneId = 156,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Sea of Clouds",
         zoneId = 401,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Azys Lla",
         zoneId = 402,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Dravanian Forelands",
         zoneId = 398,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
             specialFates = {
-                "Coeurls Chase Boys Chase Coeurls" --coeurlregina
+                "Coeurls Chase Boys Chase Coeurls" -- coeurlregina
             },
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Dravanian Hinterlands",
-        zoneId=399,
+        zoneId = 399,
         tpZoneId = 478,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Churning Mists",
-        zoneId=400,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        zoneId = 400,
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Fringes",
         zoneId = 612,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Showing The Recruits What For", npcName="Storm Commander Bharbennsyn" },
-                { fateName="Get Sharp", npcName="M Tribe Youth" },
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Showing The Recruits What For", npcName = "Storm Commander Bharbennsyn" },
+                { fateName = "Get Sharp", npcName = "M Tribe Youth" },
             },
-            otherNpcFates= {
-                { fateName="The Mail Must Get Through", npcName="Storm Herald" },
-                { fateName="The Antlion's Share", npcName="M Tribe Ranger" },
-                { fateName="Double Dhara", npcName="Resistence Fighter" },
-                { fateName="Keeping the Peace", npcName="Resistence Fighter" }
+            otherNpcFates = {
+                { fateName = "The Mail Must Get Through", npcName = "Storm Herald" },
+                { fateName = "The Antlion's Share", npcName = "M Tribe Ranger" },
+                { fateName = "Double Dhara", npcName = "Resistence Fighter" },
+                { fateName = "Keeping the Peace", npcName = "Resistence Fighter" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Peaks",
         zoneId = 620,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Fletching Returns", npcName="Sorry Sutler" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Fletching Returns", npcName = "Sorry Sutler" }
             },
-            otherNpcFates= {
-                { fateName="Resist, Die, Repeat", npcName="Wounded Fighter" },
-                { fateName="And the Bandits Played On", npcName="Frightened Villager" },
-                { fateName="Forget-me-not", npcName="Coldhearth Resident" },
-                { fateName="Of Mice and Men", npcName="Furious Farmer" }
+            otherNpcFates = {
+                { fateName = "Resist, Die, Repeat", npcName = "Wounded Fighter" },
+                { fateName = "And the Bandits Played On", npcName = "Frightened Villager" },
+                { fateName = "Forget-me-not", npcName = "Coldhearth Resident" },
+                { fateName = "Of Mice and Men", npcName = "Furious Farmer" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {
-                "The Magitek Is Back", --escort
-                "A New Leaf" --escort
+            blacklistedFates = {
+                "The Magitek Is Back", -- escort
+                "A New Leaf" -- escort
             }
         }
     },
     {
         zoneName = "The Lochs",
         zoneId = 621,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
             specialFates = {
-                "A Horse Outside" --ixion
+                "A Horse Outside" -- ixion
             },
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Ruby Sea",
         zoneId = 613,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Treasure Island", npcName="Blue Avenger" },
-                { fateName="The Coral High Ground", npcName="Busy Beachcomber" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Treasure Island", npcName = "Blue Avenger" },
+                { fateName = "The Coral High Ground", npcName = "Busy Beachcomber" }
             },
-            otherNpcFates= {
-                { fateName="Another One Bites The Dust", npcName="Pirate Youth" },
-                { fateName="Ray Band", npcName="Wounded Confederate" },
-                { fateName="Bilge-hold Jin", npcName="Green Confederate" }
+            otherNpcFates = {
+                { fateName = "Another One Bites The Dust", npcName = "Pirate Youth" },
+                { fateName = "Ray Band", npcName = "Wounded Confederate" },
+                { fateName = "Bilge-hold Jin", npcName = "Green Confederate" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Yanxia",
         zoneId = 614,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Rice and Shine", npcName="Flabbergasted Farmwife" },
-                { fateName="More to Offer", npcName="Ginko" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Rice and Shine", npcName = "Flabbergasted Farmwife" },
+                { fateName = "More to Offer", npcName = "Ginko" }
             },
-            otherNpcFates= {
-                { fateName="Freedom Flies", npcName="Kinko" },
-                { fateName="A Tisket, a Tasket", npcName="Gyogun of the Most Bountiful Catch" }
+            otherNpcFates = {
+                { fateName = "Freedom Flies", npcName = "Kinko" },
+                { fateName = "A Tisket, a Tasket", npcName = "Gyogun of the Most Bountiful Catch" }
             },
             specialFates = {
-                "Foxy Lady" --foxyyy
+                "Foxy Lady" -- foxyyy
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Azim Steppe",
         zoneId = 622,
-        fatesList= {
-            collectionsFates= {
-                { fateName="The Dataqi Chronicles: Duty", npcName="Altani" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "The Dataqi Chronicles: Duty", npcName = "Altani" }
             },
-            otherNpcFates= {
-                { fateName="Rock for Food", npcName="Oroniri Youth" },
-                { fateName="Killing Dzo", npcName="Olkund Dzotamer" },
-                { fateName="They Shall Not Want", npcName="Mol Shepherd" },
-                { fateName="A Good Day to Die", npcName="Qestiri Merchant" }
+            otherNpcFates = {
+                { fateName = "Rock for Food", npcName = "Oroniri Youth" },
+                { fateName = "Killing Dzo", npcName = "Olkund Dzotamer" },
+                { fateName = "They Shall Not Want", npcName = "Mol Shepherd" },
+                { fateName = "A Good Day to Die", npcName = "Qestiri Merchant" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Lakeland",
         zoneId = 813,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Pick-up Sticks", npcName="Crystarium Botanist" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Pick-up Sticks", npcName = "Crystarium Botanist" }
             },
-            otherNpcFates= {
-                { fateName="Subtle Nightshade", npcName="Artless Dodger" },
-                { fateName="Economic Peril", npcName="Jobb Guard" }
+            otherNpcFates = {
+                { fateName = "Subtle Nightshade", npcName = "Artless Dodger" },
+                { fateName = "Economic Peril", npcName = "Jobb Guard" }
             },
             fatesWithContinuations = {
                 "Behind Anemone Lines"
             },
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Kholusia",
         zoneId = 814,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Ironbeard Builders - Rebuilt", npcName="Tholl Engineer" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Ironbeard Builders - Rebuilt", npcName = "Tholl Engineer" }
             },
-            otherNpcFates= {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
             specialFates = {
-                "A Finale Most Formidable" --formidable
+                "A Finale Most Formidable" -- formidable
             },
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Amh Araeng",
         zoneId = 815,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {},
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {
+            blacklistedFates = {
                 "Tolba No. 1", -- pathing is really bad to enemies
             }
         }
@@ -691,52 +886,52 @@ FatesData = {
     {
         zoneName = "Il Mheg",
         zoneId = 816,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Twice Upon a Time", npcName="Nectar-seeking Pixie" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Twice Upon a Time", npcName = "Nectar-seeking Pixie" }
             },
-            otherNpcFates= {
-                { fateName="Once Upon a Time", npcName="Nectar-seeking Pixie" },
+            otherNpcFates = {
+                { fateName = "Once Upon a Time", npcName = "Nectar-seeking Pixie" },
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Rak'tika Greatwood",
         zoneId = 817,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Picking up the Pieces", npcName="Night's Blessed Missionary" },
-                { fateName="Pluck of the Draw", npcName="Myalna Bowsing" },
-                { fateName="Monkeying Around", npcName="Fanow Warder" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Picking up the Pieces", npcName = "Night's Blessed Missionary" },
+                { fateName = "Pluck of the Draw", npcName = "Myalna Bowsing" },
+                { fateName = "Monkeying Around", npcName = "Fanow Warder" }
             },
-            otherNpcFates= {
-                { fateName="Queen of the Harpies", npcName="Fanow Huntress" },
-                { fateName="Shot Through the Hart", npcName="Qilmet Redspear" },
+            otherNpcFates = {
+                { fateName = "Queen of the Harpies", npcName = "Fanow Huntress" },
+                { fateName = "Shot Through the Hart", npcName = "Qilmet Redspear" },
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "The Tempest",
         zoneId = 818,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Low Coral Fiber", npcName="Teushs Ooan" },
-                { fateName="Pearls Apart", npcName="Ondo Spearfisher" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Low Coral Fiber", npcName = "Teushs Ooan" },
+                { fateName = "Pearls Apart", npcName = "Ondo Spearfisher" }
             },
-            otherNpcFates= {
-                { fateName="Where has the Dagon", npcName="Teushs Ooan" },
-                { fateName="Ondo of Blood", npcName="Teushs Ooan" },
-                { fateName="Lookin' Back on the Track", npcName="Teushs Ooan" },
+            otherNpcFates = {
+                { fateName = "Where has the Dagon", npcName = "Teushs Ooan" },
+                { fateName = "Ondo of Blood", npcName = "Teushs Ooan" },
+                { fateName = "Lookin' Back on the Track", npcName = "Teushs Ooan" },
             },
             fatesWithContinuations = {},
             specialFates = {
-                "The Head, the Tail, the Whole Damned Thing" --archaeotania
+                "The Head, the Tail, the Whole Damned Thing" -- archaeotania
             },
-            blacklistedFates= {
+            blacklistedFates = {
                 "Coral Support", -- escort fate
                 "The Seashells He Sells", -- escort fate
             }
@@ -745,118 +940,118 @@ FatesData = {
     {
         zoneName = "Labyrinthos",
         zoneId = 956,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Sheaves on the Wind", npcName="Vexed Researcher" },
-                { fateName="Moisture Farming", npcName="Well-moisturized Researcher" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Sheaves on the Wind", npcName = "Vexed Researcher" },
+                { fateName = "Moisture Farming", npcName = "Well-moisturized Researcher" }
             },
-            otherNpcFates= {},
+            otherNpcFates = {},
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Thavnair",
         zoneId = 957,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Full Petal Alchemist: Perilous Pickings", npcName="Sajabaht" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Full Petal Alchemist: Perilous Pickings", npcName = "Sajabaht" }
             },
-            otherNpcFates= {},
+            otherNpcFates = {},
             specialFates = {
-                "Devout Pilgrims vs. Daivadipa" --daveeeeee
+                "Devout Pilgrims vs. Daivadipa" -- daveeeeee
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Garlemald",
         zoneId = 958,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Parts Unknown", npcName="Displaced Engineer" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Parts Unknown", npcName = "Displaced Engineer" }
             },
-            otherNpcFates= {
-                { fateName="Artificial Malevolence: 15 Minutes to Comply", npcName="Keltlona" },
-                { fateName="Artificial Malevolence: The Drone Army", npcName="Ebrelnaux" },
-                { fateName="Artificial Malevolence: Unmanned Aerial Villains", npcName="Keltlona" },
-                { fateName="Amazing Crates", npcName="Hardy Refugee" }
+            otherNpcFates = {
+                { fateName = "Artificial Malevolence: 15 Minutes to Comply", npcName = "Keltlona" },
+                { fateName = "Artificial Malevolence: The Drone Army", npcName = "Ebrelnaux" },
+                { fateName = "Artificial Malevolence: Unmanned Aerial Villains", npcName = "Keltlona" },
+                { fateName = "Amazing Crates", npcName = "Hardy Refugee" }
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Mare Lamentorum",
         zoneId = 959,
-        fatesList= {
-            collectionsFates= {
-                { fateName="What a Thrill", npcName="Thrillingway" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "What a Thrill", npcName = "Thrillingway" }
             },
-            otherNpcFates= {
-                { fateName="Lepus Lamentorum: Dynamite Disaster", npcName="Warringway" },
-                { fateName="Lepus Lamentorum: Cleaner Catastrophe", npcName="Fallingway" },
+            otherNpcFates = {
+                { fateName = "Lepus Lamentorum: Dynamite Disaster", npcName = "Warringway" },
+                { fateName = "Lepus Lamentorum: Cleaner Catastrophe", npcName = "Fallingway" },
             },
             fatesWithContinuations = {},
-            blacklistedFates= {
-                "Hunger Strikes", --really bad line of sight with rocks, get stuck not doing anything quite often
+            blacklistedFates = {
+                "Hunger Strikes", -- really bad line of sight with rocks, get stuck not doing anything quite often
             }
         }
     },
     {
         zoneName = "Ultima Thule",
         zoneId = 960,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Omicron Recall: Comms Expansion", npcName="N-6205" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Omicron Recall: Comms Expansion", npcName = "N-6205" }
             },
-            otherNpcFates= {
-                { fateName="Wings of Glory", npcName="Ahl Ein's Kin" },
-                { fateName="Omicron Recall: Secure Connection", npcName="N-6205"},
-                { fateName="Only Just Begun", npcName="Myhk Nehr" }
+            otherNpcFates = {
+                { fateName = "Wings of Glory", npcName = "Ahl Ein's Kin" },
+                { fateName = "Omicron Recall: Secure Connection", npcName = "N-6205"},
+                { fateName = "Only Just Begun", npcName = "Myhk Nehr" }
             },
             specialFates = {
-                "Omicron Recall: Killing Order" --chi
+                "Omicron Recall: Killing Order" -- chi
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Elpis",
         zoneId = 961,
-        fatesList= {
-            collectionsFates= {
-                { fateName="So Sorry, Sokles", npcName="Flora Overseer" }
+        fatesList = {
+            collectionsFates = {
+                { fateName = "So Sorry, Sokles", npcName = "Flora Overseer" }
             },
-            otherNpcFates= {
-                { fateName="Grand Designs: Unknown Execution", npcName="Meletos the Inscrutable" },
-                { fateName="Grand Designs: Aigokeros", npcName="Meletos the Inscrutable" },
-                { fateName="Nature's Staunch Protector", npcName="Monoceros Monitor" },
+            otherNpcFates = {
+                { fateName = "Grand Designs: Unknown Execution", npcName = "Meletos the Inscrutable" },
+                { fateName = "Grand Designs: Aigokeros", npcName = "Meletos the Inscrutable" },
+                { fateName = "Nature's Staunch Protector", npcName = "Monoceros Monitor" },
             },
             fatesWithContinuations = {},
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
         zoneName = "Urqopacha",
         zoneId = 1187,
-        fatesList= {
-            collectionsFates= {},
-            otherNpcFates= {
-                { fateName="Pasture Expiration Date", npcName="Tsivli Stoutstrider" },
-                { fateName="Gust Stop Already", npcName="Mourning Yok Huy" },
-                { fateName="Lay Off the Horns", npcName="Yok Huy Vigilkeeper" },
-                { fateName="Birds Up", npcName="Coffee Farmer" },
-                { fateName="Salty Showdown", npcName="Chirwagur Sabreur" },
-                { fateName="Fire Suppression", npcName="Tsivli Stoutstrider"} ,
-                { fateName="Panaq Attack", npcName="Pelupelu Peddler" }
+        fatesList = {
+            collectionsFates = {},
+            otherNpcFates = {
+                { fateName = "Pasture Expiration Date", npcName = "Tsivli Stoutstrider" },
+                { fateName = "Gust Stop Already", npcName = "Mourning Yok Huy" },
+                { fateName = "Lay Off the Horns", npcName = "Yok Huy Vigilkeeper" },
+                { fateName = "Birds Up", npcName = "Coffee Farmer" },
+                { fateName = "Salty Showdown", npcName = "Chirwagur Sabreur" },
+                { fateName = "Fire Suppression", npcName = "Tsivli Stoutstrider"} ,
+                { fateName = "Panaq Attack", npcName = "Pelupelu Peddler" }
             },
             fatesWithContinuations = {
-                { fateName="Salty Showdown", continuationIsBoss=true }
+                { fateName = "Salty Showdown", continuationIsBoss = true }
             },
-            blacklistedFates= {
+            blacklistedFates = {
                 "Young Volcanoes",
                 "Wolf Parade", -- multiple Pelupelu Peddler npcs, rng whether it tries to talk to the right one
                 "Panaq Attack" -- multiple Pelupleu Peddler npcs
@@ -864,66 +1059,66 @@ FatesData = {
         }
     },
     {
-        zoneName="Kozama'uka",
-        zoneId=1188,
-        fatesList={
-            collectionsFates={
-                { fateName="Borne on the Backs of Burrowers", npcName="Moblin Forager" },
-                { fateName="Combing the Area", npcName="Hanuhanu Combmaker" },
+        zoneName = "Kozama'uka",
+        zoneId = 1188,
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Borne on the Backs of Burrowers", npcName = "Moblin Forager" },
+                { fateName = "Combing the Area", npcName = "Hanuhanu Combmaker" },
 
             },
-            otherNpcFates= {
-                { fateName="There's Always a Bigger Beast", npcName="Hanuhanu Angler" },
-                { fateName="Toucalibri at That Game", npcName="Hanuhanu Windscryer" },
-                { fateName="Putting the Fun in Fungicide", npcName="Bagnobrok Craftythoughts" },
-                { fateName="Reeds in Need", npcName="Hanuhanu Farmer" },
-                { fateName="Tax Dodging", npcName="Pelupelu Peddler" },
+            otherNpcFates = {
+                { fateName = "There's Always a Bigger Beast", npcName = "Hanuhanu Angler" },
+                { fateName = "Toucalibri at That Game", npcName = "Hanuhanu Windscryer" },
+                { fateName = "Putting the Fun in Fungicide", npcName = "Bagnobrok Craftythoughts" },
+                { fateName = "Reeds in Need", npcName = "Hanuhanu Farmer" },
+                { fateName = "Tax Dodging", npcName = "Pelupelu Peddler" },
 
             },
             fatesWithContinuations = {},
-            blacklistedFates= {
+            blacklistedFates = {
                 "Mole Patrol",
                 "Tax Dodging" -- multiple Pelupelu Peddlers
             }
         }
     },
     {
-        zoneName="Yak T'el",
-        zoneId=1189,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Escape Shroom", npcName="Hoobigo Forager" }
+        zoneName = "Yak T'el",
+        zoneId = 1189,
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Escape Shroom", npcName = "Hoobigo Forager" }
             },
-            otherNpcFates= {
-                --{ fateName=, npcName="Xbr'aal Hunter" }, 2 npcs names same thing....
-                { fateName="La Selva se lo Llevó", npcName="Xbr'aal Hunter" },
-                { fateName="Stabbing Gutward", npcName="Doppro Spearbrother" },
-                { fateName="Porting is Such Sweet Sorrow", npcName="Hoobigo Porter" }
+            otherNpcFates = {
+                -- { fateName=, npcName="Xbr'aal Hunter" }, 2 npcs names same thing....
+                { fateName = "La Selva se lo Llevó", npcName = "Xbr'aal Hunter" },
+                { fateName = "Stabbing Gutward", npcName = "Doppro Spearbrother" },
+                { fateName = "Porting is Such Sweet Sorrow", npcName = "Hoobigo Porter" }
                 -- { fateName="Stick it to the Mantis", npcName="Xbr'aal Sentry" }, -- 2 npcs named same thing.....
             },
             fatesWithContinuations = {
                 "Stabbing Gutward"
             },
-            blacklistedFates= {
+            blacklistedFates = {
                 "The Departed"
             }
         }
     },
     {
-        zoneName="Shaaloani",
-        zoneId=1190,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Gonna Have Me Some Fur", npcName="Tonawawtan Trapper" },
-                { fateName="The Serpentlord Sires", npcName="Br'uk Vaw of the Setting Sun" }
+        zoneName = "Shaaloani",
+        zoneId = 1190,
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Gonna Have Me Some Fur", npcName = "Tonawawtan Trapper" },
+                { fateName = "The Serpentlord Sires", npcName = "Br'uk Vaw of the Setting Sun" }
             },
-            otherNpcFates= {
-                { fateName="The Dead Never Die", npcName="Tonawawtan Worker" }, --22 boss
-                { fateName="Ain't What I Herd", npcName="Hhetsarro Herder" }, --23 normal
-                { fateName="Helms off to the Bull", npcName="Hhetsarro Herder" }, --22 boss
-                { fateName="A Raptor Runs Through It", npcName="Hhetsarro Angler" }, --24 tower defense
-                { fateName="The Serpentlord Suffers", npcName="Br'uk Vaw of the Setting Sun" },
-                { fateName="That's Me and the Porter", npcName="Pelupelu Peddler" },
+            otherNpcFates = {
+                { fateName = "The Dead Never Die", npcName = "Tonawawtan Worker" }, -- 22 boss
+                { fateName = "Ain't What I Herd", npcName = "Hhetsarro Herder" }, -- 23 normal
+                { fateName = "Helms off to the Bull", npcName = "Hhetsarro Herder" }, -- 22 boss
+                { fateName = "A Raptor Runs Through It", npcName = "Hhetsarro Angler" }, -- 24 tower defense
+                { fateName = "The Serpentlord Suffers", npcName = "Br'uk Vaw of the Setting Sun" },
+                { fateName = "That's Me and the Porter", npcName = "Pelupelu Peddler" },
             },
             fatesWithContinuations = {
                 "The Serpentlord Sires"
@@ -931,86 +1126,89 @@ FatesData = {
             specialFates = {
                 "The Serpentlord Seethes" -- big snake fate
             },
-            blacklistedFates= {}
+            blacklistedFates = {}
         }
     },
     {
-        zoneName="Heritage Found",
-        zoneId=1191,
-        fatesList= {
-            collectionsFates= {
-                { fateName="License to Dill", npcName="Tonawawtan Provider" },
-                { fateName="When It's So Salvage", npcName="Refined Reforger" }
+        zoneName = "Heritage Found",
+        zoneId = 1191,
+        fatesList = {
+            collectionsFates = {
+                { fateName = "License to Dill", npcName = "Tonawawtan Provider" },
+                { fateName = "When It's So Salvage", npcName = "Refined Reforger" }
             },
-            otherNpcFates= {
-                { fateName="It's Super Defective", npcName="Novice Hunter" },
-                { fateName="Running of the Katobleps", npcName="Novice Hunter" },
-                { fateName="Ware the Wolves", npcName="Imperiled Hunter" },
-                { fateName="Domo Arigato", npcName="Perplexed Reforger" },
-                { fateName="Old Stampeding Grounds", npcName="Driftdowns Reforger" },
-                { fateName="Pulling the Wool", npcName="Panicked Courier" }
+            otherNpcFates = {
+                { fateName = "It's Super Defective", npcName = "Novice Hunter" },
+                { fateName = "Running of the Katobleps", npcName = "Novice Hunter" },
+                { fateName = "Ware the Wolves", npcName = "Imperiled Hunter" },
+                { fateName = "Domo Arigato", npcName = "Perplexed Reforger" },
+                { fateName = "Old Stampeding Grounds", npcName = "Driftdowns Reforger" },
+                { fateName = "Pulling the Wool", npcName = "Panicked Courier" }
             },
             fatesWithContinuations = {
-                { fateName="Domo Arigato", continuationIsBoss=false }
+                { fateName = "Domo Arigato", continuationIsBoss = false }
             },
-            blacklistedFates= {
+            blacklistedFates = {
                 "When It's So Salvage", -- terrain is terrible
                 "print('I hate snakes')"
             }
         }
     },
     {
-        zoneName="Living Memory",
-        zoneId=1192,
-        fatesList= {
-            collectionsFates= {
-                { fateName="Seeds of Tomorrow", npcName="Unlost Sentry GX" },
-                { fateName="Scattered Memories", npcName="Unlost Sentry GX" }
+        zoneName = "Living Memory",
+        zoneId = 1192,
+        fatesList = {
+            collectionsFates = {
+                { fateName = "Seeds of Tomorrow", npcName = "Unlost Sentry GX" },
+                { fateName = "Scattered Memories", npcName = "Unlost Sentry GX" }
             },
-            otherNpcFates= {
-                { fateName="Canal Carnage", npcName="Unlost Sentry GX" },
-                { fateName="Mascot March", npcName="The Grand Marshal" }
+            otherNpcFates = {
+                { fateName = "Canal Carnage", npcName = "Unlost Sentry GX" },
+                { fateName = "Mascot March", npcName = "The Grand Marshal" }
             },
             fatesWithContinuations =
             {
-                { fateName="Plumbers Don't Fear Slimes", continuationIsBoss=true },
-                { fateName="Mascot March", continuationIsBoss=true }
+                { fateName = "Plumbers Don't Fear Slimes", continuationIsBoss = true },
+                { fateName = "Mascot March", continuationIsBoss = true }
             },
             specialFates =
             {
                 "Mascot Murder"
             },
-            blacklistedFates= {
-                "Plumbers Don't Fear Slimes", --Causing Script to crash
+            blacklistedFates = {
+                "Plumbers Don't Fear Slimes", -- Causing Script to crash
             }
         }
     }
 }
 
---#endregion Data
+--=========================== FUNCTIONS ==========================--
 
---#region Utils
-local function mysplit(inputstr)
+-----------------
+--    Utils    --
+-----------------
+
+function MySplit(inputstr)
     for str in string.gmatch(inputstr, "[^%.]+") do
         return str
     end
 end
 
-local function load_type(type_path)
-    local assembly = mysplit(type_path)
+function LoadType(type_path)
+    local assembly = MySplit(type_path)
     luanet.load_assembly(assembly)
     local type_var = luanet.import_type(type_path)
     return type_var
 end
 
-EntityWrapper = load_type('SomethingNeedDoing.LuaMacro.Wrappers.EntityWrapper')
+EntityWrapper = LoadType("SomethingNeedDoing.LuaMacro.Wrappers.EntityWrapper")
 
 function GetBuddyTimeRemaining()
     return Instances.Buddy.CompanionInfo.TimeLeft
 end
 
 function SetMapFlag(zoneId, position)
-    Dalamud.Log("[FATE] Setting map flag to zone #"..zoneId..", (X: "..position.X..", "..position.Z.." )")
+    LogInfo(string.format("%s %s", LogPrefix, "Setting map flag to zone #" .. zoneId .. ", (X: " .. position.X .. ", " .. position.Z .. " )"))
     Instances.Map.Flag:SetFlagMapMarker(zoneId, position.X, position.Z)
 end
 
@@ -1027,10 +1225,10 @@ function GetTargetName()
 end
 
 function AttemptToTargetClosestFateEnemy()
-    --Svc.Targets.Target = Svc.Objects.OrderBy(DistanceToObject).FirstOrDefault(o => o.IsTargetable && o.IsHostile() && !o.IsDead && (distance == 0 || DistanceToObject(o) <= distance) && o.Struct()->FateId > 0);
+    -- Svc.Targets.Target = Svc.Objects.OrderBy(DistanceToObject).FirstOrDefault(o => o.IsTargetable && o.IsHostile() && !o.IsDead && (distance == 0 || DistanceToObject(o) <= distance) && o.Struct()->FateId > 0);
     local closestTarget = nil
     local closestTargetDistance = math.maxinteger
-    for i=0, Svc.Objects.Length-1 do
+    for i = 0, Svc.Objects.Length-1 do
         local obj = Svc.Objects[i]
         if obj ~= nil and obj.IsTargetable and obj:IsHostile() and
             not obj.IsDead and EntityWrapper(obj).FateId > 0
@@ -1049,41 +1247,41 @@ end
 
 function Normalize(v)
     local len = v:Length()
-    if len == 0 then return v end
+    if len == 0 then
+        return v
+    end
     return v / len
 end
 
 function MoveToTargetHitbox()
-    --Dalamud.Log("[FATE] Move to Target Hit Box")
+    -- LogInfo(string.format("%s Move to Target Hit Box", LogPrefix))
     if Svc.Targets.Target == nil then
         return
     end
     local playerPos = Player.Entity.Position
     local targetPos = Entity.Target.Position
     local distance = GetDistanceToTarget()
-    if distance == 0 then return end
+    if distance == 0 then
+        return
+    end
     local desiredRange = math.max(0.1, GetTargetHitboxRadius() + GetPlayerHitboxRadius() + MaxDistance)
     local STOP_EPS = 0.15
-    if distance <= (desiredRange + STOP_EPS) then return end
+    if distance <= (desiredRange + STOP_EPS) then
+        return
+    end
     local dir = Normalize(playerPos - targetPos)
-    if dir:Length() == 0 then return end
+    if dir:Length() == 0 then
+        return
+    end
     local ideal = targetPos + (dir * desiredRange)
     local newPos = IPC.vnavmesh.PointOnFloor(ideal, false, 1.5) or ideal
     IPC.vnavmesh.PathfindAndMoveTo(newPos, false)
 end
 
-function HasPlugin(name)
-    for plugin in luanet.each(Svc.PluginInterface.InstalledPlugins) do
-        if plugin.InternalName == name and plugin.IsLoaded then
-            return true
-        end
-    end
-    return false
-end
+--------------------------
+--    Fate Functions    --
+--------------------------
 
---#endregion Utils
-
---#region Fate Functions
 function IsCollectionsFate(fateName)
     for i, collectionsFate in ipairs(SelectedZone.fatesList.collectionsFates) do
         if collectionsFate.fateName == fateName then
@@ -1156,7 +1354,7 @@ end
 
 function InActiveFate()
     local activeFates = Fates.GetActiveFates()
-    for i=0, activeFates.Count-1 do
+    for i = 0, activeFates.Count-1 do
         if activeFates[i].InFate == true and IsFateActive(activeFates[i]) then
             return true
         end
@@ -1174,15 +1372,15 @@ function SelectNextZone()
         end
     end
     if nextZone == nil then
-        Engines.Run("/echo [FATE] Current zone is only partially supported. No data on npc fates.")
+        Echo("Current zone is only partially supported. No data on npc fates.", LogPrefix)
         nextZone = {
             zoneName = "",
             zoneId = nextZoneId,
-            fatesList= {
-                collectionsFates= {},
-                otherNpcFates= {},
-                bossFates= {},
-                blacklistedFates= {},
+            fatesList = {
+                collectionsFates = {},
+                otherNpcFates = {},
+                bossFates = {},
+                blacklistedFates = {},
                 fatesWithContinuations = {}
             }
         }
@@ -1210,7 +1408,7 @@ function SelectNextZone()
 end
 
 function BuildFateTable(fateObj)
-    Dalamud.Log("[FATE] Enter->BuildFateTable")
+    LogInfo(string.format("%s Enter->BuildFateTable", LogPrefix))
     local fateTable = {
         fateObject = fateObj,
         fateId = fateObj.Id,
@@ -1253,13 +1451,14 @@ end
     Selects the better fate based on the priority order defined in FatePriority.
     Default Priority order is "DistanceTeleport" -> "Progress" -> "Bonus" -> "TimeLeft" -> "Distance"
 ]]
+
 function SelectNextFateHelper(tempFate, nextFate)
     if nextFate == nil then
-        Dalamud.Log("[FATE] nextFate is nil")
+        LogInfo(string.format("%s nextFate is nil", LogPrefix))
         return tempFate
     elseif BonusFatesOnly then
-        Dalamud.Log("[FATE] only doing bonus fates")
-        --Check if WaitForBonusIfBonusBuff is true, and have eithe buff, then set BonusFatesOnlyTemp to true
+        LogInfo(string.format("%s only doing bonus fates", LogPrefix))
+        -- Check if WaitForBonusIfBonusBuff is true, and have eithe buff, then set BonusFatesOnlyTemp to true
         if not tempFate.isBonusFate and nextFate ~= nil and nextFate.isBonusFate then
             return nextFate
         elseif tempFate.isBonusFate and (nextFate == nil or not nextFate.isBonusFate) then
@@ -1271,51 +1470,71 @@ function SelectNextFateHelper(tempFate, nextFate)
     end
 
     if tempFate.timeLeft < MinTimeLeftToIgnoreFate or tempFate.fateObject.Progress > CompletionToIgnoreFate then
-        Dalamud.Log("[FATE] Ignoring fate #"..tempFate.fateId.." due to insufficient time or high completion.")
+        LogInfo(string.format("%s %s", LogPrefix, "Ignoring fate #" .. tempFate.fateId .. " due to insufficient time or high completion."))
         return nextFate
     elseif nextFate == nil then
-        Dalamud.Log("[FATE] Selecting #"..tempFate.fateId.." because no other options so far.")
+        LogInfo(string.format("%s %s", LogPrefix, "Selecting #" .. tempFate.fateId .. " because no other options so far."))
         return tempFate
     elseif nextFate.timeLeft < MinTimeLeftToIgnoreFate or nextFate.fateObject.Progress > CompletionToIgnoreFate then
-        Dalamud.Log("[FATE] Ignoring fate #"..nextFate.fateId.." due to insufficient time or high completion.")
+        LogInfo(string.format("%s %s", LogPrefix, "Ignoring fate #" .. nextFate.fateId .. " due to insufficient time or high completion."))
         return tempFate
     end
 
     -- Evaluate based on priority (Loop through list return first non-equal priority)
     for _, criteria in ipairs(FatePriority) do
         if criteria == "Progress" then
-            Dalamud.Log("[FATE] Comparing progress: "..tempFate.fateObject.Progress.." vs "..nextFate.fateObject.Progress)
-            if tempFate.fateObject.Progress > nextFate.fateObject.Progress then return tempFate end
-            if tempFate.fateObject.Progress < nextFate.fateObject.Progress then return nextFate end
+            LogInfo(string.format("%s %s", LogPrefix, "Comparing progress: " .. tempFate.fateObject.Progress .. " vs " .. nextFate.fateObject.Progress))
+            if tempFate.fateObject.Progress > nextFate.fateObject.Progress then
+                return tempFate
+            end
+            if tempFate.fateObject.Progress < nextFate.fateObject.Progress then
+                return nextFate
+            end
         elseif criteria == "Bonus" then
-            Dalamud.Log("[FATE] Checking bonus status: "..tostring(tempFate.isBonusFate).." vs "..tostring(nextFate.isBonusFate))
-            if tempFate.isBonusFate and not nextFate.isBonusFate then return tempFate end
-            if nextFate.isBonusFate and not tempFate.isBonusFate then return nextFate end
+            LogInfo(string.format("%s %s", LogPrefix, "Checking bonus status: " .. tostring(tempFate.isBonusFate) .. " vs " .. tostring(nextFate.isBonusFate)))
+            if tempFate.isBonusFate and not nextFate.isBonusFate then
+                return tempFate
+            end
+            if nextFate.isBonusFate and not tempFate.isBonusFate then
+                return nextFate
+            end
         elseif criteria == "TimeLeft" then
-            Dalamud.Log("[FATE] Comparing time left: "..tempFate.timeLeft.." vs "..nextFate.timeLeft)
-            if tempFate.timeLeft > nextFate.timeLeft then return tempFate end
-            if tempFate.timeLeft < nextFate.timeLeft then return nextFate end
+            LogInfo(string.format("%s %s", LogPrefix, "Comparing time left: " .. tempFate.timeLeft .. " vs " .. nextFate.timeLeft))
+            if tempFate.timeLeft > nextFate.timeLeft then
+                return tempFate
+            end
+            if tempFate.timeLeft < nextFate.timeLeft then
+                return nextFate
+            end
         elseif criteria == "Distance" then
             local tempDist = GetDistanceToPoint(tempFate.position)
             local nextDist = GetDistanceToPoint(nextFate.position)
-            Dalamud.Log("[FATE] Comparing distance: "..tempDist.." vs "..nextDist)
-            if tempDist < nextDist then return tempFate end
-            if tempDist > nextDist then return nextFate end
+            LogInfo(string.format("%s %s", LogPrefix, "Comparing distance: " .. tempDist .. " vs " .. nextDist))
+            if tempDist < nextDist then
+                return tempFate
+            end
+            if tempDist > nextDist then
+                return nextFate
+            end
         elseif criteria == "DistanceTeleport" then
             local tempDist = GetDistanceToPointWithAetheryteTravel(tempFate.position)
             local nextDist = GetDistanceToPointWithAetheryteTravel(nextFate.position)
-            Dalamud.Log("[FATE] Comparing distance: "..tempDist.." vs "..nextDist)
-            if tempDist < nextDist then return tempFate end
-            if tempDist > nextDist then return nextFate end
+            LogInfo(string.format("%s %s", LogPrefix, "Comparing distance: " .. tempDist .. " vs " .. nextDist))
+            if tempDist < nextDist then
+                return tempFate
+            end
+            if tempDist > nextDist then
+                return nextFate
+            end
         end
     end
 
     -- Fallback: Select fate with the lower ID
-    Dalamud.Log("[FATE] Selecting lower ID fate: "..tempFate.fateId.." vs "..nextFate.fateId)
+    LogInfo(string.format("%s %s", LogPrefix, "Selecting lower ID fate: " .. tempFate.fateId .. " vs " .. nextFate.fateId))
     return (tempFate.fateId < nextFate.fateId) and tempFate or nextFate
 end
 
---Gets the Location of the next Fate. Prioritizes anything with progress above 0, then by shortest time left
+-- Gets the Location of the next Fate. Prioritizes anything with progress above 0, then by shortest time left
 function SelectNextFate()
     local fates = Fates.GetActiveFates()
     if fates == nil then
@@ -1324,61 +1543,61 @@ function SelectNextFate()
 
     local nextFate = nil
     for i = 0, fates.Count-1 do
-        Dalamud.Log("[FATE] Building fate table")
+        LogInfo(string.format("%s Building fate table", LogPrefix))
         local tempFate = BuildFateTable(fates[i])
-        Dalamud.Log("[FATE] Considering fate #"..tempFate.fateId.." "..tempFate.fateName)
-        Dalamud.Log("[FATE] Time left on fate #:"..tempFate.fateId..": "..math.floor(tempFate.timeLeft//60).."min, "..math.floor(tempFate.timeLeft%60).."s")
+        LogInfo(string.format("%s %s", LogPrefix, "Considering fate #" .. tempFate.fateId .. " " .. tempFate.fateName))
+        LogInfo(string.format("%s %s", LogPrefix, "Time left on fate #:" .. tempFate.fateId .. ": " .. math.floor(tempFate.timeLeft//60) .. "min, " .. math.floor(tempFate.timeLeft%60) .. "s"))
 
         if not (tempFate.position.X == 0 and tempFate.position.Z == 0) then -- sometimes game doesnt send the correct coords
             if not tempFate.isBlacklistedFate then -- check fate is not blacklisted for any reason
                 if tempFate.isBossFate then
-                    Dalamud.Log("[FATE] Is a boss fate")
+                    LogInfo(string.format("%s Is a boss fate", LogPrefix))
                     if (tempFate.isSpecialFate and tempFate.fateObject.Progress >= CompletionToJoinSpecialBossFates) or
                         (not tempFate.isSpecialFate and tempFate.fateObject.Progress >= CompletionToJoinBossFate) then
                         nextFate = SelectNextFateHelper(tempFate, nextFate)
                     else
-                        Dalamud.Log("[FATE] Skipping fate #"..tempFate.fateId.." "..tempFate.fateName.." due to boss fate with not enough progress.")
+                        LogInfo(string.format("%s %s", LogPrefix, "Skipping fate #" .. tempFate.fateId .. " " .. tempFate.fateName .. " due to boss fate with not enough progress."))
                     end
                 elseif (tempFate.isOtherNpcFate or tempFate.isCollectionsFate) and tempFate.startTime == 0 then
-                    Dalamud.Log("[FATE] Is not an npc or collections fate")
+                    LogInfo(string.format("%s Is not an npc or collections fate", LogPrefix))
                     if nextFate == nil then -- pick this if theres nothing else
-                        Dalamud.Log("[FATE] Selecting this fate because there's nothing else so far")
+                        LogInfo(string.format("%s Selecting this fate because there's nothing else so far", LogPrefix))
                         nextFate = tempFate
                     elseif tempFate.isBonusFate then
-                        Dalamud.Log("[FATE] tempFate.isBonusFate")
+                        LogInfo(string.format("%s tempFate.isBonusFate", LogPrefix))
                         nextFate = SelectNextFateHelper(tempFate, nextFate)
                     elseif nextFate.startTime == 0 then -- both fates are unopened npc fates
-                        Dalamud.Log("[FATE] Both fates are unopened npc fates")
+                        LogInfo(string.format("%s Both fates are unopened npc fates", LogPrefix))
                         nextFate = SelectNextFateHelper(tempFate, nextFate)
                     else
-                        Dalamud.Log("[FATE] else")
+                        LogInfo(string.format("%s else", LogPrefix))
                     end
                 elseif tempFate.duration ~= 0 then -- else is normal fate. avoid unlisted talk to npc fates
-                    Dalamud.Log("[FATE] Normal fate")
+                    LogInfo(string.format("%s Normal fate", LogPrefix))
                     nextFate = SelectNextFateHelper(tempFate, nextFate)
                 else
-                    Dalamud.Log("[FATE] Fate duration was zero.")
+                    LogInfo(string.format("%s Fate duration was zero.", LogPrefix))
                 end
-                Dalamud.Log("[FATE] Finished considering fate #"..tempFate.fateId.." "..tempFate.fateName)
+                LogInfo(string.format("%s %s", LogPrefix, "Finished considering fate #" .. tempFate.fateId .. " " .. tempFate.fateName))
             else
-                Dalamud.Log("[FATE] Skipping fate #"..tempFate.fateId.." "..tempFate.fateName.." due to blacklist.")
+                LogInfo(string.format("%s %s", LogPrefix, "Skipping fate #" .. tempFate.fateId .. " " .. tempFate.fateName .. " due to blacklist."))
             end
         else
-            Dalamud.Log("[FATE] FATE coords were zeroed out")
+            LogInfo(string.format("%s FATE coords were zeroed out", LogPrefix))
         end
 
     end
 
-    Dalamud.Log("[FATE] Finished considering all fates")
+    LogInfo(string.format("%s Finished considering all fates", LogPrefix))
     if nextFate == nil then
-        Dalamud.Log("[FATE] .>H N found.")
-        if Echo == "all" then
-            Engines.Run("/echo [FATE] No eligible fates found.")
+        LogInfo(string.format("%s .>H N found.", LogPrefix))
+        if EchoLevel == "all" then
+            Echo("No eligible fates found.", LogPrefix)
         end
     else
-        Dalamud.Log("[FATE] Final selected fate #"..nextFate.fateId.." "..nextFate.fateName)
+        LogInfo(string.format("%s %s", LogPrefix, "Final selected fate #" .. nextFate.fateId .. " " .. nextFate.fateName))
     end
-    yield("/wait 0.211")
+    Wait(0.211)
     return nextFate
 end
 
@@ -1386,16 +1605,16 @@ function AcceptNPCFateOrRejectOtherYesno()
     if Addons.GetAddon("SelectYesno").Ready then
         local dialogBox = GetNodeText("SelectYesno", 1, 2)
         if type(dialogBox) == "string" and dialogBox:find("The recommended level for this FATE is") then
-            Engines.Run("/callback SelectYesno true 0") --accept fate
+            Execute("/callback SelectYesno true 0") -- accept fate
         else
-            Engines.Run("/callback SelectYesno true 1") --decline all other boxes
+            Execute("/callback SelectYesno true 1") -- decline all other boxes
         end
     end
 end
 
---#endregion Fate Functions
-
---#region Movement Functions
+------------------------------
+--    Movement Functions    --
+------------------------------
 
 function DistanceBetween(pos1, pos2)
     local dx = pos1.X - pos2.X
@@ -1471,10 +1690,10 @@ function DistanceFromClosestAetheryteToPoint(vec3, teleportTimePenalty)
     for _, aetheryte in ipairs(SelectedZone.aetheryteList) do
         local distanceAetheryteToFate = DistanceBetween(aetheryte.position, vec3)
         local comparisonDistance = distanceAetheryteToFate + teleportTimePenalty
-        Dalamud.Log("[FATE] Distance via "..aetheryte.aetheryteName.." adjusted for tp penalty is "..tostring(comparisonDistance))
+        LogInfo(string.format("%s %s", LogPrefix, "Distance via " .. aetheryte.aetheryteName .. " adjusted for tp penalty is " .. tostring(comparisonDistance)))
 
         if comparisonDistance < closestTravelDistance then
-            Dalamud.Log("[FATE] Updating closest aetheryte to "..aetheryte.aetheryteName)
+            LogInfo(string.format("%s %s", LogPrefix, "Updating closest aetheryte to " .. aetheryte.aetheryteName))
             closestTravelDistance = comparisonDistance
             closestAetheryte = aetheryte
         end
@@ -1486,11 +1705,11 @@ end
 function GetDistanceToPointWithAetheryteTravel(vec3)
     -- Get the direct flight distance (no aetheryte)
     local directFlightDistance = GetDistanceToPoint(vec3)
-    Dalamud.Log("[FATE] Direct flight distance is: " .. directFlightDistance)
+    LogInfo(string.format("%s %s", LogPrefix, "Direct flight distance is: " .. directFlightDistance))
 
     -- Get the distance to the closest aetheryte, including teleportation penalty
     local distanceToAetheryte = DistanceFromClosestAetheryteToPoint(vec3, 200)
-    Dalamud.Log("[FATE] Distance via closest Aetheryte is: " .. (distanceToAetheryte or "nil"))
+    LogInfo(string.format("%s %s", LogPrefix, "Distance via closest Aetheryte is: " .. (distanceToAetheryte or "nil")))
 
     -- Return the minimum distance, either via direct flight or via the closest aetheryte travel
     if distanceToAetheryte == nil then
@@ -1504,21 +1723,21 @@ function GetClosestAetheryte(position, teleportTimePenalty)
     local closestAetheryte = nil
     local closestTravelDistance = math.maxinteger
     for _, aetheryte in ipairs(SelectedZone.aetheryteList) do
-        Dalamud.Log("[FATE] Considering aetheryte "..aetheryte.aetheryteName)
+        LogInfo(string.format("%s %s", LogPrefix, "Considering aetheryte " .. aetheryte.aetheryteName))
         local distanceAetheryteToFate = DistanceBetween(aetheryte.position, position)
         local comparisonDistance = distanceAetheryteToFate + teleportTimePenalty
-        Dalamud.Log("[FATE] Distance via "..aetheryte.aetheryteName.." adjusted for tp penalty is "..tostring(comparisonDistance))
+        LogInfo(string.format("%s %s", LogPrefix, "Distance via " .. aetheryte.aetheryteName .. " adjusted for tp penalty is " .. tostring(comparisonDistance)))
 
         if comparisonDistance < closestTravelDistance then
-            Dalamud.Log("[FATE] Updating closest aetheryte to "..aetheryte.aetheryteName)
+            LogInfo(string.format("%s %s", LogPrefix, "Updating closest aetheryte to " .. aetheryte.aetheryteName))
             closestTravelDistance = comparisonDistance
             closestAetheryte = aetheryte
         end
     end
     if closestAetheryte ~= nil then
-        Dalamud.Log("[FATE] Final selected aetheryte is: "..closestAetheryte.aetheryteName)
+        LogInfo(string.format("%s %s", LogPrefix, "Final selected aetheryte is: " .. closestAetheryte.aetheryteName))
     else
-        Dalamud.Log("[FATE] Closest aetheryte is nil")
+        LogInfo(string.format("%s Closest aetheryte is nil", LogPrefix))
     end
 
     return closestAetheryte
@@ -1526,7 +1745,7 @@ end
 
 function GetClosestAetheryteToPoint(position, teleportTimePenalty)
     local directFlightDistance = GetDistanceToPoint(position)
-    Dalamud.Log("[FATE] Direct flight distance is: "..directFlightDistance)
+    LogInfo(string.format("%s %s", LogPrefix, "Direct flight distance is: " .. directFlightDistance))
     local closestAetheryte = GetClosestAetheryte(position, teleportTimePenalty)
     if closestAetheryte ~= nil then
         local closestAetheryteDistance = DistanceBetween(position, closestAetheryte.position) + teleportTimePenalty
@@ -1540,7 +1759,7 @@ end
 
 function TeleportToClosestAetheryteToFate(nextFate)
     local aetheryteForClosestFate = GetClosestAetheryteToPoint(nextFate.position, 200)
-    if aetheryteForClosestFate ~=nil then
+    if aetheryteForClosestFate ~= nil then
         TeleportTo(aetheryteForClosestFate.aetheryteName)
         return true
     end
@@ -1550,8 +1769,8 @@ end
 function AcceptTeleportOfferLocation(destinationAetheryte)
     if Addons.GetAddon("_NotificationTelepo").Ready then
         local location = GetNodeText("_NotificationTelepo", 3, 4)
-        Engines.Run("/callback _Notification true 0 16 "..location)
-        yield("/wait 1")
+        Execute("/callback _Notification true 0 16 " .. location)
+        Wait(1)
     end
 
     if Addons.GetAddon("SelectYesno").Ready then
@@ -1560,13 +1779,13 @@ function AcceptTeleportOfferLocation(destinationAetheryte)
             local teleportOfferLocation = teleportOfferMessage:match("Accept Teleport to (.+)%?")
             if teleportOfferLocation ~= nil then
                 if string.lower(teleportOfferLocation) == string.lower(destinationAetheryte) then
-                    Engines.Run("/callback SelectYesno true 0") -- accept teleport
+                    Execute("/callback SelectYesno true 0") -- accept teleport
                     return
                 else
-                    Dalamud.Log("Offer for "..teleportOfferLocation.." and destination "..destinationAetheryte.." are not the same. Declining teleport.")
+                    LogInfo(string.format("%s %s", LogPrefix, "Offer for " .. teleportOfferLocation .. " and destination " .. destinationAetheryte .. " are not the same. Declining teleport."))
                 end
             end
-            Engines.Run("/callback SelectYesno true 2") -- decline teleport
+            Execute("/callback SelectYesno true 2") -- decline teleport
             return
         end
     end
@@ -1577,34 +1796,34 @@ function TeleportTo(aetheryteName)
     local start = os.clock()
 
     while EorzeaTimeToUnixTime(Instances.Framework.EorzeaTime) - LastTeleportTimeStamp < 5 do
-        Dalamud.Log("[FATE] Too soon since last teleport. Waiting...")
-        yield("/wait 5.001")
+        LogInfo(string.format("%s Too soon since last teleport. Waiting...", LogPrefix))
+        Wait(5.001)
         if os.clock() - start > 30 then
-            Engines.Run("/echo [FATE] Teleport failed: Timeout waiting before cast.")
+            Echo("Teleport failed: Timeout waiting before cast.", LogPrefix)
             return false
         end
     end
 
-    Engines.Run("/li tp "..aetheryteName)
-    yield("/wait 1")
+    Execute("/li tp " .. aetheryteName)
+    Wait(1)
     while Svc.Condition[CharacterCondition.casting] do
-        Dalamud.Log("[FATE] Casting teleport...")
-        yield("/wait 1")
+        LogInfo(string.format("%s Casting teleport...", LogPrefix))
+        Wait(1)
         if os.clock() - start > 60 then
-            Engines.Run("/echo [FATE] Teleport failed: Timeout during cast.")
+            Echo("Teleport failed: Timeout during cast.", LogPrefix)
             return false
         end
     end
-    yield("/wait 1")
+    Wait(1)
     while Svc.Condition[CharacterCondition.betweenAreas] do
-        Dalamud.Log("[FATE] Teleporting...")
-        yield("/wait 1")
+        LogInfo(string.format("%s Teleporting...", LogPrefix))
+        Wait(1)
         if os.clock() - start > 120 then
-            Engines.Run("/echo [FATE] Teleport failed: Timeout during zone transition.")
+            Echo("Teleport failed: Timeout during zone transition.", LogPrefix)
             return false
         end
     end
-    yield("/wait 1")
+    Wait(1)
     LastTeleportTimeStamp = EorzeaTimeToUnixTime(Instances.Framework.EorzeaTime)
     HasFlownUpYet = false
     return true
@@ -1617,19 +1836,20 @@ function ChangeInstance()
             if WaitingForFateRewards == nil and not shouldWaitForBonusBuff then
                 StopScript = true
             else
-                Dalamud.Log("[Fate Farming] Waiting for buff or fate rewards")
-                yield("/wait 3")
+                LogInfo(string.format("%s Waiting for buff or fate rewards", LogPrefix))
+                Wait(3)
             end
         else
-            yield("/wait 10")
+            Wait(10)
             SuccessiveInstanceChanges = 0
         end
         return
     end
 
-    yield("/target aetheryte") -- search for nearby aetheryte
+    Execute("/target aetheryte") -- search for nearby aetheryte
+    Wait(0.5)
     if Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" then -- if no aetheryte within targeting range, teleport to it
-        Dalamud.Log("[FATE] Aetheryte not within targetable range")
+        LogInfo(string.format("%s Aetheryte not within targetable range", LogPrefix))
         local closestAetheryte = nil
         local closestAetheryteDistance = math.maxinteger
         for i, aetheryte in ipairs(SelectedZone.aetheryteList) do
@@ -1647,127 +1867,127 @@ function ChangeInstance()
     end
 
     if WaitingForFateRewards ~= nil then
-        yield("/wait 10")
+        Wait(10)
         return
     end
 
     if GetDistanceToTarget() > 10 then
-        Dalamud.Log("[FATE] Targeting aetheryte, but greater than 10 distance")
+        LogInfo(string.format("%s Targeting aetheryte, but greater than 10 distance", LogPrefix))
         if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
             if Svc.Condition[CharacterCondition.flying] and SelectedZone.flying then
-                yield("/vnav flytarget")
+                Execute("/vnav flytarget")
             else
-                yield("/vnav movetarget")
+                Execute("/vnav movetarget")
             end
         elseif GetDistanceToTarget() > 20 and not Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.mounting
-            Dalamud.Log("[FATE] State Change: Mounting")
+            LogInfo(string.format("%s State Change: Mounting", LogPrefix))
         end
         return
     end
 
-    Dalamud.Log("[FATE] Within 10 distance")
+    LogInfo(string.format("%s Within 10 distance", LogPrefix))
     if IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
-        yield("/vnav stop")
+        Execute("/vnav stop")
         return
     end
 
     if Svc.Condition[CharacterCondition.mounted] then
         State = CharacterState.changeInstanceDismount
-        Dalamud.Log("[FATE] State Change: ChangeInstanceDismount")
+        LogInfo(string.format("%s State Change: ChangeInstanceDismount", LogPrefix))
         return
     end
 
-    Dalamud.Log("[FATE] Transferring to next instance")
+    LogInfo(string.format("%s Transferring to next instance", LogPrefix))
     local nextInstance = (GetZoneInstance() % 2) + 1
-    yield("/li "..nextInstance) -- start instance transfer
-    yield("/wait 1") -- wait for instance transfer to register
+    Execute("/li " .. nextInstance) -- start instance transfer
+    Wait(1) -- wait for instance transfer to register
     State = CharacterState.ready
     SuccessiveInstanceChanges = SuccessiveInstanceChanges + 1
-    Dalamud.Log("[FATE] State Change: Ready")
+    LogInfo(string.format("%s State Change: Ready", LogPrefix))
 end
 
 function WaitForContinuation()
     if InActiveFate() then
-        Dalamud.Log("WaitForContinuation IsInFate")
+        LogInfo(string.format("%s WaitForContinuation IsInFate", LogPrefix))
         local nextFateId = Fates.GetNearestFate()
         if nextFateId ~= CurrentFate.fateObject then
             CurrentFate = BuildFateTable(nextFateId)
             State = CharacterState.doFate
-            Dalamud.Log("[FATE] State Change: DoFate")
+            LogInfo(string.format("%s State Change: DoFate", LogPrefix))
         end
     elseif os.clock() - LastFateEndTime > 30 then
-        Dalamud.Log("WaitForContinuation Abort")
-        Dalamud.Log("Over 30s since end of last fate. Giving up on part 2.")
+        LogInfo(string.format("%s WaitForContinuation Abort", LogPrefix))
+        LogInfo(string.format("%s Over 30s since end of last fate. Giving up on part 2.", LogPrefix))
         TurnOffCombatMods()
         State = CharacterState.ready
-        Dalamud.Log("State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
     else
-        Dalamud.Log("WaitForContinuation Else")
+        LogInfo(string.format("%s WaitForContinuation Else", LogPrefix))
         if BossFatesClass ~= nil then
             local currentClass = Player.Job.Id
-            Dalamud.Log("WaitForContinuation "..CurrentFate.fateName)
+            LogInfo(string.format("%s %s", LogPrefix, "WaitForContinuation " .. CurrentFate.fateName))
             if not Player.IsPlayerOccupied then
                 if CurrentFate.continuationIsBoss and currentClass ~= BossFatesClass.classId then
-                    Dalamud.Log("WaitForContinuation SwitchToBoss")
-                    Engines.Run("/gs change "..BossFatesClass.className)
+                    LogInfo(string.format("%s WaitForContinuation SwitchToBoss", LogPrefix))
+                    Execute("/gs change " .. BossFatesClass.className)
                 elseif not CurrentFate.continuationIsBoss and currentClass ~= MainClass.classId then
-                    Dalamud.Log("WaitForContinuation SwitchToMain")
-                    Engines.Run("/gs change "..MainClass.className)
+                    LogInfo(string.format("%s WaitForContinuation SwitchToMain", LogPrefix))
+                    Execute("/gs change " .. MainClass.className)
                 end
             end
         end
 
-        yield("/wait 1")
+        Wait(1)
     end
 end
 
 function FlyBackToAetheryte()
     NextFate = SelectNextFate()
     if NextFate ~= nil then
-        Engines.Run("/vnav stop")
+        Execute("/vnav stop")
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
         return
     end
 
     local closestAetheryte = GetClosestAetheryte(Player.Entity.Position, 0)
     if closestAetheryte == nil then
         DownTimeWaitAtNearestAetheryte = false
-        Engines.Run("/echo Could not find aetheryte in the area. Turning off feature to fly back to aetheryte.")
+        Echo("Could not find aetheryte in the area. Turning off feature to fly back to aetheryte.", LogPrefix)
         return
     end
     -- if you get any sort of error while flying back, then just abort and tp back
     if Addons.GetAddon("_TextError").Ready and GetNodeText("_TextError", 1) == "Your mount can fly no higher." then
-        Engines.Run("/vnav stop")
+        Execute("/vnav stop")
         TeleportTo(closestAetheryte.aetheryteName)
         return
     end
 
-    Engines.Run("/target aetheryte")
+    Execute("/target aetheryte")
 
     if Svc.Targets.Target ~= nil and GetTargetName() == "aetheryte" and GetDistanceToTarget() <= 20 then
         if IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
-            Engines.Run("/vnav stop")
+            Execute("/vnav stop")
         end
 
         if Svc.Condition[CharacterCondition.flying] then
-            Engines.Run("/ac dismount") -- land but dont actually dismount, to avoid running chocobo timer
+            Execute("/ac dismount") -- land but dont actually dismount, to avoid running chocobo timer
         elseif Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.ready
-            Dalamud.Log("[FATE] State Change: Ready")
+            LogInfo(string.format("%s State Change: Ready", LogPrefix))
         else
             if MountToUse == "mount roulette" then
-                Engines.Run('/gaction "mount roulette"')
+                Execute('/gaction "mount roulette"')
             else
-                Engines.Run('/mount "' .. MountToUse)
+                Execute('/mount "' .. MountToUse)
             end
         end
         return
     end
 
     if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
-        Dalamud.Log("[FATE] ClosestAetheryte.y: "..closestAetheryte.position.Y)
+        LogInfo(string.format("%s %s", LogPrefix, "ClosestAetheryte.y: " .. closestAetheryte.position.Y))
         if closestAetheryte ~= nil then
             SetMapFlag(SelectedZone.zoneId, closestAetheryte.position)
             IPC.vnavmesh.PathfindAndMoveTo(closestAetheryte.position, Svc.Condition[CharacterCondition.flying] and SelectedZone.flying)
@@ -1781,6 +2001,7 @@ function FlyBackToAetheryte()
 end
 
 HasFlownUpYet = false
+
 function MoveToRandomNearbySpot(minDist, maxDist)
     local playerPos = Player.Entity.Position
     local angle = math.random() * 2 * math.pi
@@ -1798,26 +2019,26 @@ function MoveToRandomNearbySpot(minDist, maxDist)
     local targetPos = Vector3(playerPos.X + dx, playerPos.Y + yOffset, playerPos.Z + dz)
     if not Svc.Condition[CharacterCondition.mounted] then
         Mount()
-        yield("/wait 2")
+        Wait(2)
     end
     IPC.vnavmesh.PathfindAndMoveTo(targetPos, true)
-    Engines.Run("/echo [FATE] Moving to a random location while waiting...")
+    Echo("Moving to a random location while waiting...", LogPrefix)
 end
 
 function Mount()
     if MountToUse == "mount roulette" then
-        Engines.Run('/gaction "mount roulette"')
+        Execute('/gaction "mount roulette"')
     else
-        Engines.Run('/mount "' .. MountToUse)
+        Execute('/mount "' .. MountToUse)
     end
-    yield("/wait 1")
+    Wait(1)
 end
 
 function MountState()
     if Svc.Condition[CharacterCondition.mounted] then
-        yield("/wait 1") -- wait a second to make sure youre firmly on the mount
+        Wait(1) -- wait a second to make sure youre firmly on the mount
         State = CharacterState.moveToFate
-        Dalamud.Log("[FATE] State Change: MoveToFate")
+        LogInfo(string.format("%s State Change: MoveToFate", LogPrefix))
     else
         Mount()
     end
@@ -1825,18 +2046,18 @@ end
 
 function Dismount()
     if Svc.Condition[CharacterCondition.flying] then
-        Engines.Run('/ac dismount')
+        Execute("/ac dismount")
 
         local now = os.clock()
         if now - LastStuckCheckTime > 1 then
 
             if Svc.Condition[CharacterCondition.flying] and GetDistanceToPoint(LastStuckCheckPosition) < 2 then
-                Dalamud.Log("[FATE] Unable to dismount here. Moving to another spot.")
+                LogInfo(string.format("%s Unable to dismount here. Moving to another spot.", LogPrefix))
                 local random = RandomAdjustCoordinates(Player.Entity.Position, 10)
                 local nearestFloor = IPC.vnavmesh.PointOnFloor(random, true, 100)
                 if nearestFloor ~= nil then
                     IPC.vnavmesh.PathfindAndMoveTo(nearestFloor, Svc.Condition[CharacterCondition.flying] and SelectedZone.flying)
-                    yield("/wait 1")
+                    Wait(1)
                 end
             end
 
@@ -1844,35 +2065,35 @@ function Dismount()
             LastStuckCheckPosition = Player.Entity.Position
         end
     elseif Svc.Condition[CharacterCondition.mounted] then
-        Engines.Run('/ac dismount')
+        Execute("/ac dismount")
     end
 end
 
 function MiddleOfFateDismount()
     if not IsFateActive(CurrentFate.fateObject) then
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
         return
     end
 
     if Svc.Targets.Target ~= nil then
         if GetDistanceToTarget() > (MaxDistance + GetTargetHitboxRadius() + 5) then
             if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
-                Dalamud.Log("[FATE] MiddleOfFateDismount IPC.vnavmesh.PathfindAndMoveTo")
+                LogInfo(string.format("%s MiddleOfFateDismount IPC.vnavmesh.PathfindAndMoveTo", LogPrefix))
                 if Svc.Condition[CharacterCondition.flying] then
-                    Engines.Run("/vnav flytarget")
+                    Execute("/vnav flytarget")
                 else
-                    Engines.Run("/vnav movetarget")
+                    Execute("/vnav movetarget")
                 end
             end
         else
             if Svc.Condition[CharacterCondition.mounted] then
-                Dalamud.Log("[FATE] MiddleOfFateDismount Dismount()")
+                LogInfo(string.format("%s MiddleOfFateDismount Dismount()", LogPrefix))
                 Dismount()
             else
-                Engines.Run("/vnav stop")
+                Execute("/vnav stop")
                 State = CharacterState.doFate
-                Dalamud.Log("[FATE] State Change: DoFate")
+                LogInfo(string.format("%s State Change: DoFate", LogPrefix))
             end
         end
     else
@@ -1885,7 +2106,7 @@ function NpcDismount()
         Dismount()
     else
         State = CharacterState.interactWithNpc
-        Dalamud.Log("[FATE] State Change: InteractWithFateNpc")
+        LogInfo(string.format("%s State Change: InteractWithFateNpc", LogPrefix))
     end
 end
 
@@ -1894,22 +2115,22 @@ function ChangeInstanceDismount()
         Dismount()
     else
         State = CharacterState.changingInstances
-        Dalamud.Log("[FATE] State Change: ChangingInstance")
+        LogInfo(string.format("%s State Change: ChangingInstance", LogPrefix))
     end
 end
 
---Paths to the Fate NPC Starter
+-- Paths to the Fate NPC Starter
 function MoveToNPC()
-    Engines.Run("/target "..CurrentFate.npcName)
-    if Svc.Targets.Target ~= nil and GetTargetName()==CurrentFate.npcName then
+    Execute("/target " .. CurrentFate.npcName)
+    if Svc.Targets.Target ~= nil and GetTargetName() == CurrentFate.npcName then
         if GetDistanceToTarget() > 5 then
-            Engines.Run("/vnav movetarget")
+            Execute("/vnav movetarget")
         end
     end
 end
 
---Paths to the Fate. CurrentFate is set here to allow MovetoFate to change its mind,
---so CurrentFate is possibly nil.
+-- Paths to the Fate. CurrentFate is set here to allow MovetoFate to change its mind,
+-- so CurrentFate is possibly nil.
 function MoveToFate()
     SuccessiveInstanceChanges = 0
 
@@ -1917,24 +2138,24 @@ function MoveToFate()
         return
     end
 
-    if CurrentFate~=nil and not IsFateActive(CurrentFate.fateObject) then
-        Dalamud.Log("[FATE] Next Fate is dead, selecting new Fate.")
-        Engines.Run("/vnav stop")
+    if CurrentFate ~= nil and not IsFateActive(CurrentFate.fateObject) then
+        LogInfo(string.format("%s Next Fate is dead, selecting new Fate.", LogPrefix))
+        Execute("/vnav stop")
         MovingAnnouncementLock = false
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
         return
     end
 
     NextFate = SelectNextFate()
     if NextFate == nil then -- when moving to next fate, CurrentFate == NextFate
-        Engines.Run("/vnav stop")
+        Execute("/vnav stop")
         MovingAnnouncementLock = false
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
         return
     elseif CurrentFate == nil or NextFate.fateId ~= CurrentFate.fateId then
-        Engines.Run("/vnav stop")
+        Execute("/vnav stop")
         CurrentFate = NextFate
         SetMapFlag(SelectedZone.zoneId, CurrentFate.position)
         return
@@ -1944,10 +2165,10 @@ function MoveToFate()
     if BossFatesClass ~= nil then
         local currentClass = Player.Job.Id
         if CurrentFate.isBossFate and currentClass ~= BossFatesClass.classId then
-            Engines.Run("/gs change "..BossFatesClass.className)
+            Execute("/gs change " .. BossFatesClass.className)
             return
         elseif not CurrentFate.isBossFate and currentClass ~= MainClass.classId then
-            Engines.Run("/gs change "..MainClass.className)
+            Execute("/gs change " .. MainClass.className)
             return
         end
     end
@@ -1955,29 +2176,29 @@ function MoveToFate()
     -- upon approaching fate, pick a target and switch to pathing towards target
     if GetDistanceToPoint(CurrentFate.position) < 60 then
         if Svc.Targets.Target ~= nil then
-            Dalamud.Log("[FATE] Found FATE target, immediate rerouting")
-            yield("/wait 0.1")
+            LogInfo(string.format("%s Found FATE target, immediate rerouting", LogPrefix))
+            Wait(0.1)
             MoveToTargetHitbox()
-            if (CurrentFate.isOtherNpcFate or CurrentFate.isCollectionsFate) then
+            if CurrentFate.isOtherNpcFate or CurrentFate.isCollectionsFate then
                 State = CharacterState.interactWithNpc
-                Dalamud.Log("[FATE] State Change: Interact with npc")
+                LogInfo(string.format("%s State Change: Interact with npc", LogPrefix))
             -- if GetTargetName() == CurrentFate.npcName then
             --     State = CharacterState.interactWithNpc
             -- elseif GetTargetFateID() == CurrentFate.fateId then
             --     State = CharacterState.middleOfFateDismount
-            --     Dalamud.Log("[FATE] State Change: MiddleOfFateDismount")
+            --     LogInfo(string.format("%s State Change: MiddleOfFateDismount", LogPrefix))
             else
                 State = CharacterState.MiddleOfFateDismount
-                Dalamud.Log("[FATE] State Change: MiddleOfFateDismount")
+                LogInfo(string.format("%s State Change: MiddleOfFateDismount", LogPrefix))
             end
             return
         else
             if (CurrentFate.isOtherNpcFate or CurrentFate.isCollectionsFate) and not InActiveFate() then
-                Engines.Run("/target "..CurrentFate.npcName)
+                Execute("/target " .. CurrentFate.npcName)
             else
                 AttemptToTargetClosestFateEnemy()
             end
-            yield("/wait 0.5") -- give it a moment to make sure the target sticks
+            Wait(0.5) -- give it a moment to make sure the target sticks
             return
         end
     end
@@ -1988,9 +2209,9 @@ function MoveToFate()
         if now - LastStuckCheckTime > 10 then
 
             if GetDistanceToPoint(LastStuckCheckPosition) < 3 then
-                Engines.Run("/vnav stop")
-                yield("/wait 1")
-                Dalamud.Log("[FATE] Antistuck")
+                Execute("/vnav stop")
+                Wait(1)
+                LogInfo(string.format("%s Antistuck", LogPrefix))
                 local up10 = Player.Entity.Position + Vector3(0, 10, 0)
                 IPC.vnavmesh.PathfindAndMoveTo(up10, Svc.Condition[CharacterCondition.flying] and SelectedZone.flying) -- fly up 10 then try again
             end
@@ -2002,15 +2223,15 @@ function MoveToFate()
     end
 
     if not MovingAnnouncementLock then
-        Dalamud.Log("[FATE] Moving to fate #"..CurrentFate.fateId.." "..CurrentFate.fateName)
+        LogInfo(string.format("%s %s", LogPrefix, "Moving to fate #" .. CurrentFate.fateId .. " " .. CurrentFate.fateName))
         MovingAnnouncementLock = true
-        if Echo == "all" then
-            Engines.Run("/echo [FATE] Moving to fate #"..CurrentFate.fateId.." "..CurrentFate.fateName)
+        if EchoLevel == "all" then
+            Echo("Moving to fate #" .. CurrentFate.fateId .. " " .. CurrentFate.fateName, LogPrefix)
         end
     end
 
     if TeleportToClosestAetheryteToFate(CurrentFate) then
-        Dalamud.Log("Executed teleport to closer aetheryte")
+        LogInfo(string.format("%s Executed teleport to closer aetheryte", LogPrefix))
         return
     end
 
@@ -2022,13 +2243,13 @@ function MoveToFate()
     if GetDistanceToPoint(nearestFloor) > 5 then
         if not Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.mounting
-            Dalamud.Log("[FATE] State Change: Mounting")
+            LogInfo(string.format("%s State Change: Mounting", LogPrefix))
             return
         elseif not IPC.vnavmesh.PathfindInProgress() and not IPC.vnavmesh.IsRunning() then
             if Player.CanFly and SelectedZone.flying then
-                Engines.Run("/vnav flyflag")
+                Execute("/vnav flyflag")
             else
-                Engines.Run("/vnav moveflag")
+                Execute("/vnav moveflag")
             end
         end
     else
@@ -2038,28 +2259,28 @@ end
 
 function InteractWithFateNpc()
     if InActiveFate() or CurrentFate.startTime > 0 then
-        Engines.Run("/vnav stop")
+        Execute("/vnav stop")
         State = CharacterState.doFate
-        Dalamud.Log("[FATE] State Change: DoFate")
-        yield("/wait 1") -- give the fate a second to register before dofate and lsync
+        LogInfo(string.format("%s State Change: DoFate", LogPrefix))
+        Wait(1) -- give the fate a second to register before dofate and lsync
     elseif not IsFateActive(CurrentFate.fateObject) then
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
     elseif IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
         if Svc.Targets.Target ~= nil and GetTargetName() == CurrentFate.npcName and GetDistanceToTarget() < (5*math.random()) then
-            Engines.Run("/vnav stop")
+            Execute("/vnav stop")
         end
         return
     else
         -- if target is already selected earlier during pathing, avoids having to target and move again
-        if (Svc.Targets.Target == nil or GetTargetName()~=CurrentFate.npcName) then
-            Engines.Run("/target "..CurrentFate.npcName)
+        if (Svc.Targets.Target == nil or GetTargetName() ~= CurrentFate.npcName) then
+            Execute("/target " .. CurrentFate.npcName)
             return
         end
 
         if Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.npcDismount
-            Dalamud.Log("[FATE] State Change: NPCDismount")
+            LogInfo(string.format("%s State Change: NPCDismount", LogPrefix))
             return
         end
 
@@ -2071,7 +2292,7 @@ function InteractWithFateNpc()
         if Addons.GetAddon("SelectYesno").Ready then
             AcceptNPCFateOrRejectOtherYesno()
         elseif not Svc.Condition[CharacterCondition.occupied] then
-            Engines.Run("/interact")
+            Execute("/interact")
         end
     end
 end
@@ -2082,22 +2303,22 @@ function CollectionsFateTurnIn()
     if CurrentFate ~= nil and not IsFateActive(CurrentFate.fateObject) then
         CurrentFate = nil
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
         return
     end
 
-    if (Svc.Targets.Target == nil or GetTargetName()~=CurrentFate.npcName) then
+    if (Svc.Targets.Target == nil or GetTargetName() ~= CurrentFate.npcName) then
         TurnOffCombatMods()
-        Engines.Run("/target "..CurrentFate.npcName)
-        yield("/wait 1")
+        Execute("/target " .. CurrentFate.npcName)
+        Wait(1)
 
         -- if too far from npc to target, then head towards center of fate
-        if (Svc.Targets.Target == nil or GetTargetName()~=CurrentFate.npcName and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100) then
+        if (Svc.Targets.Target == nil or GetTargetName() ~= CurrentFate.npcName and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100) then
             if not IPC.vnavmesh.PathfindInProgress() and not IPC.vnavmesh.IsRunning() then
                 IPC.vnavmesh.PathfindAndMoveTo(CurrentFate.position, false)
             end
         else
-            Engines.Run("/vnav stop")
+            Execute("/vnav stop")
         end
         return
     end
@@ -2111,48 +2332,48 @@ function CollectionsFateTurnIn()
             GotCollectionsFullCredit = true
         end
 
-        Engines.Run("/vnav stop")
-        Engines.Run("/interact")
-        yield("/wait 3")
+        Execute("/vnav stop")
+        Execute("/interact")
+        Wait(3)
 
         if CurrentFate.fateObject.Progress < 100 then
             TurnOnCombatMods()
             State = CharacterState.doFate
-            Dalamud.Log("[FATE] State Change: DoFate")
+            LogInfo(string.format("%s State Change: DoFate", LogPrefix))
         else
             if GotCollectionsFullCredit then
                 GotCollectionsFullCredit = false
                 State = CharacterState.unexpectedCombat
-                Dalamud.Log("[FATE] State Change: UnexpectedCombat")
+                LogInfo(string.format("%s State Change: UnexpectedCombat", LogPrefix))
             end
         end
 
-        if CurrentFate ~=nil and CurrentFate.npcName ~=nil and GetTargetName() == CurrentFate.npcName then
-            Dalamud.Log("[FATE] Attempting to clear target.")
+        if CurrentFate ~= nil and CurrentFate.npcName ~= nil and GetTargetName() == CurrentFate.npcName then
+            LogInfo(string.format("%s Attempting to clear target.", LogPrefix))
             ClearTarget()
-            yield("/wait 1")
+            Wait(1)
         end
     end
     GotCollectionsFullCredit = false
 end
 
---#endregion movement
-
---#region Combat Functions
+----------------------------
+--    Combat Functions    --
+----------------------------
 
 function GetClassJobTableFromName(classString)
     if classString == nil or classString == "" then
         return nil
     end
 
-    for classJobId=1, 42 do
+    for classJobId = 1, 42 do
         local job = Player.GetJob(classJobId)
         if job.Name == classString then
             return job
         end
     end
 
-    Dalamud.Log("[FATE] Cannot recognize combat job for boss fates.")
+    LogInfo(string.format("%s Cannot recognize combat job for boss fates.", LogPrefix))
     return nil
 end
 
@@ -2164,59 +2385,59 @@ function SummonChocobo()
 
     if ShouldSummonChocobo and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft then
         if Inventory.GetItemCount(4868) > 0 then
-            Engines.Run("/item Gysahl Greens")
-            yield("/wait 3")
-            Engines.Run('/cac "'..ChocoboStance..' stance"')
+            Execute("/item Gysahl Greens")
+            Wait(3)
+            Execute('/cac "' .. ChocoboStance .. ' stance"')
         elseif ShouldAutoBuyGysahlGreens then
             State = CharacterState.autoBuyGysahlGreens
-            Dalamud.Log("[FATE] State Change: AutoBuyGysahlGreens")
+            LogInfo(string.format("%s State Change: AutoBuyGysahlGreens", LogPrefix))
             return
         end
     end
     State = CharacterState.ready
-    Dalamud.Log("[FATE] State Change: Ready")
+    LogInfo(string.format("%s State Change: Ready", LogPrefix))
 end
 
 function AutoBuyGysahlGreens()
     if Inventory.GetItemCount(4868) > 0 then -- dont need to buy
         if Addons.GetAddon("Shop").Ready then
-            Engines.Run("/callback Shop true -1")
+            Execute("/callback Shop true -1")
         elseif Svc.ClientState.TerritoryType == SelectedZone.zoneId then
-            Engines.Run("/item Gysahl Greens")
+            Execute("/item Gysahl Greens")
         else
             State = CharacterState.ready
-            Dalamud.Log("State Change: ready")
+            LogInfo(string.format("%s State Change: ready", LogPrefix))
         end
         return
     else
         if Svc.ClientState.TerritoryType ~=  129 then
-            Engines.Run("/vnav stop")
+            Execute("/vnav stop")
             TeleportTo("Limsa Lominsa Lower Decks")
             return
         else
-            local gysahlGreensVendor = { position=Vector3(-62.1, 18.0, 9.4), npcName="Bango Zango" }
+            local gysahlGreensVendor = { position = Vector3(-62.1, 18.0, 9.4), npcName = "Bango Zango" }
             if GetDistanceToPoint(gysahlGreensVendor.position) > 5 then
                 if not (IPC.vnavmesh.IsRunning() or IPC.vnavmesh.PathfindInProgress()) then
                     IPC.vnavmesh.PathfindAndMoveTo(gysahlGreensVendor.position, false)
                 end
             elseif Svc.Targets.Target ~= nil and GetTargetName() == gysahlGreensVendor.npcName then
-                Engines.Run("/vnav stop")
+                Execute("/vnav stop")
                 if Addons.GetAddon("SelectYesno").Ready then
-                    Engines.Run("/callback SelectYesno true 0")
+                    Execute("/callback SelectYesno true 0")
                 elseif Addons.GetAddon("SelectIconString").Ready then
-                    Engines.Run("/callback SelectIconString true 0")
+                    Execute("/callback SelectIconString true 0")
                     return
                 elseif Addons.GetAddon("Shop").Ready then
-                    Engines.Run("/callback Shop true 0 5 99")
+                    Execute("/callback Shop true 0 5 99")
                     return
                 elseif not Svc.Condition[CharacterCondition.occupied] then
-                    Engines.Run("/interact")
-                    yield("/wait 1")
+                    Execute("/interact")
+                    Wait(1)
                     return
                 end
             else
-                Engines.Run("/vnav stop")
-                Engines.Run("/target "..gysahlGreensVendor.npcName)
+                Execute("/vnav stop")
+                Execute("/target " .. gysahlGreensVendor.npcName)
             end
         end
     end
@@ -2245,21 +2466,22 @@ end
 function TurnOnAoes()
     if not AoesOn then
         if RotationPlugin == "RSR" then
-            yield("/rotation off")
-            yield("/rotation auto LowHp")
-            Dalamud.Log("[FATE] TurnOnAoes /rotation auto LowHP")
+            Execute("/rotation off")
+            Wait(0.5)
+            Execute("/rotation auto LowHp")
+            LogInfo(string.format("%s TurnOnAoes /rotation auto LowHP", LogPrefix))
 
             if RSRAoeType == "Off" then
-                Engines.Run("/rotation settings aoetype 0")
+                Execute("/rotation settings aoetype 0")
             elseif RSRAoeType == "Cleave" then
-                Engines.Run("/rotation settings aoetype 1")
+                Execute("/rotation settings aoetype 1")
             elseif RSRAoeType == "Full" then
-                Engines.Run("/rotation settings aoetype 2")
+                Execute("/rotation settings aoetype 2")
             end
         elseif RotationPlugin == "BMR" then
-            Engines.Run("/bmrai setpresetname "..RotationAoePreset)
+            Execute("/bmrai setpresetname " .. RotationAoePreset)
         elseif RotationPlugin == "VBM" then
-            Engines.Run("/vbm ar toggle "..RotationAoePreset)
+            Execute("/vbm ar toggle " .. RotationAoePreset)
         end
         AoesOn = true
     end
@@ -2268,13 +2490,13 @@ end
 function TurnOffAoes()
     if AoesOn then
         if RotationPlugin == "RSR" then
-            Engines.Run("/rotation settings aoetype 1")
-            Engines.Run("/rotation manual")
-            Dalamud.Log("[FATE] TurnOffAoes /rotation manual")
+            Execute("/rotation settings aoetype 1")
+            Execute("/rotation manual")
+            LogInfo(string.format("%s TurnOffAoes /rotation manual", LogPrefix))
         elseif RotationPlugin == "BMR" then
-            Engines.Run("/bmrai setpresetname "..RotationSingleTargetPreset)
+            Execute("/bmrai setpresetname " .. RotationSingleTargetPreset)
         elseif RotationPlugin == "VBM" then
-            Engines.Run("/vbm ar toggle "..RotationSingleTargetPreset)
+            Execute("/vbm ar toggle " .. RotationSingleTargetPreset)
         end
         AoesOn = false
     end
@@ -2283,9 +2505,9 @@ end
 function TurnOffRaidBuffs()
     if AoesOn then
         if RotationPlugin == "BMR" then
-            Engines.Run("/bmrai setpresetname "..RotationHoldBuffPreset)
+            Execute("/bmrai setpresetname " .. RotationHoldBuffPreset)
         elseif RotationPlugin == "VBM" then
-            Engines.Run("/vbm ar toggle "..RotationHoldBuffPreset)
+            Execute("/vbm ar toggle " .. RotationHoldBuffPreset)
         end
     end
 end
@@ -2295,11 +2517,11 @@ function SetMaxDistance()
     if Player.Job and (Player.Job.IsMeleeDPS or Player.Job.IsTank) then
         MaxDistance = MeleeDist
         MoveToMob = true
-        Dalamud.Log("[FATE] Setting max distance to " .. tostring(MeleeDist) .. " (melee/tank)")
+        LogInfo(string.format("%s %s", LogPrefix, "Setting max distance to " .. tostring(MeleeDist) .. " (melee/tank)"))
     else
         MoveToMob = false
         MaxDistance = RangedDist
-        Dalamud.Log("[FATE] Setting max distance to " .. tostring(RangedDist) .. " (ranged/caster)")
+        LogInfo(string.format("%s %s", LogPrefix, "Setting max distance to " .. tostring(RangedDist) .. " (ranged/caster)"))
     end
 end
 
@@ -2309,42 +2531,43 @@ function TurnOnCombatMods(rotationMode)
         -- turn on RSR in case you have the RSR 30 second out of combat timer set
         if RotationPlugin == "RSR" then
             if rotationMode == "manual" then
-                Engines.Run("/rotation manual")
-                Dalamud.Log("[FATE] TurnOnCombatMods /rotation manual")
+                Execute("/rotation manual")
+                LogInfo(string.format("%s TurnOnCombatMods /rotation manual", LogPrefix))
             else
-                yield("/rotation off")
-                yield("/rotation auto LowHP")
-                Dalamud.Log("[FATE] TurnOnCombatMods /rotation auto LowHP")
+                Execute("/rotation off")
+                Wait(0.5)
+                Execute("/rotation auto LowHP")
+                LogInfo(string.format("%s TurnOnCombatMods /rotation auto LowHP", LogPrefix))
             end
         elseif RotationPlugin == "BMR" then
-            Engines.Run("/bmrai setpresetname "..RotationAoePreset)
+            Execute("/bmrai setpresetname " .. RotationAoePreset)
         elseif RotationPlugin == "VBM" then
-            Engines.Run("/vbm ar toggle "..RotationAoePreset)
+            Execute("/vbm ar toggle " .. RotationAoePreset)
         elseif RotationPlugin == "Wrath" then
-            Engines.Run("/wrath auto on")
+            Execute("/wrath auto on")
         end
 
         if not AiDodgingOn then
             SetMaxDistance()
 
             if DodgingPlugin == "BMR" then
-                Engines.Run("/bmrai on")
-                Engines.Run("/bmrai followtarget on") -- overrides navmesh path and runs into walls sometimes
-                Engines.Run("/bmrai followcombat on")
-                Engines.Run("/bmrai maxdistancetarget " .. MaxDistance)
+                Execute("/bmrai on")
+                Execute("/bmrai followtarget on") -- overrides navmesh path and runs into walls sometimes
+                Execute("/bmrai followcombat on")
+                Execute("/bmrai maxdistancetarget " .. MaxDistance)
                 if MoveToMob == true then
-                    Engines.Run("/bmrai followoutofcombat on")
+                    Execute("/bmrai followoutofcombat on")
                 end
             elseif DodgingPlugin == "VBM" then
-                Engines.Run("/vbmai on")
-                Engines.Run("/vbmai followtarget on") -- overrides navmesh path and runs into walls sometimes
-                Engines.Run("/vbmai followcombat on")
-                Engines.Run("/vbmai maxdistancetarget " .. MaxDistance)
+                Execute("/vbmai on")
+                Execute("/vbmai followtarget on") -- overrides navmesh path and runs into walls sometimes
+                Execute("/vbmai followcombat on")
+                Execute("/vbmai maxdistancetarget " .. MaxDistance)
                 if MoveToMob == true then
-                    Engines.Run("/bmrai followoutofcombat on")
+                    Execute("/bmrai followoutofcombat on")
                 end
                 if RotationPlugin ~= "VBM" then
-                    Engines.Run("/vbmai ForbidActions on") --This Disables VBM AI Auto-Target
+                    Execute("/vbmai ForbidActions on") -- This Disables VBM AI Auto-Target
                 end
             end
             AiDodgingOn = true
@@ -2354,33 +2577,33 @@ end
 
 function TurnOffCombatMods()
     if CombatModsOn then
-        Dalamud.Log("[FATE] Turning off combat mods")
+        LogInfo(string.format("%s Turning off combat mods", LogPrefix))
         CombatModsOn = false
 
         if RotationPlugin == "RSR" then
-            Engines.Run("/rotation off")
-            Dalamud.Log("[FATE] TurnOffCombatMods /rotation off")
+            Execute("/rotation off")
+            LogInfo(string.format("%s TurnOffCombatMods /rotation off", LogPrefix))
         elseif RotationPlugin == "BMR" or RotationPlugin == "VBM" then
-            Engines.Run("/bmrai setpresetname nil")
+            Execute("/bmrai setpresetname nil")
         elseif RotationPlugin == "Wrath" then
-            Engines.Run("/wrath auto off")
+            Execute("/wrath auto off")
         end
 
         -- turn off BMR so you dont start following other mobs
         if AiDodgingOn then
             if DodgingPlugin == "BMR" then
-                Engines.Run("/bmrai off")
-                Engines.Run("/bmrai followtarget off")
-                Engines.Run("/bmrai followcombat off")
-                Engines.Run("/bmrai followoutofcombat off")
+                Execute("/bmrai off")
+                Execute("/bmrai followtarget off")
+                Execute("/bmrai followcombat off")
+                Execute("/bmrai followoutofcombat off")
             elseif DodgingPlugin == "VBM" then
-                Engines.Run("/vbm ar disable")
-                Engines.Run("/vbmai off")
-                Engines.Run("/vbmai followtarget off")
-                Engines.Run("/vbmai followcombat off")
-                Engines.Run("/vbmai followoutofcombat off")
+                Execute("/vbm ar disable")
+                Execute("/vbmai off")
+                Execute("/vbmai followtarget off")
+                Execute("/vbmai followcombat off")
+                Execute("/vbmai followoutofcombat off")
                 if RotationPlugin ~= "VBM" then
-                    Engines.Run("/vbmai ForbidActions off") --This Enables VBM AI Auto-Target
+                    Execute("/vbmai ForbidActions off") -- This Enables VBM AI Auto-Target
                 end
             end
             AiDodgingOn = false
@@ -2390,7 +2613,7 @@ end
 
 function HandleUnexpectedCombat()
     if Svc.Condition[CharacterCondition.mounted] or Svc.Condition[CharacterCondition.flying] then
-        Dalamud.Log("[FATE] UnexpectedCombat: Dismounting due to combat")
+        LogInfo(string.format("%s UnexpectedCombat: Dismounting due to combat", LogPrefix))
         Dismount()
         return
     end
@@ -2400,16 +2623,16 @@ function HandleUnexpectedCombat()
     if InActiveFate() and nearestFate.Progress < 100 then
         CurrentFate = BuildFateTable(nearestFate)
         State = CharacterState.doFate
-        Dalamud.Log("[FATE] State Change: DoFate")
+        LogInfo(string.format("%s State Change: DoFate", LogPrefix))
         return
     elseif not Svc.Condition[CharacterCondition.inCombat] then
-        Engines.Run("/vnav stop")
+        Execute("/vnav stop")
         ClearTarget()
         TurnOffCombatMods()
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
         local randomWait = (math.floor(math.random()*MaxWait * 1000)/1000) + MinWait -- truncated to 3 decimal places
-        yield("/wait "..randomWait)
+        Wait(randomWait)
         return
     end
 
@@ -2417,13 +2640,13 @@ function HandleUnexpectedCombat()
     --     if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
     --         IPC.vnavmesh.PathfindAndMoveTo(Svc.ClientState.Location, true)
     --     end
-    --     yield("/wait 10")
+    --     Wait(10)
     --     return
     -- end
 
     -- targets whatever is trying to kill you
     if Svc.Targets.Target == nil then
-        Engines.Run("/battletarget")
+        Execute("/battletarget")
     end
 
     -- pathfind closer if enemies are too far
@@ -2431,95 +2654,95 @@ function HandleUnexpectedCombat()
         if GetDistanceToTargetFlat() > (MaxDistance + GetTargetHitboxRadius() + GetPlayerHitboxRadius()) then
             if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
                 if Player.CanFly and SelectedZone.flying then
-                    Engines.Run("/vnav flytarget")
+                    Execute("/vnav flytarget")
                 else
                     MoveToTargetHitbox()
                 end
             end
         else
             if IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
-                Engines.Run("/vnav stop")
+                Execute("/vnav stop")
             elseif not Svc.Condition[CharacterCondition.inCombat] then
-                --inch closer 3 seconds
+                -- inch closer 3 seconds
                 if Svc.Condition[CharacterCondition.flying] and SelectedZone.flying then
-                    Engines.Run("/vnav flytarget")
+                    Execute("/vnav flytarget")
                 else
                     MoveToTargetHitbox()
                 end
-                yield("/wait 3")
+                Wait(3)
             end
         end
     end
-    yield("/wait 1")
+    Wait(1)
 end
 
 function DoFate()
-    Dalamud.Log("[FATE] DoFate")
+    LogInfo(string.format("%s DoFate", LogPrefix))
     if WaitingForFateRewards == nil or WaitingForFateRewards.fateId ~= CurrentFate.fateId then
         WaitingForFateRewards = CurrentFate
-        Dalamud.Log("[FATE] WaitingForFateRewards DoFate: "..tostring(WaitingForFateRewards.fateId))
+        LogInfo(string.format("%s %s", LogPrefix, "WaitingForFateRewards DoFate: " .. tostring(WaitingForFateRewards.fateId)))
     end
     local currentClass = Player.Job
     -- switch classes (mostly for continutation fates that pop you directly into the next one)
     if CurrentFate.isBossFate and BossFatesClass ~= nil and currentClass ~= BossFatesClass.classId and not Player.IsBusy then
         TurnOffCombatMods()
-        Engines.Run("/gs change "..BossFatesClass.className)
-        yield("/wait 1")
+        Execute("/gs change " .. BossFatesClass.className)
+        Wait(1)
         return
     elseif not CurrentFate.isBossFate and BossFatesClass ~= nil and currentClass ~= MainClass.classId and not Player.IsBusy then
         TurnOffCombatMods()
-        Engines.Run("/gs change "..MainClass.className)
-        yield("/wait 1")
+        Execute("/gs change " .. MainClass.className)
+        Wait(1)
         return
     elseif InActiveFate() and (CurrentFate.fateObject.MaxLevel < Player.Job.Level) and not Player.IsLevelSynced then
-        Engines.Run("/lsync")
-        yield("/wait 0.5") -- give it a second to register
+        Execute("/lsync")
+        Wait(0.5) -- give it a second to register
     elseif IsFateActive(CurrentFate.fateObject) and not InActiveFate() and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100 and (GetDistanceToPoint(CurrentFate.position) < CurrentFate.fateObject.Radius + 10) and not Svc.Condition[CharacterCondition.mounted] and not (IPC.vnavmesh.IsRunning() or IPC.vnavmesh.PathfindInProgress()) then -- got pushed out of fate. go back
-        Engines.Run("/vnav stop")
-        yield("/wait 1")
-        Dalamud.Log("[FATE] pushed out of fate going back!")
+        Execute("/vnav stop")
+        Wait(1)
+        LogInfo(string.format("%s pushed out of fate going back!", LogPrefix))
         IPC.vnavmesh.PathfindAndMoveTo(CurrentFate.position, Svc.Condition[CharacterCondition.flying] and SelectedZone.flying)
         return
     elseif not IsFateActive(CurrentFate.fateObject) or CurrentFate.fateObject.Progress == 100 then
-        Engines.Run("/vnav stop")
+        Execute("/vnav stop")
         ClearTarget()
-        if not Dalamud.Log("[FATE] HasContintuation check") and CurrentFate.hasContinuation then
+        if not LogInfo(string.format("%s HasContintuation check", LogPrefix)) and CurrentFate.hasContinuation then
             LastFateEndTime = os.clock()
             State = CharacterState.waitForContinuation
-            Dalamud.Log("[FATE] State Change: WaitForContinuation")
+            LogInfo(string.format("%s State Change: WaitForContinuation", LogPrefix))
             return
         else
             DidFate = true
-            Dalamud.Log("[FATE] No continuation for "..CurrentFate.fateName)
+            LogInfo(string.format("%s %s", LogPrefix, "No continuation for " .. CurrentFate.fateName))
             local randomWait = (math.floor(math.random() * (math.max(0, MaxWait - 3)) * 1000)/1000) + MinWait -- truncated to 3 decimal places
-            yield("/wait "..randomWait)
+            Wait(randomWait)
             TurnOffCombatMods()
             ForlornMarked = false
             MovingAnnouncementLock = false
             State = CharacterState.ready
-            Dalamud.Log("[FATE] State Change: Ready")
+            LogInfo(string.format("%s State Change: Ready", LogPrefix))
         end
         return
     elseif Svc.Condition[CharacterCondition.mounted] then
         State = CharacterState.MiddleOfFateDismount
-        Dalamud.Log("[FATE] State Change: MiddleOfFateDismount")
+        LogInfo(string.format("%s State Change: MiddleOfFateDismount", LogPrefix))
         return
     elseif CurrentFate.isCollectionsFate then
-        yield("/wait 1") -- needs a moment after start of fate for GetFateEventItem to populate
+        Wait(1) -- needs a moment after start of fate for GetFateEventItem to populate
         if Inventory.GetItemCount(CurrentFate.fateObject.EventItem) >= 7 or (GotCollectionsFullCredit and CurrentFate.fateObject.Progress == 100) then
-            Engines.Run("/vnav stop")
+            Execute("/vnav stop")
             State = CharacterState.collectionsFateTurnIn
-            Dalamud.Log("[FATE] State Change: CollectionsFatesTurnIn")
+            LogInfo(string.format("%s State Change: CollectionsFatesTurnIn", LogPrefix))
         end
     end
 
-    Dalamud.Log("[FATE] DoFate->Finished transition checks")
+    LogInfo(string.format("%s DoFate->Finished transition checks", LogPrefix))
 
     -- do not target fate npc during combat
-    if CurrentFate.npcName ~=nil and GetTargetName() == CurrentFate.npcName then
-        Dalamud.Log("[FATE] Attempting to clear target.")
+    if CurrentFate.npcName ~= nil and GetTargetName() == CurrentFate.npcName then
+        LogInfo(string.format("%s Attempting to clear target.", LogPrefix))
         ClearTarget()
-        yield("/wait 1")
+        Wait(1)
     end
 
     TurnOnCombatMods("auto")
@@ -2528,9 +2751,9 @@ function DoFate()
 
     -- switches to targeting forlorns for bonus (if present)
     if not IgnoreForlorns then
-        Engines.Run("/target Forlorn Maiden")
+        Execute("/target Forlorn Maiden")
         if not IgnoreBigForlornOnly then
-            Engines.Run("/target The Forlorn")
+            Execute("/target The Forlorn")
         end
     end
 
@@ -2539,9 +2762,9 @@ function DoFate()
             ClearTarget()
         elseif not Svc.Targets.Target.IsDead then
             if not ForlornMarked then
-                Engines.Run("/enemysign attack1")
-                if Echo == "all" then
-                    Engines.Run("/echo Found Forlorn! <se.3>")
+                Execute("/enemysign attack1")
+                if EchoLevel == "all" then
+                    Echo("Found Forlorn! <se.3>", LogPrefix)
                 end
                 TurnOffAoes()
                 ForlornMarked = true
@@ -2556,7 +2779,7 @@ function DoFate()
 
     -- targets whatever is trying to kill you
     if Entity.Target == nil then
-        Engines.Run("/battletarget")
+        Execute("/battletarget")
     end
 
     -- clears target
@@ -2569,7 +2792,7 @@ function DoFate()
         return
     end
 
-    --hold buff thingy
+    -- hold buff thingy
     if CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress >= PercentageToHoldBuff then
         TurnOffRaidBuffs()
     end
@@ -2579,14 +2802,14 @@ function DoFate()
         if Svc.Targets.Target ~= nil then
             if GetDistanceToTargetFlat() <= (MaxDistance + GetTargetHitboxRadius() + GetPlayerHitboxRadius()) then
                 if IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
-                    Engines.Run("/vnav stop")
-                    yield("/wait 5.002") -- wait 5s before inching any closer
+                    Execute("/vnav stop")
+                    Wait(5.002) -- wait 5s before inching any closer
                 elseif (GetDistanceToTargetFlat() > (1 + GetTargetHitboxRadius() + GetPlayerHitboxRadius())) and not Svc.Condition[CharacterCondition.casting] then -- never move into hitbox
-                    Engines.Run("/vnav movetarget")
-                    yield("/wait 1") -- inch closer by 1s
+                    Execute("/vnav movetarget")
+                    Wait(1) -- inch closer by 1s
                 end
             elseif not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
-                yield("/wait 5.003") -- give 5s for enemy AoE casts to go off before attempting to move closer
+                Wait(5.003) -- give 5s for enemy AoE casts to go off before attempting to move closer
                 if (Svc.Targets.Target ~= nil and not Svc.Condition[CharacterCondition.inCombat]) and not Svc.Condition[CharacterCondition.casting] then
                     MoveToTargetHitbox()
                 end
@@ -2594,7 +2817,7 @@ function DoFate()
             return
         else
             AttemptToTargetClosestFateEnemy()
-            yield("/wait 1") -- wait in case target doesnt stick
+            Wait(1) -- wait in case target doesnt stick
             if (Svc.Targets.Target == nil) and not Svc.Condition[CharacterCondition.casting] then
                 IPC.vnavmesh.PathfindAndMoveTo(CurrentFate.position, false)
             end
@@ -2602,14 +2825,14 @@ function DoFate()
     else
         if Svc.Targets.Target ~= nil and (GetDistanceToTargetFlat() <= (MaxDistance + GetTargetHitboxRadius() + GetPlayerHitboxRadius())) then
             if IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
-                Engines.Run("/vnav stop")
+                Execute("/vnav stop")
             end
         elseif not CurrentFate.isBossFate then
             if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
-                yield("/wait 5.004")
+                Wait(5.004)
                 if Svc.Targets.Target ~= nil and not Svc.Condition[CharacterCondition.casting] then
                     if Svc.Condition[CharacterCondition.flying] and SelectedZone.flying then
-                        Engines.Run("/vnav flytarget")
+                        Execute("/vnav flytarget")
                     else
                         MoveToTargetHitbox()
                     end
@@ -2619,17 +2842,20 @@ function DoFate()
     end
 end
 
---#endregion
-
---#region State Transition Functions
+--------------------------------------
+--    State Transition Functions    --
+--------------------------------------
 
 function Ready()
     if SelectedZone == nil or SelectedZone.zoneId == nil then
-        Engines.Run("/echo [FATE] ERROR: SelectedZone is not set! Aborting.")
+        Echo("ERROR: SelectedZone is not set! Aborting.", LogPrefix)
         StopScript = true
         return
     end
-    if StopScript then return end --Early exit before running ready checks.
+    -- Early exit before running ready checks.
+    if StopScript then
+        return
+    end
 
     FoodCheck()
     PotionCheck()
@@ -2640,63 +2866,63 @@ function Ready()
     local needsRepair = Inventory.GetItemsInNeedOfRepairs(RemainingDurabilityToRepair)
     local spiritbonded = Inventory.GetSpiritbondedItems()
 
-    if not GemAnnouncementLock and (Echo == "all" or Echo == "gems") then
+    if not GemAnnouncementLock and (EchoLevel == "all" or EchoLevel == "gems") then
         GemAnnouncementLock = true
         if BicolorGemCount >= 1400 then
-            Engines.Run("/echo [FATE] You're almost capped with "..tostring(BicolorGemCount).."/1500 gems! <se.3>")
+            Echo("You're almost capped with " .. tostring(BicolorGemCount) .. "/1500 gems! <se.3>", LogPrefix)
             if ShouldExchangeBicolorGemstones and not shouldWaitForBonusBuff and Player.IsLevelSynced ~= true then
                 State = CharacterState.exchangingVouchers
-                Dalamud.Log("[FATE] State Change: ExchangingVouchers")
+                LogInfo(string.format("%s State Change: ExchangingVouchers", LogPrefix))
                 return
             end
         else
-            Engines.Run("/echo [FATE] Gems: "..tostring(BicolorGemCount).."/1500")
+            Echo("Gems: " .. tostring(BicolorGemCount) .. "/1500", LogPrefix)
         end
     end
 
     if RemainingDurabilityToRepair > 0 and needsRepair.Count > 0 and (not shouldWaitForBonusBuff or (SelfRepair and Inventory.GetItemCount(33916) > 0)) then
         State = CharacterState.repair
-        Dalamud.Log("[FATE] State Change: Repair")
+        LogInfo(string.format("%s State Change: Repair", LogPrefix))
         return
     end
 
     if ShouldExtractMateria and spiritbonded.Count > 0 and Inventory.GetFreeInventorySlots() > 1 then
         State = CharacterState.extractMateria
-        Dalamud.Log("[FATE] State Change: ExtractMateria")
+        LogInfo(string.format("%s State Change: ExtractMateria", LogPrefix))
         return
     end
 
     if WaitingForFateRewards == nil and Retainers and ARRetainersWaitingToBeProcessed() and Inventory.GetFreeInventorySlots() > 1 and not shouldWaitForBonusBuff then
         State = CharacterState.processRetainers
-        Dalamud.Log("[FATE] State Change: ProcessingRetainers")
+        LogInfo(string.format("%s State Change: ProcessingRetainers", LogPrefix))
         return
     end
 
     if ShouldGrandCompanyTurnIn and Inventory.GetFreeInventorySlots() < InventorySlotsLeft and not shouldWaitForBonusBuff then
         State = CharacterState.gcTurnIn
-        Dalamud.Log("[FATE] State Change: GCTurnIn")
+        LogInfo(string.format("%s State Change: GCTurnIn", LogPrefix))
         return
     end
 
     if Svc.ClientState.TerritoryType ~= SelectedZone.zoneId then
         if not SelectedZone or not SelectedZone.aetheryteList or not SelectedZone.aetheryteList[1] then
-            Engines.Run("/echo [FATE] ERROR: No aetheryte found for selected zone. Cannot teleport. Stopping script.")
+            Echo("ERROR: No aetheryte found for selected zone. Cannot teleport. Stopping script.", LogPrefix)
             StopScript = true
             return
         end
         local teleSuccess = TeleportTo(SelectedZone.aetheryteList[1].aetheryteName)
         if teleSuccess == false then
-            Engines.Run("/echo [FATE] ERROR: Teleportation failed. Stopping script.")
+            Echo("ERROR: Teleportation failed. Stopping script.", LogPrefix)
             StopScript = true
             return
         end
-        Dalamud.Log("[FATE] Teleport Back to Farming Zone")
+        LogInfo(string.format("%s Teleport Back to Farming Zone", LogPrefix))
         return
     end
 
     if ShouldSummonChocobo and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft and (not shouldWaitForBonusBuff or Inventory.GetItemCount(4868) > 0) then
         State = CharacterState.summonChocobo
-        Dalamud.Log("[FATE] State Change: summonChocobo")
+        LogInfo(string.format("%s State Change: summonChocobo", LogPrefix))
         return
     end
 
@@ -2708,37 +2934,36 @@ function Ready()
     if NextFate == nil then
         if EnableChangeInstance and GetZoneInstance() > 0 and not shouldWaitForBonusBuff then
             State = CharacterState.changingInstances
-            Dalamud.Log("[FATE] State Change: ChangingInstances")
+            LogInfo(string.format("%s State Change: ChangingInstances", LogPrefix))
             return
         end
         if CompanionScriptMode and not shouldWaitForBonusBuff then
             if WaitingForFateRewards == nil then
                 StopScript = true
-                Dalamud.Log("[FATE] StopScript: Ready")
+                LogInfo(string.format("%s StopScript: Ready", LogPrefix))
             else
-                Dalamud.Log("[FATE] Waiting for fate rewards")
+                LogInfo(string.format("%s Waiting for fate rewards", LogPrefix))
             end
             return
         end
         if DownTimeWaitAtNearestAetheryte and (Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" or GetDistanceToTarget() > 20) then
             State = CharacterState.flyBackToAetheryte
-            Dalamud.Log("[FATE] State Change: FlyBackToAetheryte")
+            LogInfo(string.format("%s State Change: FlyBackToAetheryte", LogPrefix))
             return
         end
         if MoveToRandomSpot then
             MoveToRandomNearbySpot(50, 75)
-            yield("/wait 10")
+            Wait(10)
         end
         return
     end
 
-
     if NextFate == nil and shouldWaitForBonusBuff and DownTimeWaitAtNearestAetheryte then
         if Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" or GetDistanceToTarget() > 20 then
             State = CharacterState.flyBackToAetheryte
-            Dalamud.Log("[FATE] State Change: FlyBackToAetheryte")
+            LogInfo(string.format("%s State Change: FlyBackToAetheryte", LogPrefix))
         else
-            yield("/wait 10")
+            Wait(10)
         end
         return
     end
@@ -2746,9 +2971,9 @@ function Ready()
     if CompanionScriptMode and DidFate and not shouldWaitForBonusBuff then
         if WaitingForFateRewards == nil then
             StopScript = true
-            Dalamud.Log("[FATE] StopScript: DidFate")
+            LogInfo(string.format("%s StopScript: DidFate", LogPrefix))
         else
-            Dalamud.Log("[FATE] Waiting for fate rewards")
+            LogInfo(string.format("%s Waiting for fate rewards", LogPrefix))
         end
         return
     end
@@ -2761,7 +2986,7 @@ function Ready()
     HasFlownUpYet = false
     SetMapFlag(SelectedZone.zoneId, CurrentFate.position)
     State = CharacterState.moveToFate
-    Dalamud.Log("[FATE] State Change: MovingtoFate "..CurrentFate.fateName)
+    LogInfo(string.format("%s %s", LogPrefix, "State Change: MovingtoFate " .. CurrentFate.fateName))
 end
 
 function HandleDeath()
@@ -2772,34 +2997,34 @@ function HandleDeath()
     end
 
     if IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
-        Engines.Run("/vnav stop")
+        Execute("/vnav stop")
     end
 
-    if Svc.Condition[CharacterCondition.dead] then --Condition Dead
+    if Svc.Condition[CharacterCondition.dead] then -- Condition Dead
         if ReturnOnDeath then
-            if Echo and not DeathAnnouncementLock then
+            if EchoLevel and not DeathAnnouncementLock then
                 DeathAnnouncementLock = true
-                if Echo == "all" then
-                    Engines.Run("/echo [FATE] You have died. Returning to home aetheryte.")
+                if EchoLevel == "all" then
+                    Echo("You have died. Returning to home aetheryte.", LogPrefix)
                 end
             end
 
-            if Addons.GetAddon("SelectYesno").Ready then --rez addon yes
-                Engines.Run("/callback SelectYesno true 0")
-                yield("/wait 0.1")
+            if Addons.GetAddon("SelectYesno").Ready then -- rez addon yes
+                Execute("/callback SelectYesno true 0")
+                Wait(0.1)
             end
         else
-            if Echo and not DeathAnnouncementLock then
+            if EchoLevel and not DeathAnnouncementLock then
                 DeathAnnouncementLock = true
-                if Echo == "all" then
-                    Engines.Run("/echo [FATE] You have died. Waiting until script detects you're alive again...")
+                if EchoLevel == "all" then
+                    Echo("You have died. Waiting until script detects you're alive again...", LogPrefix)
                 end
             end
-            yield("/wait 1")
+            Wait(1)
         end
     else
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
         DeathAnnouncementLock = false
         HasFlownUpYet = false
     end
@@ -2810,12 +3035,12 @@ function ExecuteBicolorExchange()
 
     if BicolorGemCount >= 1400 then
         if Addons.GetAddon("SelectYesno").Ready then
-            Engines.Run("/callback SelectYesno true 0")
+            Execute("/callback SelectYesno true 0")
             return
         end
 
         if Addons.GetAddon("ShopExchangeCurrency").Ready then
-            Engines.Run("/callback ShopExchangeCurrency false 0 "..SelectedBicolorExchangeData.item.itemIndex.." "..(BicolorGemCount//SelectedBicolorExchangeData.item.price))
+            Execute("/callback ShopExchangeCurrency false 0 " .. SelectedBicolorExchangeData.item.itemIndex .. " " .. (BicolorGemCount//SelectedBicolorExchangeData.item.price))
             return
         end
 
@@ -2826,44 +3051,44 @@ function ExecuteBicolorExchange()
 
         if SelectedBicolorExchangeData.miniAethernet ~= nil and
             GetDistanceToPoint(SelectedBicolorExchangeData.position) > (DistanceBetween(SelectedBicolorExchangeData.miniAethernet.position, SelectedBicolorExchangeData.position) + 10) then
-            Dalamud.Log("Distance to shopkeep is too far. Using mini aetheryte.")
-            Engines.Run("/li "..SelectedBicolorExchangeData.miniAethernet.name)
-            yield("/wait 1") -- give it a moment to register
+            LogInfo(string.format("%s Distance to shopkeep is too far. Using mini aetheryte.", LogPrefix))
+            Execute("/li " .. SelectedBicolorExchangeData.miniAethernet.name)
+            Wait(1) -- give it a moment to register
             return
         elseif Addons.GetAddon("TelepotTown").Ready then
-            Dalamud.Log("TelepotTown open")
-            Engines.Run("/callback TelepotTown false -1")
+            LogInfo(string.format("%s TelepotTown open", LogPrefix))
+            Execute("/callback TelepotTown false -1")
         elseif GetDistanceToPoint(SelectedBicolorExchangeData.position) > 5 then
-            Dalamud.Log("Distance to shopkeep is too far. Walking there.")
+            LogInfo(string.format("%s Distance to shopkeep is too far. Walking there.", LogPrefix))
             if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
-                Dalamud.Log("Path not running")
+                LogInfo(string.format("%s Path not running", LogPrefix))
                 IPC.vnavmesh.PathfindAndMoveTo(SelectedBicolorExchangeData.position, false)
             end
         else
-            Dalamud.Log("[FATE] Arrived at Shopkeep")
+            LogInfo(string.format("%s Arrived at Shopkeep", LogPrefix))
             if IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
-                Engines.Run("/vnav stop")
+                Execute("/vnav stop")
             end
 
             if Svc.Targets.Target == nil or GetTargetName() ~= SelectedBicolorExchangeData.shopKeepName then
-                Engines.Run("/target "..SelectedBicolorExchangeData.shopKeepName)
+                Execute("/target " .. SelectedBicolorExchangeData.shopKeepName)
             elseif not Svc.Condition[CharacterCondition.occupiedInQuestEvent] then
-                Engines.Run("/interact")
+                Execute("/interact")
             end
         end
     else
         if Addons.GetAddon("ShopExchangeCurrency").Ready then
-            Dalamud.Log("[FATE] Attemping to close shop window")
-            Engines.Run("/callback ShopExchangeCurrency true -1")
+            LogInfo(string.format("%s Attemping to close shop window", LogPrefix))
+            Execute("/callback ShopExchangeCurrency true -1")
             return
         elseif Svc.Condition[CharacterCondition.occupiedInEvent] then
-            Dalamud.Log("[FATE] Character still occupied talking to shopkeeper")
-            yield("/wait 0.5")
+            LogInfo(string.format("%s Character still occupied talking to shopkeeper", LogPrefix))
+            Wait(0.5)
             return
         end
 
         State = CharacterState.ready
-        Dalamud.Log("[FATE] State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
         return
     end
 end
@@ -2871,7 +3096,7 @@ end
 function ProcessRetainers()
     CurrentFate = nil
 
-    Dalamud.Log("[FATE] Handling retainers...")
+    LogInfo(string.format("%s Handling retainers...", LogPrefix))
     if ARRetainersWaitingToBeProcessed() and Inventory.GetFreeInventorySlots() > 1 then
 
         if IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() then
@@ -2879,14 +3104,14 @@ function ProcessRetainers()
         end
 
         if Svc.ClientState.TerritoryType ~=  129 then
-            Engines.Run("/vnav stop")
+            Execute("/vnav stop")
             TeleportTo("Limsa Lominsa Lower Decks")
             return
         end
 
         local summoningBell = {
-            name="Summoning Bell",
-            position=Vector3(-122.72, 18.00, 20.39)
+            name = "Summoning Bell",
+            position = Vector3(-122.72, 18.00, 20.39)
         }
         if GetDistanceToPoint(summoningBell.position) > 4.5 then
             IPC.vnavmesh.PathfindAndMoveTo(summoningBell.position, false)
@@ -2894,26 +3119,26 @@ function ProcessRetainers()
         end
 
         if Svc.Targets.Target == nil or GetTargetName() ~= summoningBell.name then
-            Engines.Run("/target "..summoningBell.name)
+            Execute("/target " .. summoningBell.name)
             return
         end
 
         if not Svc.Condition[CharacterCondition.occupiedSummoningBell] then
-            Engines.Run("/interact")
+            Execute("/interact")
             if Addons.GetAddon("RetainerList").Ready then
-                Engines.Run("/ays e")
-                if Echo == "all" then
-                    Engines.Run("/echo [FATE] Processing retainers")
+                Execute("/ays e")
+                if EchoLevel == "all" then
+                    Echo("Processing retainers", LogPrefix)
                 end
-                yield("/wait 1")
+                Wait(1)
             end
         end
     else
         if Addons.GetAddon("RetainerList").Ready then
-            Engines.Run("/callback RetainerList true -1")
+            Execute("/callback RetainerList true -1")
         elseif not Svc.Condition[CharacterCondition.occupiedSummoningBell] then
             State = CharacterState.ready
-            Dalamud.Log("[FATE] State Change: Ready")
+            LogInfo(string.format("%s State Change: Ready", LogPrefix))
         end
     end
 end
@@ -2922,49 +3147,49 @@ function GrandCompanyTurnIn()
     if Inventory.GetFreeInventorySlots() <= InventorySlotsLeft then
         if IPC.Lifestream and IPC.Lifestream.ExecuteCommand then
             IPC.Lifestream.ExecuteCommand("gc")
-            Dalamud.Log("[FATE] Executed Lifestream teleport to GC.")
+            LogInfo(string.format("%s Executed Lifestream teleport to GC.", LogPrefix))
         else
-            Engines.Run("/echo [FATE] Lifestream IPC not available! Cannot teleport to GC.")
+            Echo("Lifestream IPC not available! Cannot teleport to GC.", LogPrefix)
             return
         end
-        yield("/wait 1")
+        Wait(1)
         while (IPC.Lifestream.IsBusy and IPC.Lifestream.IsBusy())
             or (Svc.Condition[CharacterCondition.betweenAreas]) do
-            yield("/wait 0.5")
+            Wait(0.5)
         end
-        Dalamud.Log("[FATE] Lifestream complete, standing at GC NPC.")
+        LogInfo(string.format("%s Lifestream complete, standing at GC NPC.", LogPrefix))
         if IPC.AutoRetainer and IPC.AutoRetainer.EnqueueInitiation then
             IPC.AutoRetainer.EnqueueInitiation()
-            Dalamud.Log("[FATE] Called AutoRetainer.EnqueueInitiation() for GC handin.")
+            LogInfo(string.format("%s Called AutoRetainer.EnqueueInitiation() for GC handin.", LogPrefix))
         else
-            Engines.Run("/echo [FATE] AutoRetainer IPC not available! Cannot process GC turnin.")
+            Echo("AutoRetainer IPC not available! Cannot process GC turnin.", LogPrefix)
         end
     else
         State = CharacterState.ready
-        Dalamud.Log("State Change: Ready")
+        LogInfo(string.format("%s State Change: Ready", LogPrefix))
     end
 end
 
 function Repair()
     local needsRepair = Inventory.GetItemsInNeedOfRepairs(RemainingDurabilityToRepair)
     if Addons.GetAddon("SelectYesno").Ready then
-        Engines.Run("/callback SelectYesno true 0")
+        Execute("/callback SelectYesno true 0")
         return
     end
 
     if Addons.GetAddon("Repair").Ready then
         if needsRepair.Count == nil or needsRepair.Count == 0 then
-            Engines.Run("/callback Repair true -1") -- if you dont need repair anymore, close the menu
+            Execute("/callback Repair true -1") -- if you dont need repair anymore, close the menu
         else
-            Engines.Run("/callback Repair true 0") -- select repair
+            Execute("/callback Repair true 0") -- select repair
         end
         return
     end
 
     -- if occupied by repair, then just wait
     if Svc.Condition[CharacterCondition.occupiedMateriaExtractionAndRepair] then
-        Dalamud.Log("[FATE] Repairing...")
-        yield("/wait 1")
+        LogInfo(string.format("%s Repairing...", LogPrefix))
+        Wait(1)
         return
     end
 
@@ -2972,7 +3197,7 @@ function Repair()
     if SelfRepair then
         if Inventory.GetItemCount(33916) > 0 then
             if Addons.GetAddon("Shop").Ready then
-                Engines.Run("/callback Shop true -1")
+                Execute("/callback Shop true -1")
                 return
             end
 
@@ -2983,52 +3208,52 @@ function Repair()
 
             if Svc.Condition[CharacterCondition.mounted] then
                 Dismount()
-                Dalamud.Log("[FATE] State Change: Dismounting")
+                LogInfo(string.format("%s State Change: Dismounting", LogPrefix))
                 return
             end
 
             if needsRepair.Count > 0 then
                 if not Addons.GetAddon("Repair").Ready then
-                    Dalamud.Log("[FATE] Opening repair menu...")
-                    Engines.Run("/generalaction repair")
+                    LogInfo(string.format("%s Opening repair menu...", LogPrefix))
+                    Execute("/generalaction repair")
                 end
             else
                 State = CharacterState.ready
-                Dalamud.Log("[FATE] State Change: Ready")
+                LogInfo(string.format("%s State Change: Ready", LogPrefix))
             end
         elseif ShouldAutoBuyDarkMatter then
             if Svc.ClientState.TerritoryType ~=  129 then
-                if Echo == "all" then
-                    Engines.Run("/echo Out of Dark Matter! Purchasing more from Limsa Lominsa.")
+                if EchoLevel == "all" then
+                    Echo("Out of Dark Matter! Purchasing more from Limsa Lominsa.", LogPrefix)
                 end
                 TeleportTo("Limsa Lominsa Lower Decks")
                 return
             end
 
-            local darkMatterVendor = {npcName="Unsynrael", position = Vector3(-257.71, 16.19, 50.11), wait=0.08}
+            local darkMatterVendor = {npcName = "Unsynrael", position = Vector3(-257.71, 16.19, 50.11), wait = 0.08}
             if GetDistanceToPoint(darkMatterVendor.position) > (DistanceBetween(hawkersAlleyAethernetShard.position, darkMatterVendor.position) + 10) then
-                Engines.Run("/li Hawkers' Alley")
-                yield("/wait 1") -- give it a moment to register
+                Execute("/li Hawkers' Alley")
+                Wait(1) -- give it a moment to register
             elseif Addons.GetAddon("TelepotTown").Ready then
-                Engines.Run("/callback TelepotTown false -1")
+                Execute("/callback TelepotTown false -1")
             elseif GetDistanceToPoint(darkMatterVendor.position) > 5 then
                 if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
                     IPC.vnavmesh.PathfindAndMoveTo(darkMatterVendor.position, false)
                 end
             else
                 if Svc.Targets.Target == nil or GetTargetName() ~= darkMatterVendor.npcName then
-                    Engines.Run("/target "..darkMatterVendor.npcName)
+                    Execute("/target " .. darkMatterVendor.npcName)
                 elseif not Svc.Condition[CharacterCondition.occupiedInQuestEvent] then
-                    Engines.Run("/interact")
+                    Execute("/interact")
                 elseif Addons.GetAddon("SelectYesno").Ready then
-                    Engines.Run("/callback SelectYesno true 0")
+                    Execute("/callback SelectYesno true 0")
                 elseif Addons.GetAddon("Shop") then
-                    Engines.Run("/callback Shop true 0 40 99")
+                    Execute("/callback Shop true 0 40 99")
                 end
             end
         else
-            if Echo == "all" then
-                Engines.Run("/echo Out of Dark Matter and ShouldAutoBuyDarkMatter is false. Switching to Limsa mender.")
+            if EchoLevel == "all" then
+                Echo("Out of Dark Matter and ShouldAutoBuyDarkMatter is false. Switching to Limsa mender.", LogPrefix)
             end
             SelfRepair = false
         end
@@ -3039,26 +3264,26 @@ function Repair()
                 return
             end
 
-            local mender = { npcName="Alistair", position = Vector3(-246.87, 16.19, 49.83)}
+            local mender = { npcName = "Alistair", position = Vector3(-246.87, 16.19, 49.83)}
             if GetDistanceToPoint(mender.position) > (DistanceBetween(hawkersAlleyAethernetShard.position, mender.position) + 10) then
-                Engines.Run("/li Hawkers' Alley")
-                yield("/wait 1") -- give it a moment to register
+                Execute("/li Hawkers' Alley")
+                Wait(1) -- give it a moment to register
             elseif Addons.GetAddon("TelepotTown").Ready then
-                Engines.Run("/callback TelepotTown false -1")
+                Execute("/callback TelepotTown false -1")
             elseif GetDistanceToPoint(mender.position) > 5 then
                 if not (IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning()) then
                     IPC.vnavmesh.PathfindAndMoveTo(mender.position, false)
                 end
             else
                 if Svc.Targets.Target == nil or GetTargetName() ~= mender.npcName then
-                    Engines.Run("/target "..mender.npcName)
+                    Execute("/target " .. mender.npcName)
                 elseif not Svc.Condition[CharacterCondition.occupiedInQuestEvent] then
-                    Engines.Run("/interact")
+                    Execute("/interact")
                 end
             end
         else
             State = CharacterState.ready
-            Dalamud.Log("[FATE] State Change: Ready")
+            LogInfo(string.format("%s State Change: Ready", LogPrefix))
         end
     end
 end
@@ -3066,7 +3291,7 @@ end
 function ExtractMateria()
     if Svc.Condition[CharacterCondition.mounted] then
         Dismount()
-        Dalamud.Log("[FATE] State Change: Dismounting")
+        LogInfo(string.format("%s State Change: Dismounting", LogPrefix))
         return
     end
 
@@ -3076,34 +3301,34 @@ function ExtractMateria()
 
     if Inventory.GetSpiritbondedItems().Count > 0 and Inventory.GetFreeInventorySlots() > 1 then
         if not Addons.GetAddon("Materialize").Ready then
-            Engines.Run("/generalaction \"Materia Extraction\"")
-            yield("/wait .25")
+            Execute("/generalaction \"Materia Extraction\"")
+            Wait(0.25)
             return
         end
 
-        Dalamud.Log("[FATE] Extracting materia...")
+        LogInfo(string.format("%s Extracting materia...", LogPrefix))
 
         if Addons.GetAddon("MaterializeDialog").Ready then
-            Engines.Run("/callback MaterializeDialog true 0")
-            yield("/wait .25")
+            Execute("/callback MaterializeDialog true 0")
+            Wait(0.25)
         else
-            Engines.Run("/callback Materialize true 2 0")
-            yield("/wait .25")
+            Execute("/callback Materialize true 2 0")
+            Wait(0.25)
         end
     else
         if Addons.GetAddon("Materialize").Ready then
-            Engines.Run("/callback Materialize true -1")
-            yield("/wait .25")
+            Execute("/callback Materialize true -1")
+            Wait(0.25)
         else
             State = CharacterState.ready
-            Dalamud.Log("[FATE] State Change: Ready")
+            LogInfo(string.format("%s State Change: Ready", LogPrefix))
         end
     end
 end
 
---#endregion State Transition Functions
-
---#region Misc Functions
+--------------------------
+--    Misc Functions    --
+--------------------------
 
 function EorzeaTimeToUnixTime(eorzeaTime)
     return eorzeaTime/(144/7) -- 24h Eorzea Time equals 70min IRL
@@ -3114,7 +3339,7 @@ function HasStatusId(statusId)
     if statusList == nil then
         return false
     end
-    for i=0, statusList.Count-1 do
+    for i = 0, statusList.Count-1 do
         local status = statusList:get_Item(i)
         if status and status.StatusId == statusId then
             return true
@@ -3124,30 +3349,30 @@ function HasStatusId(statusId)
 end
 
 function FoodCheck()
-    --food usage
+    -- food usage
     if not HasStatusId(48) and Food ~= "" then
-        Engines.Run("/item " .. Food)
+        Execute("/item " .. Food)
     end
 end
 
 function PotionCheck()
-    --pot usage
+    -- pot usage
     if not HasStatusId(49) and Potion ~= "" then
-        Engines.Run("/item " .. Potion)
+        Execute("/item " .. Potion)
     end
 end
 
 function GetNodeText(addonName, nodePath, ...)
     local addon = Addons.GetAddon(addonName)
     repeat
-        yield("/wait 0.1")
+        Wait(0.1)
     until addon.Ready
     return addon:GetNode(nodePath, ...).Text
 end
 
 function ARRetainersWaitingToBeProcessed()
     local offlineCharacterData = IPC.AutoRetainer.GetOfflineCharacterData(Svc.ClientState.LocalContentId)
-    for i=0, offlineCharacterData.RetainerData.Count-1 do
+    for i = 0, offlineCharacterData.RetainerData.Count-1 do
         local retainer = offlineCharacterData.RetainerData[i]
         if retainer.HasVenture and retainer.VentureEndsAt <= os.time() then
             return true
@@ -3156,9 +3381,9 @@ function ARRetainersWaitingToBeProcessed()
     return false
 end
 
---#endregion Misc Functions
-
---#region Main
+----------------------------
+--    State Management    --
+----------------------------
 
 CharacterState = {
     ready                   = Ready,
@@ -3196,182 +3421,22 @@ FateState = {
     Failed     = 7   -- fate failed
 }
 
--- Settings Area
--- Buffs
-Food                            = Config.Get("Food")
-Potion                          = Config.Get("Potion")
-
--- Chocobo
-ResummonChocoboTimeLeft            = 3 * 60        --Resummons chocobo if there's less than this many seconds left on the timer, so it doesn't disappear on you in the middle of a fate.
-ChocoboStance                   = Config.Get("Chocobo Companion Stance") -- Options: Follow, Free, Defender, Healer, Attacker, None. Do not summon if None.
-ShouldSummonChocobo =  ChocoboStance == "Follow"
-                    or ChocoboStance == "Free"
-                    or ChocoboStance == "Defender"
-                    or ChocoboStance == "Healer"
-                    or ChocoboStance == "Attacker"
-ShouldAutoBuyGysahlGreens       = Config.Get("Buy Gysahl Greens?")
-MountToUse                      = "mount roulette"       --The mount youd like to use when flying between fates
-
--- Retainer
-
-
-
-
---Fate Combat
-CompletionToIgnoreFate          = Config.Get("Ignore FATE if progress is over (%)")
-MinTimeLeftToIgnoreFate         = Config.Get("Ignore FATE if duration is less than (mins)") * 60
-CompletionToJoinBossFate        = Config.Get("Ignore boss FATEs until progress is at least (%)")
-CompletionToJoinSpecialBossFates = Config.Get("Ignore Special FATEs until progress is at least (%)")
-JoinCollectionsFates            = Config.Get("Do collection FATEs?")
-BonusFatesOnly                  = Config.Get("Do only bonus FATEs?") --If true, will only do bonus fates and ignore everything else
-FatePriority                    = {"DistanceTeleport", "Progress", "Bonus", "TimeLeft", "Distance" }
-MeleeDist                       = Config.Get("Max melee distance")
-RangedDist                      = Config.Get("Max ranged distance")
-HitboxBuffer                    = 0.5
---ClassForBossFates                = ""            --If you want to use a different class for boss fates, set this to the 3 letter abbreviation
-
--- Variable initialzization
-StopScript                      = false
-DidFate                         = false
-GemAnnouncementLock             = false
-DeathAnnouncementLock           = false
-MovingAnnouncementLock          = false
-SuccessiveInstanceChanges       = 0
-LastInstanceChangeTimestamp     = 0
-LastTeleportTimeStamp           = 0
-GotCollectionsFullCredit        = false
-WaitingForFateRewards           = nil
-LastFateEndTime                 = os.clock()
-LastStuckCheckTime              = os.clock()
-LastStuckCheckPosition          = Player.Entity.Position
-MainClass                       = Player.Job
-BossFatesClass                  = nil
-CompanionScriptMode             = Config.Get("CompanionScriptMode")
-
---Forlorns
-IgnoreForlorns = false
-IgnoreBigForlornOnly = false
-Forlorns = string.lower(Config.Get("Forlorns"))
-if Forlorns == "none" then
-    IgnoreForlorns = true
-elseif Forlorns == "small" then
-    IgnoreBigForlornOnly = true
-end
-
--- Rotation plugin
-local configRotationPlugin = string.lower(Config.Get("Rotation Plugin"))
-if configRotationPlugin == "any" then
-    if HasPlugin("WrathCombo") then
-        RotationPlugin = "Wrath"
-    elseif HasPlugin("RotationSolver") then
-        RotationPlugin = "RSR"
-    elseif HasPlugin("BossModReborn") then
-        RotationPlugin = "BMR"
-    elseif HasPlugin("BossMod") then
-        RotationPlugin = "VBM"
-    end
-elseif configRotationPlugin == "wrath" and HasPlugin("WrathCombo") then
-    RotationPlugin = "Wrath"
-elseif configRotationPlugin == "rotationsolver" and HasPlugin("RotationSolver") then
-    RotationPlugin = "RSR"
-elseif configRotationPlugin == "bossmodreborn" and HasPlugin("BossModReborn") then
-    RotationPlugin = "BMR"
-elseif configRotationPlugin == "bossmod" and HasPlugin("BossMod") then
-    RotationPlugin = "VBM"
-else
-    StopScript = true
-end
-RSRAoeType                 = "Full"      --Options: Cleave/Full/Off
-
--- For BMR/VBM/Wrath rotation plugins
-RotationSingleTargetPreset      = Config.Get("Single Target Rotation") --Preset name with single target strategies (for forlorns). TURN OFF AUTOMATIC TARGETING FOR THIS PRESET
-RotationAoePreset               = Config.Get("AoE Rotation")           --Preset with AOE + Buff strategies.
-RotationHoldBuffPreset          = Config.Get("Hold Buff Rotation")     --Preset to hold 2min burst when progress gets to seleted %
-PercentageToHoldBuff            = 65 --Config.Get("Percentage to Hold Buff")--Ideally youll want to make full use of your buffs, higher than 70% will still waste a few seconds if progress is too fast.
-
--- Dodge plugin
-local dodgeConfig = string.lower(Config.Get("Dodging Plugin"))  -- Options: Any / BossModReborn / BossMod / None
-
--- Resolve "any" or specific plugin if available
-if dodgeConfig == "any" then
-    if HasPlugin("BossModReborn") then
-        DodgingPlugin = "BMR"
-    elseif HasPlugin("BossMod") then
-        DodgingPlugin = "VBM"
-    else
-        DodgingPlugin = "None"
-    end
-elseif dodgeConfig == "bossmodreborn" and HasPlugin("BossModReborn") then
-    DodgingPlugin = "BMR"
-elseif dodgeConfig == "bossmod" and HasPlugin("BossMod") then
-    DodgingPlugin = "VBM"
-else
-    DodgingPlugin = "None"
-end
-
--- Override if RotationPlugin already uses a dodging plugin
-if RotationPlugin == "BMR" then
-    DodgingPlugin = "BMR"
-elseif RotationPlugin == "VBM" then
-    DodgingPlugin = "VBM"
-end
-
--- Final warning if no dodging plugin is active
-if DodgingPlugin == "None" then
-    Engines.Run(
-    "/echo [FATE] Warning: you do not have an AI dodging plugin configured, so your character will stand in AOEs. Please install either Veyn's BossMod or BossMod Reborn")
-end
-
---Post Fate Settings
-MinWait                        = 3          --Min number of seconds it should wait until mounting up for next fate.
-MaxWait                        = 10         --Max number of seconds it should wait until mounting up for next fate.
-    --Actual wait time will be a randomly generated number between MinWait and MaxWait.
-DownTimeWaitAtNearestAetheryte = false      --When waiting for fates to pop, should you fly to the nearest Aetheryte and wait there?
-MoveToRandomSpot               = false      --Randomly fly to spot while waiting on fate.
-InventorySlotsLeft             = 5          --how much inventory space before turning in
-WaitIfBonusBuff                = true       --Dont change instances if you have the Twist of Fate bonus buff
-NumberOfInstances              = 2
-RemainingDurabilityToRepair    = 10         --the amount it needs to drop before Repairing (set it to 0 if you don't want it to repair)
-ShouldAutoBuyDarkMatter        = true       --Automatically buys a 99 stack of Grade 8 Dark Matter from the Limsa gil vendor if you're out
-ShouldExtractMateria           = true       --should it Extract Materia
-
--- Config settings
-EnableChangeInstance           = Config.Get("Change instances if no FATEs?")
-ShouldExchangeBicolorGemstones = Config.Get("Exchange bicolor gemstones?")
-ItemToPurchase                 = Config.Get("Exchange bicolor gemstones for")
-if ItemToPurchase == "None" then
-    ShouldExchangeBicolorGemstones = false
-end
-ReturnOnDeath                   = Config.Get("Return on death?")
-SelfRepair                      = Config.Get("Self repair?")
-Retainers                       = Config.Get("Pause for retainers?")
-ShouldGrandCompanyTurnIn        = Config.Get("Dump extra gear at GC?")
-Echo                            = string.lower(Config.Get("Echo logs"))
-
--- Plugin warnings
-if Retainers and not HasPlugin("AutoRetainer") then
-    Retainers = false
-    Engines.Run("/echo [FATE] Warning: you have enabled the feature to process retainers, but you do not have AutoRetainer installed.")
-end
-
-if ShouldGrandCompanyTurnIn and not HasPlugin("AutoRetainer") then
-    ShouldGrandCompanyTurnIn = false
-    Engines.Run("/echo [FATE] Warning: you have enabled the feature to process GC turn ins, but you do not have AutoRetainer installed.")
-end
+--=========================== EXECUTION ==========================--
 
 -- Enable Auto Advance plugin
-Engines.Run("/at y")
+Execute("/at y")
 
 -- Functions
---Set combat max distance
+-- Set combat max distance
 SetMaxDistance()
 
---Set selected zone
+-- Set selected zone
 SelectedZone = SelectNextZone()
-if SelectedZone.zoneName ~= "" and Echo == "all" then
-    Engines.Run("/echo [FATE] Farming "..SelectedZone.zoneName)
+if SelectedZone.zoneName ~= "" and EchoLevel == "all" then
+    Echo("Farming " .. SelectedZone.zoneName, LogPrefix)
 end
-Dalamud.Log("[FATE] Farming Start for "..SelectedZone.zoneName)
+
+LogInfo(string.format("%s %s", LogPrefix, "Farming Start for " .. SelectedZone.zoneName))
 
 if ShouldExchangeBicolorGemstones ~= false then
     for _, shop in ipairs(BicolorExchangeData) do
@@ -3389,7 +3454,7 @@ if ShouldExchangeBicolorGemstones ~= false then
         end
     end
     if SelectedBicolorExchangeData == nil then
-        Engines.Run("/echo [FATE] Cannot recognize bicolor shop item "..ItemToPurchase.."! Please make sure it's in the BicolorExchangeData table!")
+        Echo("Cannot recognize bicolor shop item " .. ItemToPurchase .. "! Please make sure it's in the BicolorExchangeData table!", LogPrefix)
         StopScript = true
     end
 end
@@ -3399,31 +3464,31 @@ if InActiveFate() then
 end
 
 if ShouldSummonChocobo and GetBuddyTimeRemaining() > 0 then
-    Engines.Run('/cac "'..ChocoboStance..' stance"')
+    Execute('/cac "' .. ChocoboStance .. ' stance"')
 end
 
-Dalamud.Log("[FATE] Starting fate farming script.")
+LogInfo(string.format("%s Starting fate farming script.", LogPrefix))
 
-State = CharacterState.ready
+State       = CharacterState.ready
 CurrentFate = nil
 
 if CompanionScriptMode == EnableChangeInstance then
-    yield("/echo The companion script will overwrite changing instances.")
+    Echo("The companion script will overwrite changing instances.", LogPrefix)
     EnableChangeInstance = false
 end
 
 while not StopScript do
     local nearestFate = Fates.GetNearestFate()
     if not IPC.vnavmesh.IsReady() then
-        Engines.Run("/echo [FATE] Waiting for vnavmesh to build...")
-        Dalamud.Log("[FATE] Waiting for vnavmesh to build...")
+        Echo("Waiting for vnavmesh to build...", LogPrefix)
+        LogInfo(string.format("%s Waiting for vnavmesh to build...", LogPrefix))
         repeat
-            yield("/wait 1")
+            Wait(1)
         until IPC.vnavmesh.IsReady()
     end
     if State ~= CharacterState.dead and Svc.Condition[CharacterCondition.dead] then
         State = CharacterState.dead
-        Dalamud.Log("[FATE] State Change: Dead")
+        LogInfo(string.format("%s State Change: Dead", LogPrefix))
     elseif not Player.IsMoving then
         if State ~= CharacterState.unexpectedCombat
         and State ~= CharacterState.doFate
@@ -3436,7 +3501,7 @@ while not StopScript do
             )
         then
             State = CharacterState.unexpectedCombat
-            Dalamud.Log("[FATE] State Change: UnexpectedCombat")
+            LogInfo(string.format("%s State Change: UnexpectedCombat", LogPrefix))
         end
     end
 
@@ -3449,17 +3514,17 @@ while not StopScript do
             or state == FateState.Ended
             or state == FateState.Failed
         then
-            local msg = "[FATE] WaitingForFateRewards.fateObject is nil or fate state ("..tostring(state)..") indicates fate is finished for fateId: "..tostring(WaitingForFateRewards.fateId)..". Clearing it."
-            Dalamud.Log(msg)
-            if Echo == "all" then
-                Engines.Run("/echo "..msg)
+            local msg = "WaitingForFateRewards.fateObject is nil or fate state (" .. tostring(state) .. ") indicates fate is finished for fateId: " .. tostring(WaitingForFateRewards.fateId) .. ". Clearing it."
+            LogInfo(string.format("%s %s", LogPrefix, msg))
+            if EchoLevel == "all" then
+                Echo(msg, LogPrefix)
             end
             WaitingForFateRewards = nil
         else
-            local msg = "[FATE] Not clearing WaitingForFateRewards: fate state="..tostring(state)..", expected one of [Ended: "..tostring(FateState.Ended)..", Failed: "..tostring(FateState.Failed).."] or nil."
-            Dalamud.Log(msg)
-            if Echo == "all" then
-                Engines.Run("/echo "..msg)
+            local msg = "Not clearing WaitingForFateRewards: fate state=" .. tostring(state) .. ", expected one of [Ended: " .. tostring(FateState.Ended) .. ", Failed: " .. tostring(FateState.Failed) .. "] or nil."
+            LogInfo(string.format("%s %s", LogPrefix, msg))
+            if EchoLevel == "all" then
+                Echo(msg, LogPrefix)
             end
         end
     end
@@ -3469,15 +3534,15 @@ while not StopScript do
         then
             State()
     end
-    yield("/wait 0.25")
+    Wait(0.25)
 end
-Engines.Run("/vnav stop")
+
+Execute("/vnav stop")
 
 if Player.Job.Id ~= MainClass.Id then
-    Engines.Run("/gs change "..MainClass.Name)
+    Execute("/gs change " .. MainClass.Name)
 end
 
-Engines.Run("/echo [FATE] Loop Ended !!")
---#endregion Main
+Echo("Loop Ended !!", LogPrefix)
 
 --============================== END =============================--
