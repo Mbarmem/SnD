@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Allied Societies Quests - Script for Dailies
 plugin_dependencies:
 - Artisan
@@ -646,14 +646,14 @@ AlliedSocietiesTable = {
 
 ToDoList = {}
 
-local societyConfigKeys = {
+SocietyConfigKeys = {
     { societyKey = "FirstAlliedSociety",  classKey = "FirstClass"  },
     { societyKey = "SecondAlliedSociety", classKey = "SecondClass" },
     { societyKey = "ThirdAlliedSociety",  classKey = "ThirdClass"  },
     { societyKey = "FourthAlliedSociety", classKey = "FourthClass" }
 }
 
-for _, entry in ipairs(societyConfigKeys) do
+for _, entry in ipairs(SocietyConfigKeys) do
     local society = Config.Get(entry.societyKey)
     local class   = Config.Get(entry.classKey)
 
