@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
-description: Gear Synchronizer.
+version: 2.0.1
+description: Gear Synchronizer
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
@@ -52,7 +52,9 @@ Jobs = {
 --=========================== FUNCTIONS ==========================--
 
 function UpdateJobGear(job)
-    if not job or not job.id then return end
+    if not job or not job.id then
+        return
+    end
 
     -- 1. Switch to the Gear Set ID
     Execute(string.format("/gs change %d", job.id))
@@ -87,7 +89,6 @@ do
         UpdateJobGear(job)
     end
 end
-
 
 Echo("Gear synchronization complete!", LogPrefix)
 LogInfo(string.format("%s Process finished.", LogPrefix))
