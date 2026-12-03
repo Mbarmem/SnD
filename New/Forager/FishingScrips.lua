@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Forager - Script for Fishing Gatherer Scrips
 plugin_dependencies:
 - AutoHook
@@ -795,13 +795,14 @@ function CharacterState.processAutoRetainers()
     end
 end
 
-local deliver = false
+Deliver = false
+
 function CharacterState.gcTurnIn()
-    if GetInventoryFreeSlotCount() <= MinInventoryFreeSlots and not deliver then
+    if GetInventoryFreeSlotCount() <= MinInventoryFreeSlots and not Deliver then
         LogInfo(string.format("%s Starting GC turn-in.", LogPrefix))
         Execute("/ays deliver")
         Wait(1)
-        deliver = true
+        Deliver = true
         return
 
     elseif IPC.AutoRetainer.IsBusy() then
@@ -810,7 +811,7 @@ function CharacterState.gcTurnIn()
     else
         State = CharacterState.awaitingAction
         LogInfo(string.format("%s State Changed → AwaitingAction", LogPrefix))
-        deliver = false
+        Deliver = false
     end
 end
 
@@ -1006,7 +1007,7 @@ end
 
 --=========================== EXECUTION ==========================--
 
-LastStuckCheckTime = os.clock()
+LastStuckCheckTime     = os.clock()
 LastStuckCheckPosition = { x = Player.Entity.Position.X, y = Player.Entity.Position.Y, z = Player.Entity.Position.Z}
 
 if ScripColorToFarm == "Orange" then
