@@ -1,12 +1,10 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Weekly Hunts Doer - A barebones script to accept Weekly Hunts
 plugin_dependencies:
-- BossModReborn
 - Lifestream
-- RotationSolver
 - visland
 - vnavmesh
 dependencies:
@@ -23,6 +21,7 @@ dependencies:
 --    General    --
 -------------------
 
+Collection = "Weeklies"
 LogPrefix  = "[WeeklyHunts]"
 
 --============================ CONSTANT ==========================--
@@ -33,26 +32,26 @@ LogPrefix  = "[WeeklyHunts]"
 
 CharacterState    = {}
 
-local StopFlag    = false
-local State       = nil
-local BoardNumber = 1
-local HuntNumber  = 0
+StopFlag    = false
+State       = nil
+BoardNumber = 1
+HuntNumber  = 0
 
 -----------------------
 --    Hunt Boards    --
 -----------------------
 
 HuntBoards = {
-	{
-		city          = "Ul'dah",
-		zoneId        = 130,
-		aetheryte     = "Ul'dah Aetheryte Plaza",
-		boardName     = "Hunt Board",
-		bills         = 2001362,
-		x             = -151,
+    {
+        city          = "Ul'dah",
+        zoneId        = 130,
+        aetheryte     = "Ul'dah Aetheryte Plaza",
+        boardName     = "Hunt Board",
+        bills         = 2001362,
+        x             = -151,
         y             =    4,
         z             =  -94,
-	},
+    },
     {
         city          = "Ishgard",
         zoneId        = 418,
@@ -130,6 +129,25 @@ HuntBoards = {
 }
 
 --=========================== FUNCTIONS ==========================--
+
+----------------------
+--    Collection    --
+----------------------
+
+function EnableRunCollection()
+    local success, reason = StartCollection(Collection)
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+    end
+
+    return success
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    EndCollection()
+end
 
 ----------------
 --    Main    --
@@ -234,6 +252,10 @@ function CharacterState.endScriptWeekly()
 end
 
 --=========================== EXECUTION ==========================--
+
+if not EnableRunCollection() then
+    return
+end
 
 State = CharacterState.goToHuntBoardWeekly
 
