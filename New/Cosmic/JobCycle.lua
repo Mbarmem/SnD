@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Cosmic Job Cycle - Script for Gold Mission
 plugin_dependencies:
 - Artisan
@@ -46,9 +46,9 @@ Order = {
     "Fisher"
 }
 
-----------------
---  Job Keys  --
-----------------
+--------------------
+--    Job Keys    --
+--------------------
 
 CanonicalByKey = {
     carpenter      = "Carpenter",      crp = "Carpenter",
@@ -66,16 +66,11 @@ CanonicalByKey = {
 
 --=========================== FUNCTIONS ==========================--
 
-------------------
---   Utility    --
-------------------
+-------------------
+--    Utility    --
+-------------------
 
 function JobCycleNowMS()
-    local ok,socket = pcall(require, "socket")
-    if ok and socket and socket.gettime then
-        return math.floor(socket.gettime() * 1000)
-    end
-
     return math.floor(os.clock() * 1000)
 end
 
@@ -124,8 +119,9 @@ function JobCycleCanonicalJob(job)
     return CanonicalByKey[key]
 end
 
-local idx = 1
-function JobCycleIndex(t,v)
+Idx = 1
+
+function JobCycleIndex(t, v)
     for i, x in ipairs(t) do
         if x == v then
             return i
@@ -134,8 +130,8 @@ function JobCycleIndex(t,v)
 end
 
 function JobCycleNextJob()
-    local j = Order[idx]
-    idx = (idx % #Order) + 1
+    local j = Order[Idx]
+    Idx = (Idx % #Order) + 1
     return j
 end
 
@@ -147,62 +143,62 @@ do
     LogInfo(string.format("%s Startup: JobId=%s, Name=%s", LogPrefix, tostring(JobCycleJobId()), tostring(job or "nil")))
 
     if detected then
-        local i = JobCycleIndex(Order,detected) or 0
-        idx = (i % #Order) + 1
-        LogInfo(string.format("%s Starting after %s → next %s", LogPrefix, detected, Order[idx]))
+        local i = JobCycleIndex(Order, detected) or 0
+        Idx = (i % #Order) + 1
+        LogInfo(string.format("%s Starting after %s → next %s", LogPrefix, detected, Order[Idx]))
     else
         LogInfo(string.format("%s Could not map current job; starting from head.", LogPrefix))
     end
 end
 
-local pendingStartICE = false
+PendingStartICE = false
 if IsPlayerAvailable() then
     LogInfo(string.format("%s Free at startup → /ice start", LogPrefix))
     Execute("/ice start")
 else
     LogInfo(string.format("%s Busy at startup → will start ICE when free.", LogPrefix))
-    pendingStartICE = true
+    PendingStartICE = true
 end
 
-local last_active = JobCycleNowMS()
-local px, py, pz  = JobCycleGetPos()
+LastActive = JobCycleNowMS()
+Px, Py, Pz  = JobCycleGetPos()
 
 while true do
     local x, y, z = JobCycleGetPos()
 
-    local moved=false
-    if px and x and pz and z then
-        local dx = x - px
-        local dy = y - py
-        local dz = z - pz
+    local moved = false
+    if Px and x and Pz and z then
+        local dx = x - Px
+        local dy = y - Py
+        local dz = z - Pz
         moved = (dx * dx + dy * dy + dz * dz) > (0.02 * 0.02)
     end
 
     if moved or not IsPlayerAvailable() then
-        last_active = JobCycleNowMS()
-        px, py, pz = x, y, z
+        LastActive = JobCycleNowMS()
+        Px, Py, Pz = x, y, z
     end
 
-    if pendingStartICE and IsPlayerAvailable() then
+    if PendingStartICE and IsPlayerAvailable() then
         LogInfo(string.format("%s Became free → /ice start", LogPrefix))
         Execute("/ice start")
-        pendingStartICE = false
-        last_active = JobCycleNowMS()
+        PendingStartICE = false
+        LastActive = JobCycleNowMS()
     end
 
-    if (JobCycleNowMS() - last_active) >= (IdleSeconds * 1000) and IsPlayerAvailable() then
+    if (JobCycleNowMS() - LastActive) >= (IdleSeconds * 1000) and IsPlayerAvailable() then
         local target = JobCycleNextJob()
         LogInfo(string.format("%s Idle ≥ %ds & free → /gs change %s + /ice start", LogPrefix, IdleSeconds, target))
-        Execute(string.format('/gs change %s', target))
+        Execute(string.format("/gs change %s", target))
         Wait(1.5)
 
         if IsPlayerAvailable() then
-            Execute('/ice start')
+            Execute("/ice start")
         else
             LogInfo(string.format("%s Became busy during swap → delaying ICE.", LogPrefix))
         end
 
-        last_active = JobCycleNowMS()
+        LastActive = JobCycleNowMS()
     end
 
     Wait(1)
