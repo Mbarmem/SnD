@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Materia Infusion - Script for ARR Relic Materia Infusion
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -65,9 +65,9 @@ MateriaToUse  = {
 
 --============================ CONSTANT ==========================--
 
-----------------------
---    Scroll Data   --
-----------------------
+-----------------------
+--    Scroll Data    --
+-----------------------
 
 ScrollList = {
     { itemName = "Curtana",           itemId = 7873 },
@@ -175,7 +175,7 @@ end
 --=========================== EXECUTION ==========================--
 
 -- Build fast lookup map for materia indices
-local ItemIndexMap = {}
+ItemIndexMap = {}
 for _, item in ipairs(ItemIndex) do
     ItemIndexMap[item.itemName] = item.itemIndex
 end
