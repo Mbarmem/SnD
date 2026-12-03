@@ -1,11 +1,10 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.1.0
 description: Jumbo Cactpot - A barebones script for weeklies
 plugin_dependencies:
 - Lifestream
-- TextAdvance
 - vnavmesh
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -21,7 +20,9 @@ dependencies:
 --    General    --
 -------------------
 
-LogPrefix = "[JumboCactpot]"
+Collection  = "Weeklies"
+WaitPlugins = { "TextAdvance" }
+LogPrefix   = "[JumboCactpot]"
 
 --============================ CONSTANT ==========================--
 
@@ -31,11 +32,30 @@ LogPrefix = "[JumboCactpot]"
 
 CharacterState = {}
 
-local RewardClaimed = false
-local TicketsPurchased = false
-local StopFlag = false
+RewardClaimed    = false
+TicketsPurchased = false
+StopFlag         = false
 
 --=========================== FUNCTIONS ==========================--
+
+----------------------
+--    Collection    --
+----------------------
+
+function EnableRunCollection()
+    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins })
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+    end
+
+    return success
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    EndCollection()
+end
 
 ----------------
 --    Main    --
@@ -112,6 +132,10 @@ function CharacterState.endJumboCactpot()
 end
 
 --=========================== EXECUTION ==========================--
+
+if not EnableRunCollection() then
+    return
+end
 
 Execute("/at y")
 State = CharacterState.startJumboCactpot
