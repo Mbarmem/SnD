@@ -101,8 +101,8 @@ for _, cards in ipairs(Dungeons) do
     while GetItemCount(cards.cardId) < 1 do
         LogInfo(string.format("%s [Run: %d] DutyMode: %s - %s", LogPrefix, RunCount, cards.dutyMode, cards.Name))
 
-        AutoDutyConfig("Unsynced", cards.dutyUnsynced)
-        AutoDutyConfig("dutyModeEnum", cards.dutyMode)
+        AutoDutyConfig("Meta.Unsynced", cards.dutyUnsynced)
+        AutoDutyConfig("Meta.DutyModeEnum", cards.dutyMode)
         AutoDutyRun(cards.dutyId, 1, true)
 
         Execute("/bmrai on")

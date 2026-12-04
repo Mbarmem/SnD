@@ -94,8 +94,8 @@ for _, minions in ipairs(Dungeons) do
     while GetItemCount(minions.minionId) < 1 do
         LogInfo(string.format("%s [Run: %d] DutyMode: %s - %s", LogPrefix, RunCount, minions.dutyMode, minions.Name))
 
-        AutoDutyConfig("Unsynced", minions.dutyUnsynced)
-        AutoDutyConfig("dutyModeEnum", minions.dutyMode)
+        AutoDutyConfig("Meta.Unsynced", minions.dutyUnsynced)
+        AutoDutyConfig("Meta.DutyModeEnum", minions.dutyMode)
         AutoDutyRun(minions.dutyId, 1, true)
 
         Execute("/bmrai on")

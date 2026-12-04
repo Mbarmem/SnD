@@ -306,7 +306,7 @@ function RunDungeon(d, job)
     FoodCheck()
     Wait(1)
 
-    AutoDutyConfig("dutyModeEnum", d.dutyMode)
+    AutoDutyConfig("Meta.DutyModeEnum", d.dutyMode)
     AutoDutyRun(d.dutyId, 1, true)
     Execute("/rotation auto")
     WaitForCondition("BoundByDuty", true)
