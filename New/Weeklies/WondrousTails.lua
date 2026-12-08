@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.2.0
 description: Wondrous Tails Doer - A barebones script for weeklies
 plugin_dependencies:
 - Lifestream
@@ -10,6 +10,10 @@ dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
   type: unknown
+configs:
+  Job:
+    description: Job to switch to before the run, by gearset or job name as shown in the game. Leave empty to stay on the current job.
+    default: "Warrior"
 
 [[End Metadata]]
 --]=====]
@@ -20,10 +24,11 @@ dependencies:
 --    General    --
 -------------------
 
-CurrentLevel = Player.Job.Level
-Collection   = "Weeklies"
-WaitPlugins  = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready" }
-LogPrefix    = "[WondrousTails]"
+Job         = Config.Get("Job")
+Collection  = "Weeklies"
+WaitPlugins = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready" }
+JobTimeout  = 10
+LogPrefix   = "[WondrousTails]"
 
 Khloe        = {
     X        = -19.97,
@@ -164,6 +169,47 @@ function OnCleanup()
     EndCollection()
 end
 
+---------------
+--    Job    --
+---------------
+
+function IsOnJob(name)
+    local wanted = name:lower()
+
+    if Player.Gearset and Player.Gearset.Name and tostring(Player.Gearset.Name):lower() == wanted then
+        return true
+    end
+
+    if Player.Job and Player.Job.Name and tostring(Player.Job.Name):lower() == wanted then
+        return true
+    end
+
+    return false
+end
+
+function SwitchJob()
+    if Job == nil or Job == "" or IsOnJob(Job) then
+        return true
+    end
+
+    WaitForPlayer()
+    LogInfo(string.format("%s Switching to %s.", LogPrefix, Job))
+    Execute(string.format("/gs change %s", Job))
+
+    local start = os.time()
+    repeat
+        Wait(0.5)
+    until IsOnJob(Job) or (os.time() - start) >= JobTimeout
+
+    if not IsOnJob(Job) then
+        LogInfo(string.format("%s Could not switch to %s, check the Job name..!!", LogPrefix, Job))
+        return false
+    end
+
+    WaitForPlayer()
+    return true
+end
+
 ----------------
 --    Main    --
 ----------------
@@ -203,6 +249,13 @@ end
 if not EnableRunCollection() then
     return
 end
+
+if not SwitchJob() then
+    return
+end
+
+-- Read after the gearset switch so the level matches the job the duties run on
+CurrentLevel = Player.Job.Level
 
 if Player.Bingo.IsWeeklyBingoExpired or Player.Bingo.WeeklyBingoNumPlacedStickers == 9 or not Player.Bingo.HasWeeklyBingoJournal then
     if not IsInZone(478) then

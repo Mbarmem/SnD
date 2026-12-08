@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.2.0
+version: 1.3.0
 description: Crucible - Boards 1 to 5 through CaZo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -32,6 +32,9 @@ configs:
   EnableCollection:
     description: Collection holding CaZo, RotationSolver and BossModReborn, enabled for the run.
     default: "Crucible"
+  Job:
+    description: Job to switch to before the run, by gearset or job name as shown in the game. Leave empty to stay on the current job.
+    default: "Beastmaster"
 
 [[End Metadata]]
 --]=====]
@@ -46,6 +49,7 @@ Team             = Config.Get("Team")
 Difficulty       = Config.Get("Difficulty")
 TimeoutMinutes   = Config.Get("TimeoutMinutes")
 EnableCollection = Config.Get("EnableCollection")
+Job              = Config.Get("Job")
 LogPrefix        = "[Crucible]"
 
 --============================ CONSTANT ==========================--
@@ -54,16 +58,16 @@ LogPrefix        = "[Crucible]"
 --    Run    --
 ---------------
 
-FirstBoard     = 1
-LastBoard      = 5
-Runs           = 1
-Rotation       = "RotationSolverReborn"
-DodgeAi        = "BossModReborn"
-BeastmasterJob = 43
-CentralShroud  = 148
-Aetheryte      = "Bentbranch Meadows"
-LoadTimeout    = 90
-PollSeconds    = 5
+FirstBoard    = 1
+LastBoard     = 5
+Runs          = 1
+Rotation      = "RotationSolverReborn"
+DodgeAi       = "BossModReborn"
+JobTimeout    = 10
+CentralShroud = 148
+Aetheryte     = "Bentbranch Meadows"
+LoadTimeout   = 90
+PollSeconds   = 5
 
 --=========================== FUNCTIONS ==========================--
 
@@ -101,17 +105,50 @@ function OnCleanup()
     EndCollection()
 end
 
+---------------
+--    Job    --
+---------------
+
+function IsOnJob(name)
+    local wanted = name:lower()
+
+    if Player.Gearset and Player.Gearset.Name and tostring(Player.Gearset.Name):lower() == wanted then
+        return true
+    end
+
+    if Player.Job and Player.Job.Name and tostring(Player.Job.Name):lower() == wanted then
+        return true
+    end
+
+    return false
+end
+
+function SwitchJob()
+    if Job == nil or Job == "" or IsOnJob(Job) then
+        return true
+    end
+
+    WaitForPlayer()
+    LogInfo(string.format("%s Switching to %s.", LogPrefix, Job))
+    Execute(string.format("/gs change %s", Job))
+
+    local start = os.time()
+    repeat
+        Wait(0.5)
+    until IsOnJob(Job) or (os.time() - start) >= JobTimeout
+
+    if not IsOnJob(Job) then
+        LogInfo(string.format("%s Could not switch to %s, check the Job name..!!", LogPrefix, Job))
+        return false
+    end
+
+    WaitForPlayer()
+    return true
+end
+
 -------------------
 --    Prepare    --
 -------------------
-
-function SwitchToBeastmaster()
-    if not GetClassJobId(BeastmasterJob) then
-        LogInfo(string.format("%s Switching to Beastmaster.", LogPrefix))
-        Execute("/gs change Beastmaster")
-        Wait(1)
-    end
-end
 
 function GoToCentralShroud()
     if not IsInZone(CentralShroud) then
@@ -232,7 +269,10 @@ if not EnableRunCollection() then
     return
 end
 
-SwitchToBeastmaster()
+if not SwitchJob() then
+    Finish(false)
+    return
+end
 
 if not GoToCentralShroud() then
     Finish(false)
