@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.0
+version: 3.1.1
 description: Triple Triad - A barebones script for weeklies
 plugin_dependencies:
 - Lifestream
@@ -186,11 +186,21 @@ function EnrollTournament()
         end
     else
         Execute("/callback SelectYesno true 0")
-        Wait(1)
-        while IsAddonReady("Talk") do
-            Execute("/click Talk Click")
-            Wait(2)
-        end
+
+        -- The registered Talk opens a moment after the Yes, so keep clicking until the player is free.
+        local talkStart = os.time()
+        local freeSince = nil
+        repeat
+            Wait(1)
+            if IsAddonReady("Talk") then
+                Execute("/click Talk Click")
+                freeSince = nil
+            elseif IsPlayerAvailable() then
+                freeSince = freeSince or os.time()
+            else
+                freeSince = nil
+            end
+        until (freeSince and (os.time() - freeSince) >= 2) or (os.time() - talkStart) >= 20
     end
 
     WaitForPlayer()
