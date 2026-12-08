@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.1
+version: 3.1.2
 description: Triple Triad - A barebones script for weeklies
 plugin_dependencies:
 - Lifestream
@@ -270,7 +270,7 @@ end
 
 function DoTournamentMatches()
     LogInfo(string.format("%s Starting tournament matches...", LogPrefix))
-    return PlayMatchesAgainst("Flichoirel the Lordling", TournamentMatches)
+    return PlayMatchesAgainst("Flichoirel the Lordling", TournamentMatches, TournamentMatchOption)
 end
 
 -----------------
@@ -286,14 +286,18 @@ MatchMinTimeout        = 30 * 60
 MatchSecondsEach       = 120 -- matches ran about 55-60s each on client 2
 BattleHallQueueTimeout = 60
 
-function AcceptChallengeMenu()
+-- During a tournament the challenge opens a second SelectString: Normal Match, Tournament, Cancel
+NormalMatchOption      = 0
+TournamentMatchOption  = 1
+
+function AcceptChallengeMenu(matchOption)
     if IsAddonReady("SelectIconString") then
         Execute("/callback SelectIconString true 0") -- Triple Triad Challenge
         return true
     end
 
     if IsAddonReady("SelectString") then
-        Execute("/callback SelectString true 0") -- Triple Triad Challenge
+        Execute(string.format("/callback SelectString true %d", matchOption)) -- Normal Match or Tournament
         return true
     end
 
@@ -301,7 +305,7 @@ function AcceptChallengeMenu()
 end
 
 -- Opens and accepts the first challenge; Saucy plays it and starts the matches after it.
-function StartChallenge(npcName)
+function StartChallenge(npcName, matchOption)
     for attempt = 1, 3 do
         if IsPlayingMiniGame() then
             return true
@@ -316,7 +320,7 @@ function StartChallenge(npcName)
             -- transition is then the authoritative confirmation that the challenge began.
             if IsPlayingMiniGame() then
                 return true
-            elseif AcceptChallengeMenu() then
+            elseif AcceptChallengeMenu(matchOption) then
                 Wait(1)
                 return true
             end
@@ -334,7 +338,7 @@ function StartChallenge(npcName)
     return false
 end
 
-function PlayMatchesAgainst(npcName, matches)
+function PlayMatchesAgainst(npcName, matches, matchOption)
     WaitForPlayer()
     MoveToTarget(npcName, NpcStopDistance)
     Wait(1)
@@ -349,7 +353,7 @@ function PlayMatchesAgainst(npcName, matches)
     Execute("/saucy tt play " .. matches)
     Execute("/saucy tt go")
 
-    if not StartChallenge(npcName) then
+    if not StartChallenge(npcName, matchOption) then
         Execute("/saucy tt stop")
         return false
     end
@@ -360,7 +364,7 @@ function PlayMatchesAgainst(npcName, matches)
     local matchStart = os.time()
     local lastBusy = os.time() + (MatchStartGrace - MatchIdleSeconds)
     repeat
-        if AcceptChallengeMenu() then
+        if AcceptChallengeMenu(matchOption) then
             lastBusy = os.time()
         elseif IsAddonReady("Talk") then
             Execute("/click Talk Click")
@@ -385,7 +389,7 @@ end
 
 function DoRegularTT()
     LogInfo(string.format("%s Starting regular Triple Triad...", LogPrefix))
-    return PlayMatchesAgainst("Nell Half-full", RegularMatches)
+    return PlayMatchesAgainst("Nell Half-full", RegularMatches, NormalMatchOption)
 end
 
 ----------------
