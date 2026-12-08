@@ -332,6 +332,54 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks if the current gearset or job of the player matches the given name (case-insensitive)
+--- @param name string      the gearset or job name to compare against
+--- @return boolean isOn    true if the gearset name or job name matches; false otherwise
+function IsOnJob(name)
+    local wanted      = string.lower(tostring(name))
+    local gearsetName = Player and Player.Gearset and Player.Gearset.Name
+    local jobName     = Player and Player.Job and Player.Job.Name
+
+    local isOn = (gearsetName ~= nil and string.lower(tostring(gearsetName)) == wanted)
+        or (jobName ~= nil and string.lower(tostring(jobName)) == wanted)
+    LogDebug(string.format("[MoLib] IsOnJob: '%s' -> %s", tostring(name), tostring(isOn)))
+    return isOn
+end
+
+--------------------------------------------------------------------
+
+--- Switches to the given gearset and waits until the gearset or job matches, or until a timeout is reached
+--- Does nothing if the name is empty or the player is already on that gearset or job
+--- @param name string?        the gearset or job name to switch to, e.g. Warrior
+--- @param timeout number?     [optional] timeout in seconds (default 10)
+--- @return boolean success    true if the player is on the gearset or job, false if it timed out
+--- @overload fun(name: string): boolean
+function SwitchJob(name, timeout)
+    timeout = timeout or 10
+
+    if name == nil or name == "" or IsOnJob(name) then
+        return true
+    end
+
+    WaitForPlayer()
+    LogDebug(string.format("[MoLib] SwitchJob: switching to '%s' (timeout: %.0fs)", tostring(name), timeout))
+    Execute(string.format("/gs change %s", name))
+
+    local startTime = os.time()
+    repeat
+        if (os.time() - startTime) >= timeout then
+            LogDebug(string.format("[MoLib] SwitchJob: timeout while switching to '%s'", tostring(name)))
+            return false
+        end
+        Wait(0.5)
+    until IsOnJob(name)
+    LogDebug(string.format("[MoLib] SwitchJob: now on '%s'", tostring(name)))
+    WaitForPlayer()
+    return true
+end
+
+--------------------------------------------------------------------
+
 --- Checks if the player has a target, optionally matching a given name
 --- @param targetName string?    [optional] target name to match
 --- @return boolean hasTarget    true if a target exists and matches (if provided), false otherwise
