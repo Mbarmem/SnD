@@ -48,9 +48,9 @@ QueueRequested = false
 
 --============================ CONSTANT ==========================--
 
----------------
---    Run    --
----------------
+-------------------
+--    Timings    --
+-------------------
 
 SubmitTimeout = 5
 QueueTimeout  = 300
@@ -77,7 +77,9 @@ ModeIDs = {
 function EnableRunCollection()
     local success, reason = StartCollection(Collection)
     if not success then
-        return false, string.format("Could not switch to %s: %s..!!", Collection, reason)
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+        return false
     end
 
     return true
@@ -94,7 +96,7 @@ function WithdrawMatch()
 
     QueueRequested = false
     if not IsPlayingLordOfVerminion() and DFCancelQueue() then
-        LogInfo(string.format("%s Requested withdrawal from Duty Finder.", LogPrefix))
+        LogInfo(string.format("%s Requested withdrawal from Duty Finder..!!", LogPrefix))
     end
 end
 
@@ -103,7 +105,7 @@ function OnCleanup()
     WithdrawMatch()
 
     if not EndCollection() then
-        Echo("Could not restore the previous collections..!!", LogPrefix)
+        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
         LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
     end
 end
@@ -114,46 +116,59 @@ end
 
 function CanQueueMatch()
     if not WaitForPlayer(LoadTimeout) then
-        return false, "Player unavailable, skipping Lord of Verminion..!!"
+        Echo(string.format("Player unavailable, skipping Lord of Verminion..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable, skipping Lord of Verminion..!!", LogPrefix))
+        return false
     end
 
     if not DFGetQueueState or not DFCancelQueue then
-        return false, "Refresh the MoLib dependency before starting Lord of Verminion..!!"
+        Echo(string.format("Refresh the MoLib dependency before starting Lord of Verminion..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency before starting Lord of Verminion..!!", LogPrefix))
+        return false
     end
 
     local state = DFGetQueueState()
     if state == "Unavailable" then
-        return false, "Duty Finder queue state unavailable..!!"
+        Echo(string.format("Duty Finder queue state unavailable..!!"), LogPrefix)
+        LogInfo(string.format("%s Duty Finder queue state unavailable..!!", LogPrefix))
+        return false
     end
 
     if state ~= "None" or IsBetweenAreas() or IsBoundByDuty() or IsInDutyQueue() or IsPlayingLordOfVerminion() or IsAddonReady("ContentsFinderConfirm") then
-        return false, "Leave the current duty or queue before starting Lord of Verminion..!!"
+        Echo(string.format("Leave the current duty or queue before starting Lord of Verminion..!!"), LogPrefix)
+        LogInfo(string.format("%s Leave the current duty or queue before starting Lord of Verminion..!!", LogPrefix))
+        return false
     end
 
     if IsAddonReady("LovmResult") then
-        return false, "Close the previous Lord of Verminion result before starting..!!"
+        Echo(string.format("Close the previous Lord of Verminion result before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Close the previous Lord of Verminion result before starting..!!", LogPrefix))
+        return false
     end
 
     return true
 end
 
-----------------
---    Main    --
-----------------
+-----------------------
+--    Duty Finder    --
+-----------------------
 
 function DutyFinder(modeId)
-    local ready, reason = CanQueueMatch()
-    if not ready then
-        return false, reason
+    if not CanQueueMatch() then
+        return false
     end
 
     if not DFSetUnrestrictedParty(false) or not DFSetLevelSync(false) then
-        return false, "Could not configure Duty Finder..!!"
+        Echo(string.format("Could not configure Duty Finder..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not configure Duty Finder..!!", LogPrefix))
+        return false
     end
 
-    LogInfo(string.format("%s Starting match %d/%d.", LogPrefix, RunsPlayed + 1, RunsToPlay))
+    LogInfo(string.format("%s Starting match %d/%d..!!", LogPrefix, RunsPlayed + 1, RunsToPlay))
     if DFGetQueueState() ~= "None" or not DFQueueDuty(modeId) then
-        return false, "Could not submit the Lord of Verminion queue request..!!"
+        Echo(string.format("Could not submit the Lord of Verminion queue request..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not submit the Lord of Verminion queue request..!!", LogPrefix))
+        return false
     end
 
     QueueRequested = true
@@ -166,17 +181,23 @@ function DutyFinder(modeId)
         if state == "Accepted" or state == "InContent" or IsBetweenAreas() or IsBoundByDuty() then
             QueueRequested = false
         elseif QueueRequested and state == "Unavailable" then
-            return false, "Lost the queue status. Check Duty Finder..!!"
+            Echo(string.format("Lost the queue status. Check Duty Finder..!!"), LogPrefix)
+            LogInfo(string.format("%s Lost the queue status. Check Duty Finder..!!", LogPrefix))
+            return false
         elseif QueueRequested and state == "None" and (observed or elapsed >= SubmitTimeout) then
             QueueRequested = false
-            return false, "The Lord of Verminion queue ended before entry..!!"
+            Echo(string.format("The Lord of Verminion queue ended before entry..!!"), LogPrefix)
+            LogInfo(string.format("%s The Lord of Verminion queue ended before entry..!!", LogPrefix))
+            return false
         elseif state == "Pending" or state == "Queued" or state == "Ready" then
             observed = true
         end
 
         if elapsed >= QueueTimeout then
             WithdrawMatch()
-            return false, "Timed out entering Lord of Verminion. Check Duty Finder..!!"
+            Echo(string.format("Timed out entering Lord of Verminion. Check Duty Finder..!!"), LogPrefix)
+            LogInfo(string.format("%s Timed out entering Lord of Verminion. Check Duty Finder..!!", LogPrefix))
+            return false
         end
 
         if QueueRequested and state == "Ready" and IsAddonReady("ContentsFinderConfirm") then
@@ -189,38 +210,56 @@ function DutyFinder(modeId)
     return true
 end
 
+------------------------
+--    Match Result    --
+------------------------
+
 function EndMatch()
     if not WaitForAddon("LovmResult", ResultTimeout) then
-        return false, "Timed out waiting for the Lord of Verminion result..!!"
+        Echo(string.format("Timed out waiting for the Lord of Verminion result..!!"), LogPrefix)
+        LogInfo(string.format("%s Timed out waiting for the Lord of Verminion result..!!", LogPrefix))
+        return false
     end
 
     Execute("/callback LovmResult false -2")
     Execute("/callback LovmResult true -1")
 
     if not WaitForAddon("NamePlate", LoadTimeout) then
-        return false, "Timed out waiting for the nameplate after the match..!!"
+        Echo(string.format("Timed out waiting for the nameplate after the match..!!"), LogPrefix)
+        LogInfo(string.format("%s Timed out waiting for the nameplate after the match..!!", LogPrefix))
+        return false
     end
 
     local deadline = os.time() + LoadTimeout
     while IsPlayingLordOfVerminion() or IsBoundByDuty() or IsBetweenAreas() or IsAddonReady("LovmResult") do
         if os.time() >= deadline then
-            return false, "Timed out leaving Lord of Verminion..!!"
+            Echo(string.format("Timed out leaving Lord of Verminion..!!"), LogPrefix)
+            LogInfo(string.format("%s Timed out leaving Lord of Verminion..!!", LogPrefix))
+            return false
         end
         Wait(PollSeconds)
     end
 
     if not WaitForPlayer(deadline - os.time()) then
-        return false, "Player unavailable after the match..!!"
+        Echo(string.format("Player unavailable after the match..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable after the match..!!", LogPrefix))
+        return false
     end
 
     RunsPlayed = RunsPlayed + 1
-    LogInfo(string.format("%s Matches completed -> %d/%d.", LogPrefix, RunsPlayed, RunsToPlay))
+    LogInfo(string.format("%s Matches completed -> %d/%d..!!", LogPrefix, RunsPlayed, RunsToPlay))
     return true
 end
 
+----------------
+--    Main    --
+----------------
+
 function RunLoV()
     if RunsToPlay < 1 or RunsPlayed < 0 or RunsPlayed > RunsToPlay then
-        return false, "Check RunsToPlay and RunsPlayed in the script settings..!!"
+        Echo(string.format("Check RunsToPlay and RunsPlayed in the script settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Check RunsToPlay and RunsPlayed in the script settings..!!", LogPrefix))
+        return false
     end
 
     if RunsPlayed == RunsToPlay then
@@ -229,43 +268,37 @@ function RunLoV()
 
     local modeId = ModeIDs[Mode]
     if not modeId then
-        LogInfo(string.format("%s Invalid mode '%s', defaulting to Normal.", LogPrefix, tostring(Mode)))
+        LogInfo(string.format("%s Invalid mode '%s', defaulting to Normal..!!", LogPrefix, tostring(Mode)))
         modeId = ModeIDs.Normal
     end
 
-    local ready, reason = CanQueueMatch()
-    if not ready then
-        return false, reason
+    if not CanQueueMatch() then
+        return false
     end
 
-    local enabled, collectionReason = EnableRunCollection()
-    if not enabled then
-        return false, collectionReason
+    if not EnableRunCollection() then
+        return false
     end
 
     while RunsPlayed < RunsToPlay do
-        local entered, entryReason = DutyFinder(modeId)
-        if not entered then
-            return false, entryReason
+        if not DutyFinder(modeId) then
+            return false
         end
 
-        local completed, resultReason = EndMatch()
-        if not completed then
-            return false, resultReason
+        if not EndMatch() then
+            return false
         end
     end
 
     return true
 end
 
-function Finish(success, reason)
+function Finish(success)
     if not success then
-        Echo(reason, LogPrefix)
-        LogInfo(string.format("%s Lord of Verminion script failed: %s", LogPrefix, reason))
         return
     end
 
-    Echo("Lord of Verminion script completed successfully..!!", LogPrefix)
+    Echo(string.format("Lord of Verminion script completed successfully..!!"), LogPrefix)
     LogInfo(string.format("%s Lord of Verminion script completed successfully..!!", LogPrefix))
 end
 
