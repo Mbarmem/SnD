@@ -160,6 +160,7 @@ CraftIdleTimeout = 20
 ShopTimeout      = 20
 UpdateTimeout    = 5
 PollSeconds      = 0.3
+CraftPollSeconds = 1
 
 -----------------
 --    Items    --
@@ -453,13 +454,31 @@ HubCities = {
 --=========================== FUNCTIONS ==========================--
 
 -------------------
+--    Cleanup    --
+-------------------
+
+function StopCrafting()
+    if CraftRequested then
+        ArtisanSetEnduranceStatus(false)
+        CraftRequested = false
+    end
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    StopCrafting()
+    CloseShop()
+end
+
+-------------------
 --    Prepare    --
 -------------------
 
 function PrepareSettings()
     if Loop < 1 or Loop > HowManyLoops or HowManyLoops > 99 then
-        local message = "Check Loop and HowManyLoops in the script settings..!!"
-        return false, message
+        Echo(string.format("Check Loop and HowManyLoops in the script settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Check Loop and HowManyLoops in the script settings..!!", LogPrefix))
+        return false
     end
 
     local recipes = { Orange = OrangeScrips, Purple = PurpleScrips }
@@ -471,8 +490,9 @@ function PrepareSettings()
     end
 
     if not SelectedRecipe then
-        local message = "Check CrafterClass and ScripColor in the script settings..!!"
-        return false, message
+        Echo(string.format("Check CrafterClass and ScripColor in the script settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Check CrafterClass and ScripColor in the script settings..!!", LogPrefix))
+        return false
     end
 
     for _, item in ipairs(ScripExchangeItems) do
@@ -483,8 +503,9 @@ function PrepareSettings()
     end
 
     if not SelectedItemToBuy then
-        local message = "Unknown exchange item -> " .. tostring(ItemToBuy)
-        return false, message
+        Echo(string.format("Unknown exchange item -> %s..!!", tostring(ItemToBuy)), LogPrefix)
+        LogInfo(string.format("%s Unknown exchange item -> %s..!!", LogPrefix, tostring(ItemToBuy)))
+        return false
     end
 
     for _, city in ipairs(HubCities) do
@@ -495,8 +516,9 @@ function PrepareSettings()
     end
 
     if not SelectedHubCity then
-        local message = "Unknown hub city -> " .. tostring(HubCity)
-        return false, message
+        Echo(string.format("Unknown hub city -> %s..!!", tostring(HubCity)), LogPrefix)
+        LogInfo(string.format("%s Unknown hub city -> %s..!!", LogPrefix, tostring(HubCity)))
+        return false
     end
 
     MinItemsForTurnIns = math.max(1, MinItemsForTurnIns)
@@ -505,8 +527,9 @@ end
 
 function EnsureCrafterJob()
     if not WaitForPlayer(LoadTimeout) then
-        local message = "Player unavailable before switching jobs..!!"
-        return false, message
+        Echo(string.format("Player unavailable before switching jobs..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable before switching jobs..!!", LogPrefix))
+        return false
     end
 
     if GetClassJobId(SelectedRecipe.classId) then
@@ -514,8 +537,9 @@ function EnsureCrafterJob()
     end
 
     if not SwitchJob(CrafterClass) or not GetClassJobId(SelectedRecipe.classId) then
-        local message = "Could not switch to the correct gearset for " .. CrafterClass
-        return false, message
+        Echo(string.format("Could not switch to the correct gearset for %s..!!", CrafterClass), LogPrefix)
+        LogInfo(string.format("%s Could not switch to the correct gearset for %s..!!", LogPrefix, CrafterClass))
+        return false
     end
 
     return true
@@ -534,33 +558,18 @@ function MoveForExchange()
     end
 
     if not WaitForPlayer(LoadTimeout) or not IsInZone(shard.aethernetZoneId) then
-        local message = "Could not reach " .. shard.aethernetName
-        return false, message
+        Echo(string.format("Could not reach %s..!!", shard.aethernetName), LogPrefix)
+        LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, shard.aethernetName))
+        return false
     end
 
     if not MoveTo(exchange.x, exchange.y, exchange.z, 2) then
-        local message = "Could not reach the Scrip Exchange in " .. HubCity
-        return false, message
+        Echo(string.format("Could not reach the Scrip Exchange in %s..!!", HubCity), LogPrefix)
+        LogInfo(string.format("%s Could not reach the Scrip Exchange in %s..!!", LogPrefix, HubCity))
+        return false
     end
 
     return true
-end
-
--------------------
---    Cleanup    --
--------------------
-
-function StopCrafting()
-    if CraftRequested then
-        ArtisanSetEnduranceStatus(false)
-        CraftRequested = false
-    end
-end
-
--- SND runs this when the script finishes, fails or is stopped
-function OnCleanup()
-    StopCrafting()
-    CloseShop()
 end
 
 --------------------
@@ -573,8 +582,9 @@ end
 
 function ArtisanCrafting(quantity)
     if ArtisanBusy() or IsAddonReady("RecipeNote") then
-        local message = "Finish the current craft and close the crafting log first..!!"
-        return false, message
+        Echo(string.format("Finish the current craft and close the crafting log first..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish the current craft and close the crafting log first..!!", LogPrefix))
+        return false
     end
 
     if quantity <= 0 then
@@ -588,12 +598,12 @@ function ArtisanCrafting(quantity)
     local started  = false
     local stopReason
 
-    LogInfo(string.format("%s Crafting -> %s (%d)", LogPrefix, SelectedRecipe.itemName, quantity))
+    LogInfo(string.format("%s Crafting -> %s (%d)..!!", LogPrefix, SelectedRecipe.itemName, quantity))
     CraftRequested = true
     ArtisanCraftItem(SelectedRecipe.recipeId, quantity)
 
     while count < target do
-        Wait(1)
+        Wait(CraftPollSeconds)
         local current = GetItemCount(SelectedRecipe.itemId)
         if current > count then
             started   = true
@@ -612,26 +622,29 @@ function ArtisanCrafting(quantity)
             if os.time() - idleSince >= CraftIdleTimeout then
                 if not started and not IsAddonReady("RecipeNote") then
                     StopCrafting()
-                    local message = "Artisan did not start crafting " .. SelectedRecipe.itemName
-                    return false, message
+                    Echo(string.format("Artisan did not start crafting %s..!!", SelectedRecipe.itemName), LogPrefix)
+                    LogInfo(string.format("%s Artisan did not start crafting %s..!!", LogPrefix, SelectedRecipe.itemName))
+                    return false
                 end
 
-                stopReason = "Crafting stopped. Likely out of materials for " .. SelectedRecipe.itemName
+                stopReason = string.format("Crafting stopped. Likely out of materials for %s..!!", SelectedRecipe.itemName)
                 break
             end
         end
 
         if count < target and os.time() >= deadline then
             StopCrafting()
-            local message = "No crafting progress. Check Artisan and materials for " .. SelectedRecipe.itemName
-            return false, message
+            Echo(string.format("No crafting progress. Check Artisan and materials for %s..!!", SelectedRecipe.itemName), LogPrefix)
+            LogInfo(string.format("%s No crafting progress. Check Artisan and materials for %s..!!", LogPrefix, SelectedRecipe.itemName))
+            return false
         end
     end
 
     StopCrafting()
     if not WaitForCraftEnd() then
-        local message = "Timed out finishing the current craft..!!"
-        return false, message
+        Echo(string.format("Timed out finishing the current craft..!!"), LogPrefix)
+        LogInfo(string.format("%s Timed out finishing the current craft..!!", LogPrefix))
+        return false
     end
 
     return true, stopReason
@@ -659,8 +672,9 @@ end
 function OpenShop(name, addon)
     if not WaitForPlayer(LoadTimeout) or IsAddonReady(addon) or IsAddonReady("SelectIconString")
         or IsAddonReady("SelectYesno") or IsAddonReady("ShopExchangeItemDialog") then
-        local message = "Close any open windows before visiting " .. name
-        return false, message
+        Echo(string.format("Close any open windows before visiting %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Close any open windows before visiting %s..!!", LogPrefix, name))
+        return false
     end
 
     local deadline = os.time() + ShopTimeout
@@ -668,8 +682,9 @@ function OpenShop(name, addon)
 
     while not IsAddonReady(addon) do
         if os.time() >= deadline then
-            local message = "Timed out opening " .. name
-            return false, message
+            Echo(string.format("Timed out opening %s..!!", name), LogPrefix)
+            LogInfo(string.format("%s Timed out opening %s..!!", LogPrefix, name))
+            return false
         end
 
         if IsAddonReady("SelectIconString") then
@@ -731,15 +746,15 @@ end
 ---------------------------------
 
 function CollectableAppraiser()
-    local opened, reason = OpenShop("Collectable Appraiser", "CollectablesShop")
-    if not opened then
-        return false, reason
+    if not OpenShop("Collectable Appraiser", "CollectablesShop") then
+        return false
     end
 
     local balance = ReadScripBalance()
     if not balance then
-        local message = "Could not read the appraiser scrip balance..!!"
-        return false, message
+        Echo(string.format("Could not read the appraiser scrip balance..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not read the appraiser scrip balance..!!", LogPrefix))
+        return false
     end
 
     if balance >= ScripOvercapLimit then
@@ -756,8 +771,9 @@ function CollectableAppraiser()
 
     while count > 0 do
         if not balance then
-            local message = "Could not read the turn-in balance..!!"
-            return false, message
+            Echo(string.format("Could not read the turn-in balance..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not read the turn-in balance..!!", LogPrefix))
+            return false
         end
 
         if balance >= ScripOvercapLimit or IsAddonReady("SelectYesno") then
@@ -779,8 +795,9 @@ function CollectableAppraiser()
         until remaining < count or os.time() >= deadline
 
         if remaining >= count then
-            local message = "Turn-in did not consume " .. SelectedRecipe.itemName
-            return false, message
+            Echo(string.format("Turn-in did not consume %s..!!", SelectedRecipe.itemName), LogPrefix)
+            LogInfo(string.format("%s Turn-in did not consume %s..!!", LogPrefix, SelectedRecipe.itemName))
+            return false
         end
 
         count = remaining
@@ -797,9 +814,8 @@ end
 --------------------------
 
 function ScripExchange()
-    local opened, reason = OpenShop("Scrip Exchange", "InclusionShop")
-    if not opened then
-        return false, reason
+    if not OpenShop("Scrip Exchange", "InclusionShop") then
+        return false
     end
 
     local item = SelectedItemToBuy
@@ -810,13 +826,14 @@ function ScripExchange()
 
     local balance = ReadScripBalance()
     if not balance then
-        local message = "Could not read the exchange balance..!!"
-        return false, message
+        Echo(string.format("Could not read the exchange balance..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not read the exchange balance..!!", LogPrefix))
+        return false
     end
 
     local quantity = math.min(balance // item.price, 99)
     if balance < MinScripExchange or quantity < 1 then
-        return true, nil, false
+        return true, false
     end
 
     Execute(string.format("/callback InclusionShop true 14 %d %d", item.listIndex, quantity))
@@ -833,17 +850,19 @@ function ScripExchange()
 
         local current = ReadScripBalance()
         if not current then
-            local message = "Could not read the balance after purchase..!!"
-            return false, message
+            Echo(string.format("Could not read the balance after purchase..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not read the balance after purchase..!!", LogPrefix))
+            return false
         end
 
         if current < balance then
-            return true, nil, true
+            return true, true
         end
     until os.time() >= deadline
 
-    local message = "Could not confirm purchase of " .. ItemToBuy
-    return false, message
+    Echo(string.format("Could not confirm purchase of %s..!!", ItemToBuy), LogPrefix)
+    LogInfo(string.format("%s Could not confirm purchase of %s..!!", LogPrefix, ItemToBuy))
+    return false
 end
 
 ------------------
@@ -860,40 +879,44 @@ function RunShops(canCraft, minimum)
                 break
             end
 
-            local turnedIn, reason = CollectableAppraiser()
+            local turnedIn = CollectableAppraiser()
             CloseShop()
             if not turnedIn then
-                return false, reason
+                return false
             end
 
             if previousCount == count and GetItemCount(SelectedRecipe.itemId) >= count then
-                local message = "Turn-ins still blocked after spending scrips. Check the currency and limits..!!"
-                return false, message
+                Echo(string.format("Turn-ins still blocked after spending scrips. Check the currency and limits..!!"), LogPrefix)
+                LogInfo(string.format("%s Turn-ins still blocked after spending scrips. Check the currency and limits..!!", LogPrefix))
+                return false
             end
         end
 
-        local exchanged, reason, purchased = ScripExchange()
+        local exchanged, purchased = ScripExchange()
         CloseShop()
         if not exchanged then
-            return false, reason
+            return false
         end
 
         if not WaitForPlayer(LoadTimeout) then
-            local message = "Timed out leaving the Scrip Exchange..!!"
-            return false, message
+            Echo(string.format("Timed out leaving the Scrip Exchange..!!"), LogPrefix)
+            LogInfo(string.format("%s Timed out leaving the Scrip Exchange..!!", LogPrefix))
+            return false
         end
 
         if not DoScrips then
             if not canCraft and not purchased then
-                local message = "No free crafting slots or affordable exchange available..!!"
-                return false, message
+                Echo(string.format("No free crafting slots or affordable exchange available..!!"), LogPrefix)
+                LogInfo(string.format("%s No free crafting slots or affordable exchange available..!!", LogPrefix))
+                return false
             end
             break
         end
 
         if GetItemCount(SelectedRecipe.itemId) >= count and not purchased then
-            local message = "No turn-in or purchase possible. Check the scrip limits and exchange item..!!"
-            return false, message
+            Echo(string.format("No turn-in or purchase possible. Check the scrip limits and exchange item..!!"), LogPrefix)
+            LogInfo(string.format("%s No turn-in or purchase possible. Check the scrip limits and exchange item..!!", LogPrefix))
+            return false
         end
 
         previousCount = count
@@ -907,19 +930,22 @@ end
 
 function RunCycle()
     if ArtisanBusy() or IsAddonReady("RecipeNote") then
-        local message = "Finish the current craft and close the crafting log first..!!"
-        return false, message
+        Echo(string.format("Finish the current craft and close the crafting log first..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish the current craft and close the crafting log first..!!", LogPrefix))
+        return false
     end
 
     if not WaitForPlayer(LoadTimeout) then
-        local message = "Player unavailable before moving to the inn..!!"
-        return false, message
+        Echo(string.format("Player unavailable before moving to the inn..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable before moving to the inn..!!", LogPrefix))
+        return false
     end
 
     MoveToInn()
     if not WaitForPlayer(LoadTimeout) then
-        local message = "Player unavailable after moving to the inn..!!"
-        return false, message
+        Echo(string.format("Player unavailable after moving to the inn..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable after moving to the inn..!!", LogPrefix))
+        return false
     end
 
     if DoAutoRetainers then
@@ -927,28 +953,29 @@ function RunCycle()
         local deadline = os.time() + LoadTimeout
         while IsOccupiedSummoningBell() do
             if os.time() >= deadline then
-                local message = "Timed out waiting for the summoning bell..!!"
-                return false, message
+                Echo(string.format("Timed out waiting for the summoning bell..!!"), LogPrefix)
+                LogInfo(string.format("%s Timed out waiting for the summoning bell..!!", LogPrefix))
+                return false
             end
             Wait(PollSeconds)
         end
     end
 
-    local ready, reason = EnsureCrafterJob()
-    if not ready then
-        return false, reason
+    if not EnsureCrafterJob() then
+        return false
     end
 
     local quantity  = GetInventoryFreeSlotCount() - MinInventoryFreeSlots
     local canTurnIn = DoScrips and GetItemCount(SelectedRecipe.itemId) >= MinItemsForTurnIns
     if DoScrips and quantity <= 0 and not canTurnIn then
-        local message = "Not enough free slots or collectables. Check the inventory limits..!!"
-        return false, message
+        Echo(string.format("Not enough free slots or collectables. Check the inventory limits..!!"), LogPrefix)
+        LogInfo(string.format("%s Not enough free slots or collectables. Check the inventory limits..!!", LogPrefix))
+        return false
     end
 
     local crafted, craftReason = ArtisanCrafting(quantity)
     if not crafted then
-        return false, craftReason
+        return false
     end
 
     Repair(RepairThreshold)
@@ -959,32 +986,28 @@ function RunCycle()
         return true, craftReason
     end
 
-    local moved, moveReason = MoveForExchange()
-    if not moved then
-        return false, moveReason
+    if not MoveForExchange() then
+        return false
     end
 
-    local switched, switchReason = EnsureCrafterJob()
-    if not switched then
-        return false, switchReason
+    if not EnsureCrafterJob() then
+        return false
     end
 
-    local completed, shopReason = RunShops(quantity > 0, minimum)
-    if not completed then
-        return false, shopReason
+    if not RunShops(quantity > 0, minimum) then
+        return false
     end
 
     return true, craftReason
 end
 
 function RunCrafterScrips()
-    local ready, reason = PrepareSettings()
-    if not ready then
-        return false, reason
+    if not PrepareSettings() then
+        return false
     end
 
     while HowManyLoops == 99 or Loop <= HowManyLoops do
-        LogInfo(string.format("%s Starting cycle %d.", LogPrefix, Loop))
+        LogInfo(string.format("%s Starting cycle %d..!!", LogPrefix, Loop))
         local completed, cycleReason = RunCycle()
         if not completed or cycleReason then
             return completed, cycleReason
@@ -998,14 +1021,11 @@ end
 
 function Finish(success, reason)
     if not success then
-        Echo(reason, LogPrefix)
-        LogInfo(string.format("%s CrafterScrips script failed: %s", LogPrefix, reason))
         return
     end
 
-    local message = reason or "CrafterScrips script completed successfully..!!"
-    Echo(message, LogPrefix)
-    LogInfo(string.format("%s %s", LogPrefix, message))
+    Echo(string.format("%s", reason or "CrafterScrips script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s %s", LogPrefix, reason or "CrafterScrips script completed successfully..!!"))
 end
 
 --=========================== EXECUTION ==========================--
