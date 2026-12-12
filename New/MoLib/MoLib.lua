@@ -2490,23 +2490,60 @@ end
 --    Duty Finder    --
 --===================--
 
---- Queues a duty via the global `Instances.DutyFinder` interface.
---- @param dutyId number    the identifier of the duty to queue. Usually a numeric Duty Finder ID.
---- @return nil
+--- Reads the current Duty Finder queue state
+--- @return string state    None, Pending, Queued, Ready, Accepted, InContent or Unavailable
+function DFGetQueueState()
+    local df = Instances and Instances.DutyFinder
+    local queueState = df and df.QueueState
+    if queueState == nil then
+        return "Unavailable"
+    end
+
+    local state = tostring(queueState)
+    local names = { [0] = "None", "Pending", "Queued", "Ready", "Accepted", "InContent" }
+    return names[tonumber(state)] or state
+end
+
+--------------------------------------------------------------------
+
+--- Queues a duty through Duty Finder
+--- @param dutyId number    the ContentFinderCondition ID
+--- @return boolean sent    true if the queue command was sent
 function DFQueueDuty(dutyId)
     if not dutyId then
-        LogDebug("[MoLib] QueueDuty: No dutyId provided.")
-        return
+        LogDebug("[MoLib] DFQueueDuty: No dutyId provided.")
+        return false
     end
-
-    LogDebug(string.format("[MoLib] QueueDuty: Requesting dutyId = %s", tostring(dutyId)))
 
     local df = Instances and Instances.DutyFinder
-    if df and df.QueueDuty then
-        df:QueueDuty(dutyId)
-    else
-        LogDebug("[MoLib] QueueDuty: Instances.DutyFinder.QueueDuty not available.")
+    if not df or not df.QueueDuty then
+        LogDebug("[MoLib] DFQueueDuty: Instances.DutyFinder.QueueDuty not available.")
+        return false
     end
+
+    LogDebug(string.format("[MoLib] DFQueueDuty: Requesting dutyId = %s", tostring(dutyId)))
+    df:QueueDuty(dutyId)
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Requests withdrawal from a pending, queued or ready Duty Finder request
+--- @return boolean sent    true if the cancellation command was sent
+function DFCancelQueue()
+    local df = Instances and Instances.DutyFinder
+    if not df or not df.CancelQueue or IsBoundByDuty() or IsBetweenAreas() then
+        return false
+    end
+
+    local state = DFGetQueueState()
+    if state ~= "Pending" and state ~= "Queued" and state ~= "Ready" then
+        return false
+    end
+
+    LogDebug(string.format("[MoLib] DFCancelQueue: Withdrawing from %s queue", state))
+    df:CancelQueue()
+    return true
 end
 
 --------------------------------------------------------------------
