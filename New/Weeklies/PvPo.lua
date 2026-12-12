@@ -42,8 +42,7 @@ LogPrefix        = "[PvPo]"
 --    State Management    --
 ----------------------------
 
-Started  = false
-RunJobId = nil
+Started = false
 
 --============================ CONSTANT ==========================--
 
@@ -92,9 +91,9 @@ function OnCleanup()
     EndCollection()
 end
 
-----------------
---    Main    --
-----------------
+-------------------
+--    Prepare    --
+-------------------
 
 function CanSwitchJob()
     if IsBoundByDuty() or (IsInDutyQueue() and Job and Job ~= "" and not IsOnJob(Job)) then
@@ -105,9 +104,13 @@ function CanSwitchJob()
     return true
 end
 
+----------------
+--    Main    --
+----------------
+
 function RunPvPo()
-    if GetClassJobId() ~= RunJobId or not PvPoStartMatches(Matches) then
-        LogInfo(string.format("%s Could not start PvPo, check your job, queue and whether PvPo is already running..!!", LogPrefix))
+    if not PvPoStartMatches(Matches) then
+        LogInfo(string.format("%s Could not start PvPo, check for another counted run, a duty or a different queue..!!", LogPrefix))
         return false
     end
 
@@ -180,12 +183,6 @@ end
 
 if not SwitchJob(Job) then
     LogInfo(string.format("%s Could not switch to %s, check the Job setting..!!", LogPrefix, tostring(Job)))
-    Finish(false)
-    return
-end
-
-RunJobId = GetClassJobId()
-if not RunJobId then
     Finish(false)
     return
 end
