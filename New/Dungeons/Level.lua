@@ -476,7 +476,7 @@ function RunDungeon(dungeon, job)
     end
 
     LogInfo(string.format("%s Starting %s on %s..!!", LogPrefix, dungeon.Name, job.name))
-    AutoDutyConfig("Meta.DutyModeEnum", dungeon.dutyMode)
+    AutoDutySetConfig("Meta.DutyModeEnum", dungeon.dutyMode)
     Started = true
     AutoDutyRun(dungeon.dutyId, 1, true)
 
