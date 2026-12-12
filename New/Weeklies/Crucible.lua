@@ -62,6 +62,14 @@ Started = false
 
 --============================ CONSTANT ==========================--
 
+-------------------
+--    Timings    --
+-------------------
+
+LoadTimeout       = 90
+PollSeconds       = 5
+ReturnPollSeconds = 1
+
 ---------------
 --    Run    --
 ---------------
@@ -73,8 +81,6 @@ Rotation      = "RotationSolverReborn"
 DodgeAi       = "BossModReborn"
 CentralShroud = 148
 Aetheryte     = "Bentbranch Meadows"
-LoadTimeout   = 90
-PollSeconds   = 5
 
 --=========================== FUNCTIONS ==========================--
 
@@ -90,11 +96,15 @@ function EnableRunCollection()
     })
 
     if not success then
-        return false, string.format("Could not switch to %s: %s..!!", EnableCollection, reason)
+        Echo(string.format("Could not switch to %s: %s..!!", EnableCollection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, EnableCollection, reason))
+        return false
     end
 
     if not WaitForCaZo(LoadTimeout) then
-        return false, string.format("CaZo IPC not found, is %s using the IPC build..!!", EnableCollection)
+        Echo(string.format("CaZo IPC not found, is %s using the IPC build..!!", EnableCollection), LogPrefix)
+        LogInfo(string.format("%s CaZo IPC not found, is %s using the IPC build..!!", LogPrefix, EnableCollection))
+        return false
     end
 
     return true
@@ -114,7 +124,7 @@ function OnCleanup()
     end
 
     if not EndCollection() then
-        Echo("Could not restore the previous collections..!!", LogPrefix)
+        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
         LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
     end
 end
@@ -125,15 +135,23 @@ end
 
 function CanStartCrucible()
     if CaZoIsRunning() then
-        return false, "CaZo is already running. Leaving it running..!!"
+        Echo(string.format("CaZo is already running. Leaving it running..!!"), LogPrefix)
+        LogInfo(string.format("%s CaZo is already running. Leaving it running..!!", LogPrefix))
+        return false
     end
 
     if IsBoundByDuty() or IsInDutyQueue() then
-        return false, "Leave the duty or queue before starting Crucible..!!"
+        Echo(string.format("Leave the duty or queue before starting Crucible..!!"), LogPrefix)
+        LogInfo(string.format("%s Leave the duty or queue before starting Crucible..!!", LogPrefix))
+        return false
     end
 
     return true
 end
+
+----------------
+--    Move    --
+----------------
 
 function GoToCentralShroud()
     if not IsInZone(CentralShroud) then
@@ -141,15 +159,17 @@ function GoToCentralShroud()
     end
 
     if not IsInZone(CentralShroud) then
-        return false, string.format("Could not teleport to %s..!!", Aetheryte)
+        Echo(string.format("Could not teleport to %s..!!", Aetheryte), LogPrefix)
+        LogInfo(string.format("%s Could not teleport to %s..!!", LogPrefix, Aetheryte))
+        return false
     end
 
     return true
 end
 
-----------------
---    Main    --
-----------------
+------------------
+--    Boards    --
+------------------
 
 function ConfigureCaZo()
     local settings = {
@@ -165,7 +185,9 @@ function ConfigureCaZo()
 
     for _, setting in ipairs(settings) do
         if not CaZoConfig(setting[1], setting[2]) then
-            return false, string.format("CaZo refused %s = %s..!!", setting[1], tostring(setting[2]))
+            Echo(string.format("CaZo refused %s = %s..!!", setting[1], tostring(setting[2])), LogPrefix)
+            LogInfo(string.format("%s CaZo refused %s = %s..!!", LogPrefix, setting[1], tostring(setting[2])))
+            return false
         end
     end
 
@@ -178,31 +200,39 @@ function PlayBoard(board)
     local startTime = os.time()
     while not (IsInZone(CentralShroud) and IsPlayerAvailable()) do
         if (os.time() - startTime) >= LoadTimeout then
-            return false, string.format("Not back in Central Shroud before board %d..!!", board)
+            Echo(string.format("Not back in Central Shroud before board %d..!!", board), LogPrefix)
+            LogInfo(string.format("%s Not back in Central Shroud before board %d..!!", LogPrefix, board))
+            return false
         end
 
-        Wait(1)
+        Wait(ReturnPollSeconds)
     end
 
-    local ready, reason = CanStartCrucible()
-    if not ready then
-        return false, reason
+    if not CanStartCrucible() then
+        return false
     end
 
     if not CaZoConfig("Board", board) then
-        return false, string.format("CaZo refused board %d (%s)..!!", board, name)
+        Echo(string.format("CaZo refused board %d (%s)..!!", board, name), LogPrefix)
+        LogInfo(string.format("%s CaZo refused board %d (%s)..!!", LogPrefix, board, name))
+        return false
     end
 
-    LogInfo(string.format("%s Starting board %d: %s.", LogPrefix, board, name))
+    LogInfo(string.format("%s Starting board %d: %s..!!", LogPrefix, board, name))
     if not CaZoStart() then
-        return false, string.format("CaZo did not start board %d: %s..!!", board, CaZoStatus())
+        local status = CaZoStatus()
+        Echo(string.format("CaZo did not start board %d: %s..!!", board, status), LogPrefix)
+        LogInfo(string.format("%s CaZo did not start board %d: %s..!!", LogPrefix, board, status))
+        return false
     end
 
     Started = true
     local deadline = os.time() + TimeoutMinutes * 60
     while CaZoIsRunning() do
         if os.time() >= deadline then
-            return false, string.format("Board %d timed out after %d minutes..!!", board, TimeoutMinutes)
+            Echo(string.format("Board %d timed out after %d minutes..!!", board, TimeoutMinutes), LogPrefix)
+            LogInfo(string.format("%s Board %d timed out after %d minutes..!!", LogPrefix, board, TimeoutMinutes))
+            return false
         end
 
         Wait(PollSeconds)
@@ -210,90 +240,94 @@ function PlayBoard(board)
 
     Started = false
     if not CaZoCompleted() then
-        return false, string.format("Board %d did not complete: %s..!!", board, CaZoStatus())
+        local status = CaZoStatus()
+        Echo(string.format("Board %d did not complete: %s..!!", board, status), LogPrefix)
+        LogInfo(string.format("%s Board %d did not complete: %s..!!", LogPrefix, board, status))
+        return false
     end
 
-    LogInfo(string.format("%s Board %d completed: %s.", LogPrefix, board, name))
+    LogInfo(string.format("%s Board %d completed: %s..!!", LogPrefix, board, name))
     return true
 end
 
 function PlayBoards()
     local boardCount = CaZoBoardCount()
     if boardCount < LastBoard then
-        return false, string.format("CaZo knows %d boards, %d needed..!!", boardCount, LastBoard)
+        Echo(string.format("CaZo knows %d boards, %d needed..!!", boardCount, LastBoard), LogPrefix)
+        LogInfo(string.format("%s CaZo knows %d boards, %d needed..!!", LogPrefix, boardCount, LastBoard))
+        return false
     end
 
-    local configured, reason = ConfigureCaZo()
-    if not configured then
-        return false, reason
+    if not ConfigureCaZo() then
+        return false
     end
 
     for board = FirstBoard, LastBoard do
-        local success, boardReason = PlayBoard(board)
-        if not success then
-            return false, boardReason
+        if not PlayBoard(board) then
+            return false
         end
     end
 
     return true
 end
 
+----------------
+--    Main    --
+----------------
+
 function RunCrucible()
+    LogInfo(string.format("%s Starting Crucible boards %d-%d..!!", LogPrefix, FirstBoard, LastBoard))
+
     if not WaitForPlayer(LoadTimeout) then
-        return false, "Player unavailable, skipping Crucible..!!"
+        Echo(string.format("Player unavailable, skipping Crucible..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable, skipping Crucible..!!", LogPrefix))
+        return false
     end
 
-    local ready, reason = CanStartCrucible()
-    if not ready then
-        return false, reason
+    if not CanStartCrucible() then
+        return false
     end
 
-    local enabled, collectionReason = EnableRunCollection()
-    if not enabled then
-        return false, collectionReason
+    if not EnableRunCollection() then
+        return false
     end
 
-    ready, reason = CanStartCrucible()
-    if not ready then
-        return false, reason
+    if not CanStartCrucible() then
+        return false
     end
 
     if not SwitchJob(Job) then
-        return false, string.format("Could not switch to %s, check the Job setting..!!", tostring(Job))
+        Echo(string.format("Could not switch to %s, check the Job setting..!!", tostring(Job)), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s, check the Job setting..!!", LogPrefix, tostring(Job)))
+        return false
     end
 
-    ready, reason = CanStartCrucible()
-    if not ready then
-        return false, reason
+    if not CanStartCrucible() then
+        return false
     end
 
-    local arrived, travelReason = GoToCentralShroud()
-    if not arrived then
-        return false, travelReason
+    if not GoToCentralShroud() then
+        return false
     end
 
-    ready, reason = CanStartCrucible()
-    if not ready then
-        return false, reason
+    if not CanStartCrucible() then
+        return false
     end
 
     return PlayBoards()
 end
 
-function Finish(success, reason)
+function Finish(success)
     if not success then
-        Echo(reason, LogPrefix)
-        LogInfo(string.format("%s Crucible script failed: %s", LogPrefix, reason))
         return
     end
 
-    Echo("Crucible script completed successfully..!!", LogPrefix)
+    Echo(string.format("Crucible script completed successfully..!!"), LogPrefix)
     LogInfo(string.format("%s Crucible script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-LogInfo(string.format("%s Starting Crucible boards %d-%d.", LogPrefix, FirstBoard, LastBoard))
 Finish(RunCrucible())
 
 --============================== END =============================--
