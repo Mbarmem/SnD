@@ -3254,87 +3254,151 @@ end
 --- Matches on the exact macro name, since SND also lists internal helper entries such as Temporary Macro
 --- Returns false when the scheduler is unavailable, so check GetMacroScheduler before relying on the result
 --- @param macroName string    the exact name of the macro to look for
---- @return boolean running    true if the macro is present in the SND running macro list
+--- @return boolean running    true if the macro is ready, running or paused
 function IsMacroRunning(macroName)
-    local scheduler = GetMacroScheduler()
-    if not scheduler then
-        return false
-    end
-
-    -- Macro states that mean the macro is no longer executing
-    local finishedStates = { "Completed", "Failed", "Error", "Cancel", "Stopped" }
-
-    local enumerator = scheduler:GetMacros():GetEnumerator()
-    while enumerator:MoveNext() do
-        local macro = enumerator.Current
-        if tostring(macro.Name) == macroName then
-            local state    = tostring(macro.State)
-            local finished = false
-            for _, finishedState in ipairs(finishedStates) do
-                if state:find(finishedState, 1, true) then
-                    finished = true
-                    break
-                end
-            end
-            if not finished then
-                return true
-            end
-        end
-    end
-
-    return false
+    local state = GetMacroRunState(macroName)
+    return IsActiveMacroState(state)
 end
 
 --------------------------------------------------------------------
 
---- Starts an SND macro and blocks until it is no longer running
---- Completion is detected through the SND scheduler itself, so the macro does not need to echo anything
+--- Checks whether a macro state is Ready, Running or Paused
+--- @param state string    state returned by the SND scheduler
+--- @return boolean active    true for Ready, Running or Paused
+function IsActiveMacroState(state)
+    return state == "Ready" or state == "Running" or state == "Paused"
+end
+
+--------------------------------------------------------------------
+
+--- Reads the exact SND state and prefers an active run over a stale terminal entry
+--- @param macroName string    exact macro name
+--- @return string state       SND state, Missing or Unavailable
+--- @return userdata? macro    matching scheduler entry
+function GetMacroRunState(macroName)
+    local scheduler = GetMacroScheduler()
+    if not scheduler then
+        return "Unavailable"
+    end
+
+    local lastState = "Missing"
+    local lastMacro = nil
+    local macros    = scheduler:GetMacros():GetEnumerator()
+
+    while macros:MoveNext() do
+        local macro = macros.Current
+        if tostring(macro.Name) == macroName then
+            local state = tostring(macro.State)
+            if IsActiveMacroState(state) then
+                return state, macro
+            end
+
+            lastState = state
+            lastMacro = macro
+        end
+    end
+
+    return lastState, lastMacro
+end
+
+--------------------------------------------------------------------
+
+--- Starts a macro and waits for an observed terminal state
+--- SND can also report Completed for an externally stopped macro
 --- @class RunMacroOptions
---- @field startTimeout? number    seconds to wait for the macro to appear as running (default 10)
+--- @field startTimeout? number    seconds to wait for startup before stopping a queued child (default 10)
 --- @field runTimeout? number      [optional] maximum seconds to let the macro run; it is stopped if exceeded
 --- @field pollInterval? number    seconds between running checks while waiting (default 1)
 
 --- @param macroName string         the exact name of the macro to run
 --- @param opts? RunMacroOptions    [optional] options table
---- @return boolean success         true if the macro started and finished on its own
---- @overload fun(macroName: string): boolean
+--- @return boolean success         true only when SND reports Completed for the new run
+--- @return string outcome          observed state, InvalidName, AlreadyRunning, Unavailable, StartTimeout, RunTimeout or Unknown
+--- @overload fun(macroName: string): boolean, string
 function RunMacroAndWait(macroName, opts)
     opts = opts or {}
     local startTimeout = opts.startTimeout or 10
     local runTimeout   = opts.runTimeout
     local pollInterval = opts.pollInterval or 1
 
-    if not GetMacroScheduler() then
-        LogDebug(string.format("[MoLib] RunMacroAndWait: macro scheduler unavailable, cannot track '%s'", macroName))
-        return false
+    if not macroName or macroName:match("^%s*$") or macroName:lower():match("^%s*all%s*$") then
+        return false, "InvalidName"
     end
 
-    LogDebug(string.format("[MoLib] RunMacroAndWait: starting '%s'", macroName))
+    local before, previous = GetMacroRunState(macroName)
+    if before == "Unavailable" then
+        LogDebug(string.format("[MoLib] RunMacroAndWait: scheduler unavailable for %s", macroName))
+        return false, before
+    end
+
+    if IsActiveMacroState(before) then
+        LogDebug(string.format("[MoLib] RunMacroAndWait: %s already running", macroName))
+        return false, "AlreadyRunning"
+    end
+
+    LogDebug(string.format("[MoLib] RunMacroAndWait: starting %s", macroName))
     Execute(string.format("/snd run %s", macroName))
 
-    -- Wait for the macro to show up, so a slow start is not mistaken for a finished run
     local startTime = os.time()
-    while not IsMacroRunning(macroName) do
-        if (os.time() - startTime) >= startTimeout then
-            LogDebug(string.format("[MoLib] RunMacroAndWait: '%s' never started within %.0fs, check the macro name", macroName, startTimeout))
-            return false
-        end
-        Wait(0.1)
-    end
+    local runStart  = nil
+    local tracked   = nil
 
-    -- Wait for it to disappear from the running list
-    local runStart = os.time()
-    while IsMacroRunning(macroName) do
-        if runTimeout and (os.time() - runStart) >= runTimeout then
-            LogDebug(string.format("[MoLib] RunMacroAndWait: '%s' exceeded its %.0fs run timeout, stopping it", macroName, runTimeout))
-            StopRunningMacros(macroName)
-            return false
+    while true do
+        local state, macro = GetMacroRunState(macroName)
+        if state == "Unavailable" then
+            return false, state
         end
-        Wait(pollInterval)
-    end
 
-    LogDebug(string.format("[MoLib] RunMacroAndWait: '%s' finished after %.0fs", macroName, os.time() - runStart))
-    return true
+        if tracked and macro and macro.Id ~= tracked.Id then
+            LogInfo(string.format("[MoLib] RunMacroAndWait: scheduler entry changed for %s", macroName))
+            return false, "Unknown"
+        end
+
+        if tracked and not macro then
+            state = tostring(tracked.State)
+            if IsActiveMacroState(state) then
+                state = "Unknown"
+            end
+        end
+
+        if state == "Ready" then
+            tracked = macro
+        end
+
+        local changed = macro and (state ~= before or not previous or macro.Id ~= previous.Id)
+        local terminal = state ~= "Ready" and state ~= "Unknown"
+
+        if state == "Running" or state == "Paused" then
+            tracked  = macro
+            runStart = runStart or os.time()
+
+            if runTimeout and os.time() - runStart >= runTimeout then
+                LogInfo(string.format("[MoLib] RunMacroAndWait: stopping %s after %gs", macroName, runTimeout))
+                StopRunningMacros(macroName)
+                return false, "RunTimeout"
+            end
+
+            Wait(pollInterval)
+        elseif (tracked and state ~= "Ready") or (changed and terminal) then
+            if state == "Completed" then
+                LogDebug(string.format("[MoLib] RunMacroAndWait: %s completed", macroName))
+                return true, state
+            end
+
+            LogInfo(string.format("[MoLib] RunMacroAndWait: %s ended with state %s", macroName, state))
+            return false, state
+        elseif os.time() - startTime >= startTimeout then
+            if tracked and state == "Ready" then
+                LogInfo(string.format("[MoLib] RunMacroAndWait: stopping queued macro %s after %gs", macroName, startTimeout))
+                StopRunningMacros(macroName)
+            else
+                LogInfo(string.format("[MoLib] RunMacroAndWait: no new run observed for %s within %gs", macroName, startTimeout))
+            end
+            return false, "StartTimeout"
+        else
+            Wait(0.1)
+        end
+    end
 end
 
 --------------------------------------------------------------------
