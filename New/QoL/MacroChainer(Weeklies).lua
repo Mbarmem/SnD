@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.1
+version: 3.1.2
 description: Macro Chainer - Script for running multiple macros in sequence for weekly tasks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -138,14 +138,10 @@ function RunWeeklyMacro(macroName)
         LogInfo(string.format("%s Starting macro -> %s", LogPrefix, macroName))
         CurrentMacro = macroName
 
-        local finished = RunMacroAndWait(macroName, MacroOptions)
+        local _, outcome = RunMacroAndWait(macroName, MacroOptions)
         CurrentMacro = nil
 
-        if finished then
-            LogInfo(string.format("%s Macro stopped running -> %s", LogPrefix, macroName))
-        else
-            LogInfo(string.format("%s Could not confirm macro completion -> %s", LogPrefix, macroName))
-        end
+        LogInfo(string.format("%s Macro outcome -> %s (%s)", LogPrefix, macroName, outcome or "Unknown"))
 
         return ResumeRunCollection(macroName)
     end
