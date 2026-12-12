@@ -690,9 +690,9 @@ function CharacterState.turnIn()
     end
 end
 
----------------------------
---    Scrips Exchange    --
----------------------------
+--------------------------
+--    Scrip Exchange    --
+--------------------------
 
 function CharacterState.scripExchange()
     if GetItemCount(GathererScripId) < ScripExchangeItem.price then

@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Artisan - Script for Crafting & Turning In
 plugin_dependencies:
 - Artisan
@@ -15,25 +15,27 @@ dependencies:
 configs:
   CrafterClass:
     description: Select the crafting class to use for turn-ins and crafting tasks.
+    default: "Carpenter"
     is_choice: true
     choices:
-        - "Carpenter"
-        - "Blacksmith"
-        - "Armorer"
-        - "Goldsmith"
-        - "Leatherworker"
-        - "Weaver"
-        - "Alchemist"
-        - "Culinarian"
+      - "Carpenter"
+      - "Blacksmith"
+      - "Armorer"
+      - "Goldsmith"
+      - "Leatherworker"
+      - "Weaver"
+      - "Alchemist"
+      - "Culinarian"
   DoScrips:
-    description: Enable or disable the use of scrips for crafting and purchases.
+    description: Turn in collectables before shopping. When disabled, exchange existing scrips only after crafting.
     default: true
   ScripColor:
     description: Type of scrip to use for crafting / purchases.
+    default: "Orange"
     is_choice: true
     choices:
-        - "Orange"
-        - "Purple"
+      - "Orange"
+      - "Purple"
   MinScripExchange:
     description: Minimum number of scrips required before making an exchange.
     default: 2500
@@ -46,34 +48,36 @@ configs:
     max: 4000
   ItemToBuy:
     description: Name of the item to purchase using scrips.
+    default: "Mason's Abrasive"
     is_choice: true
     choices:
-        - "Mason's Abrasive"
-        - "Condensed Solution"
-        - "Craftsman's Competence Materia XII"
-        - "Craftsman's Cunning Materia XII"
-        - "Craftsman's Command Materia XII"
-        - "Craftsman's Competence Materia XI"
-        - "Craftsman's Cunning Materia XI"
-        - "Craftsman's Command Materia XI"
-        - "Craftsman's Cunning Materia IX"
-        - "Craftsman's Cunning Materia VII"
-        - "Craftsman's Cunning Materia V"
+      - "Mason's Abrasive"
+      - "Condensed Solution"
+      - "Craftsman's Competence Materia XII"
+      - "Craftsman's Cunning Materia XII"
+      - "Craftsman's Command Materia XII"
+      - "Craftsman's Competence Materia XI"
+      - "Craftsman's Cunning Materia XI"
+      - "Craftsman's Command Materia XI"
+      - "Craftsman's Cunning Materia IX"
+      - "Craftsman's Cunning Materia VII"
+      - "Craftsman's Cunning Materia V"
   HubCity:
     description: Main city to use as a hub for turn-ins and purchases.
+    default: "Limsa"
     is_choice: true
     choices:
-        - "Limsa"
-        - "Gridania"
-        - "Ul'dah"
-        - "Solution Nine"
+      - "Limsa"
+      - "Gridania"
+      - "Ul'dah"
+      - "Solution Nine"
   MinItemsForTurnIns:
     description: Minimum number of collectible items required before performing turn-ins.
     default: 1
-    min: 0
+    min: 1
     max: 140
   MinInventoryFreeSlots:
-    description: Minimum free inventory slots required to start crafting or turn-ins.
+    description: Inventory slots to leave free while crafting.
     default: 5
     min: 0
     max: 140
@@ -89,12 +93,12 @@ configs:
     description: Automatically extract materia from fully spiritbonded gear.
     default: true
   Loop:
-    description: Initial Loop count
+    description: Next cycle to run, starting at 1.
     default: 1
     min: 1
     max: 99
   HowManyLoops:
-    description: Number of times to repeat the crafting and turn-in cycle (99 for unlimited).
+    description: Last cycle to run, inclusive (99 for unlimited).
     default: 99
     min: 1
     max: 99
@@ -108,48 +112,54 @@ configs:
 --    General    --
 -------------------
 
-CrafterClass           = Config.Get("CrafterClass")
-ItemToBuy              = Config.Get("ItemToBuy")
-HubCity                = Config.Get("HubCity")
-MinItemsForTurnIns     = Config.Get("MinItemsForTurnIns")
-MinInventoryFreeSlots  = Config.Get("MinInventoryFreeSlots")
-RepairThreshold        = Config.Get("RepairThreshold")
-DoAutoRetainers        = Config.Get("DoAutoRetainers")
-ExtractMateria         = Config.Get("ExtractMateria")
-LogPrefix              = "[Artisan]"
+CrafterClass          = Config.Get("CrafterClass")
+ItemToBuy             = Config.Get("ItemToBuy")
+HubCity               = Config.Get("HubCity")
+MinItemsForTurnIns    = Config.Get("MinItemsForTurnIns")
+MinInventoryFreeSlots = Config.Get("MinInventoryFreeSlots")
+RepairThreshold       = Config.Get("RepairThreshold")
+DoAutoRetainers       = Config.Get("DoAutoRetainers")
+ExtractMateria        = Config.Get("ExtractMateria")
+LogPrefix             = "[CrafterScrips]"
+
+----------------------------
+--    State Management    --
+----------------------------
+
+SelectedRecipe    = nil
+SelectedItemToBuy = nil
+SelectedHubCity   = nil
+CraftRequested    = false
+ActiveShop        = nil
 
 ----------------
 --    Loop    --
 ----------------
 
-Loop                   = Config.Get("Loop")
-HowManyLoops           = Config.Get("HowManyLoops")
+Loop         = Config.Get("Loop")
+HowManyLoops = Config.Get("HowManyLoops")
 
 ------------------
 --    Scrips    --
 ------------------
 
-DoScrips               = Config.Get("DoScrips")
-ScripColor             = Config.Get("ScripColor")
-MinScripExchange       = Config.Get("MinScripExchange")
-ScripOvercapLimit      = Config.Get("ScripOvercapLimit")
+DoScrips          = Config.Get("DoScrips")
+ScripColor        = Config.Get("ScripColor")
+MinScripExchange  = Config.Get("MinScripExchange")
+ScripOvercapLimit = Config.Get("ScripOvercapLimit")
 
 --============================ CONSTANT ==========================--
 
------------------
---    Class    --
------------------
+-------------------
+--    Timings    --
+-------------------
 
-ClassList = {
-    crp = { classId =  8, className = "Carpenter"     },
-    bsm = { classId =  9, className = "Blacksmith"    },
-    arm = { classId = 10, className = "Armorer"       },
-    gsm = { classId = 11, className = "Goldsmith"     },
-    ltw = { classId = 12, className = "Leatherworker" },
-    wvr = { classId = 13, className = "Weaver"        },
-    alc = { classId = 14, className = "Alchemist"     },
-    cul = { classId = 15, className = "Culinarian"    },
-}
+LoadTimeout      = 60
+CraftTimeout     = 180
+CraftIdleTimeout = 20
+ShopTimeout      = 20
+UpdateTimeout    = 5
+PollSeconds      = 0.3
 
 -----------------
 --    Items    --
@@ -366,7 +376,7 @@ PurpleScrips = {
     {
         className      = "Leatherworker",
         classId        = 12,
-        itemName       = "Rarefied Gargantuaskin Trouser",
+        itemName       = "Rarefied Gargantuaskin Trousers",
         itemId         = 44213,
         recipeId       = 35810,
         turninRow      = 1,
@@ -420,21 +430,21 @@ HubCities = {
     {
         zoneName      = "Gridania",
         zoneId        = 132,
-        aethernet     = { aethernetZoneId = 133, aethernetName = "Leatherworkers' Guild & Shaded Bower", x = 131.9447, y = 4.714966, z = -29.800903 },
+        aethernet     = { aethernetZoneId = 133, aethernetName = "Leatherworkers' Guild & Shaded Bower", x = 101, y = 9, z = -112 },
         retainerBell  = { x = 168.72, y = 15.5, z = -100.06, requiresAethernet = true },
         scripExchange = { x = 142.15, y = 13.74, z = -105.39, requiresAethernet = true }
     },
     {
         zoneName      = "Ul'dah",
         zoneId        = 130,
-        aethernet     = { aethernetZoneId = 131, aethernetName = "Sapphire Avenue Exchange", x = 101, y = 9, z = -112 },
+        aethernet     = { aethernetZoneId = 131, aethernetName = "Sapphire Avenue Exchange", x = 131.9447, y = 4.714966, z = -29.800903 },
         retainerBell  = { x = 146.760, y = 4, z = -42.992, requiresAethernet = true },
         scripExchange = { x = 147.73, y = 4, z = -18.19, requiresAethernet = true }
     },
     {
         zoneName      = "Solution Nine",
         zoneId        = 1186,
-        aethernet     = { aethernetZoneId = 1186, aethernetName = "Nexus Arcade", x = -161, y = -1, z = 212 },
+        aethernet     = { aethernetZoneId = 1186, aethernetName = "Nexus Arcade", x = -161, y = -1, z = 21 },
         retainerBell  = { x = -152.465, y = 0.660, z = -13.557, requiresAethernet = true },
         scripExchange = { x = -158.019, y = 0.922, z = -37.884, requiresAethernet = true }
     }
@@ -442,41 +452,27 @@ HubCities = {
 
 --=========================== FUNCTIONS ==========================--
 
-------------------
---    Checks    --
-------------------
+-------------------
+--    Prepare    --
+-------------------
 
-function Checks()
-    ClassId = nil
-    for _, class in pairs(ClassList) do
-        if CrafterClass == class.className then
-            ClassId = class.classId
+function PrepareSettings()
+    if Loop < 1 or Loop > HowManyLoops or HowManyLoops > 99 then
+        local message = "Check Loop and HowManyLoops in the script settings..!!"
+        return false, message
+    end
+
+    local recipes = { Orange = OrangeScrips, Purple = PurpleScrips }
+    for _, recipe in ipairs(recipes[ScripColor] or {}) do
+        if recipe.className == CrafterClass then
+            SelectedRecipe = recipe
             break
         end
     end
 
-    if not EnsureCrafterJob() then
-        if not ClassId then
-            Echo(string.format("Could not find crafter class: %s", CrafterClass), LogPrefix)
-            LogInfo(string.format("%s Could not find crafter class: %s", LogPrefix, CrafterClass))
-            StopRunningMacros()
-            return
-        end
-
-        LogInfo(string.format("%s Crafter class is: %s", LogPrefix, CrafterClass))
-    else
-        Wait(1)
-        LogInfo(string.format("%s Crafter class changed to: %s", LogPrefix, CrafterClass))
-    end
-
-    if ScripColor == "Orange" then
-        CollectableScrip = OrangeScrips
-    elseif ScripColor == "Purple" then
-        CollectableScrip = PurpleScrips
-    else
-        Echo(string.format("Cannot recognize crafter scrip color: %s", ScripColor), LogPrefix)
-        LogInfo(string.format("%s Cannot recognize crafter scrip color: %s", LogPrefix, ScripColor))
-        StopRunningMacros()
+    if not SelectedRecipe then
+        local message = "Check CrafterClass and ScripColor in the script settings..!!"
+        return false, message
     end
 
     for _, item in ipairs(ScripExchangeItems) do
@@ -487,32 +483,42 @@ function Checks()
     end
 
     if not SelectedItemToBuy then
-        Echo(string.format("Could not find %s on the list of scrip exchange items.", ItemToBuy), LogPrefix)
-        LogInfo(string.format("%s Could not find %s on the list of scrip exchange items.", LogPrefix, ItemToBuy))
-        StopRunningMacros()
-    end
-end
-
-function EnsureCrafterJob()
-    local currentJobId = Player and Player.Job and Player.Job.Id
-    if not currentJobId then
-        return false
+        local message = "Unknown exchange item -> " .. tostring(ItemToBuy)
+        return false, message
     end
 
-    for _, class in pairs(ClassList) do
-        if CrafterClass == class.className then
-            ClassId = class.classId
-            if currentJobId ~= class.classId then
-                Execute(string.format("/gs change %d", class.classId))
-                return true
-            end
-            return false
+    for _, city in ipairs(HubCities) do
+        if city.zoneName == HubCity then
+            SelectedHubCity = city
+            break
         end
     end
 
-    Echo(string.format("Could not find crafter class: %s", tostring(CrafterClass)), LogPrefix)
-    LogInfo(string.format("%s Could not find crafter class: %s", LogPrefix, tostring(CrafterClass)))
-    return false
+    if not SelectedHubCity then
+        local message = "Unknown hub city -> " .. tostring(HubCity)
+        return false, message
+    end
+
+    MinItemsForTurnIns = math.max(1, MinItemsForTurnIns)
+    return true
+end
+
+function EnsureCrafterJob()
+    if not WaitForPlayer(LoadTimeout) then
+        local message = "Player unavailable before switching jobs..!!"
+        return false, message
+    end
+
+    if GetClassJobId(SelectedRecipe.classId) then
+        return true
+    end
+
+    if not SwitchJob(CrafterClass) or not GetClassJobId(SelectedRecipe.classId) then
+        local message = "Could not switch to the correct gearset for " .. CrafterClass
+        return false, message
+    end
+
+    return true
 end
 
 ----------------
@@ -520,149 +526,204 @@ end
 ----------------
 
 function MoveForExchange()
-    local selectedHubCity = nil
-    for _, city in ipairs(HubCities) do
-        if city.zoneName == HubCity then
-            selectedHubCity = city
-            break
-        end
+    local shard    = SelectedHubCity.aethernet
+    local exchange = SelectedHubCity.scripExchange
+    local distance = IsInZone(shard.aethernetZoneId) and GetDistanceToPoint(shard.x, shard.y, shard.z)
+    if not distance or distance > 100 then
+        Teleport(shard.aethernetName)
     end
 
-    if not selectedHubCity then
-        Echo(string.format("Could not find hub city: %s", HubCity), LogPrefix)
-        LogInfo(string.format("%s Could not find hub city: %s", LogPrefix, HubCity))
-        StopRunningMacros()
-        return -- appease the analyzer
+    if not WaitForPlayer(LoadTimeout) or not IsInZone(shard.aethernetZoneId) then
+        local message = "Could not reach " .. shard.aethernetName
+        return false, message
     end
 
-    LogInfo(string.format("%s Moving to Collectable Appraiser", LogPrefix))
-
-    local needTeleport = false
-    if not IsInZone(selectedHubCity.aethernet.aethernetZoneId) then
-        needTeleport = true
-    else
-        local distToAethernet = GetDistanceToPoint(selectedHubCity.aethernet.x, selectedHubCity.aethernet.y, selectedHubCity.aethernet.z)
-
-        if distToAethernet > 100 then
-            needTeleport = true
-        end
+    if not MoveTo(exchange.x, exchange.y, exchange.z, 2) then
+        local message = "Could not reach the Scrip Exchange in " .. HubCity
+        return false, message
     end
 
-    if needTeleport then
-        Teleport(selectedHubCity.aethernet.aethernetName)
-    end
+    return true
+end
 
-    local distToExchange = GetDistanceToPoint(selectedHubCity.scripExchange.x, selectedHubCity.scripExchange.y, selectedHubCity.scripExchange.z)
-    if IsInZone(selectedHubCity.aethernet.aethernetZoneId) and distToExchange > 3 then
-        MoveTo(selectedHubCity.scripExchange.x, selectedHubCity.scripExchange.y, selectedHubCity.scripExchange.z, 2)
+-------------------
+--    Cleanup    --
+-------------------
+
+function StopCrafting()
+    if CraftRequested then
+        ArtisanSetEnduranceStatus(false)
+        CraftRequested = false
     end
 end
 
-----------------
---    Misc    --
-----------------
-
-function InitializeLoop()
-    local numericLoop = tonumber(HowManyLoops)
-
-    if numericLoop == 99 then
-        LoopAmount = "infinite"
-    elseif numericLoop and numericLoop > 0 then
-        LoopAmount = numericLoop
-    else
-        Echo("Invalid loop count (must be >0 or 99). Stopping script.", LogPrefix)
-        LogInfo(string.format("%s Invalid loop count (must be >0 or 99). Stopping script.", LogPrefix))
-        StopRunningMacros()
-    end
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    StopCrafting()
+    CloseShop()
 end
 
-function LoopCount()
-    if StopFlag then
-        Echo(string.format("Stopping the script. Out of Mats..."), LogPrefix)
-        LogInfo(string.format("%s Stopping the script. Out of Mats...", LogPrefix))
-        StopRunningMacros()
-    end
+--------------------
+--    Crafting    --
+--------------------
 
-    Loop = (Loop or 0) + 1
-
-    if LoopAmount == "infinite" then
-        LogInfo(string.format("%s Loop %d", LogPrefix, Loop))
-    else
-        LogInfo(string.format("%s Loop %d of %d", LogPrefix, Loop, LoopAmount))
-    end
+function ArtisanBusy()
+    return ArtisanGetEnduranceStatus() or ArtisanIsListRunning() or IsAddonReady("Synthesis")
 end
 
-function ArtisanCrafting()
-    local itemName = nil
-    local recipeId = nil
-
-    for _, item in ipairs(CollectableScrip) do
-        if ClassId == item.classId then
-            itemName = item.itemName
-            recipeId = item.recipeId
-            break
-        end
+function ArtisanCrafting(quantity)
+    if ArtisanBusy() or IsAddonReady("RecipeNote") then
+        local message = "Finish the current craft and close the crafting log first..!!"
+        return false, message
     end
 
-    if not recipeId then
-        Echo(string.format("No valid Recipe Id found for this class."), LogPrefix)
-        LogInfo(string.format("%s No valid Recipe Id found for this class.", LogPrefix))
-        StopRunningMacros()
-        return -- appease the analyzer
+    if quantity <= 0 then
+        return true
     end
 
-    while GetInventoryFreeSlotCount() > MinInventoryFreeSlots do
-        repeat
-            if ArtisanGetEnduranceStatus() then
-                Wait(1)
+    local count    = GetItemCount(SelectedRecipe.itemId)
+    local target   = count + quantity
+    local deadline = os.time() + CraftTimeout
+    local idleSince
+    local started  = false
+    local stopReason
+
+    LogInfo(string.format("%s Crafting -> %s (%d)", LogPrefix, SelectedRecipe.itemName, quantity))
+    CraftRequested = true
+    ArtisanCraftItem(SelectedRecipe.recipeId, quantity)
+
+    while count < target do
+        Wait(1)
+        local current = GetItemCount(SelectedRecipe.itemId)
+        if current > count then
+            started   = true
+            idleSince = nil
+            count     = current
+            deadline  = os.time() + CraftTimeout
+
+            if GetInventoryFreeSlotCount() <= MinInventoryFreeSlots then
                 break
             end
-
-            if IsAddonReady("Synthesis") then
-                Wait(1)
-                break
-            end
-
-            if IsAddonReady("RecipeNote") then
-                if GetInventoryFreeSlotCount() <= MinInventoryFreeSlots then
-                    Wait(1)
-                    break
+        elseif ArtisanBusy() then
+            started   = true
+            idleSince = nil
+        else
+            idleSince = idleSince or os.time()
+            if os.time() - idleSince >= CraftIdleTimeout then
+                if not started and not IsAddonReady("RecipeNote") then
+                    StopCrafting()
+                    local message = "Artisan did not start crafting " .. SelectedRecipe.itemName
+                    return false, message
                 end
 
-                local timeoutClock = os.clock()
-                repeat
-                    Wait(1)
-                    if IsAddonReady("Synthesis") then
-                        break
-                    end
-                until (os.clock() - timeoutClock) > 20
-
-                StopFlag = true
-                LogInfo(string.format("%s Stopping Artisan Crafting.. Out of mats or Synthesis not opening.", LogPrefix))
-                Wait(1)
-                ArtisanSetEnduranceStatus(false)
-                CloseAddons()
-                WaitForPlayer()
-                return
-            end
-
-            local nCraft = GetInventoryFreeSlotCount() - MinInventoryFreeSlots
-            if not nCraft or nCraft <= 0 then
-                Wait(1)
+                stopReason = "Crafting stopped. Likely out of materials for " .. SelectedRecipe.itemName
                 break
             end
+        end
 
-            LogInfo(string.format("%s Crafting: %s | Count: %d", LogPrefix, itemName, nCraft))
-            ArtisanCraftItem(recipeId, nCraft)
-            Wait(3)
-
-        until true
+        if count < target and os.time() >= deadline then
+            StopCrafting()
+            local message = "No crafting progress. Check Artisan and materials for " .. SelectedRecipe.itemName
+            return false, message
+        end
     end
 
-    Wait(1)
-    ArtisanSetEnduranceStatus(false)
-    CloseAddons()
-    WaitForPlayer()
+    StopCrafting()
+    if not WaitForCraftEnd() then
+        local message = "Timed out finishing the current craft..!!"
+        return false, message
+    end
+
+    return true, stopReason
+end
+
+function WaitForCraftEnd()
+    local deadline = os.time() + LoadTimeout
+    while IsAddonReady("Synthesis") do
+        if os.time() >= deadline then
+            return false
+        end
+        Wait(PollSeconds)
+    end
+
+    if IsAddonReady("RecipeNote") then
+        Execute("/callback RecipeNote true -1")
+    end
+    return WaitForPlayer(math.max(0, deadline - os.time()))
+end
+
+----------------
+--    Shop    --
+----------------
+
+function OpenShop(name, addon)
+    if not WaitForPlayer(LoadTimeout) or IsAddonReady(addon) or IsAddonReady("SelectIconString")
+        or IsAddonReady("SelectYesno") or IsAddonReady("ShopExchangeItemDialog") then
+        local message = "Close any open windows before visiting " .. name
+        return false, message
+    end
+
+    local deadline = os.time() + ShopTimeout
+    ActiveShop     = addon
+
+    while not IsAddonReady(addon) do
+        if os.time() >= deadline then
+            local message = "Timed out opening " .. name
+            return false, message
+        end
+
+        if IsAddonReady("SelectIconString") then
+            Execute("/callback SelectIconString true 0")
+        else
+            Interact(name, 3)
+        end
+        Wait(PollSeconds)
+    end
+
+    return true
+end
+
+function CloseShop()
+    if not ActiveShop then
+        return
+    end
+
+    if ActiveShop == "CollectablesShop" and IsAddonReady("SelectYesno") then
+        Execute("/callback SelectYesno true 1")
+    elseif ActiveShop == "InclusionShop" and IsAddonReady("ShopExchangeItemDialog") then
+        Execute("/callback ShopExchangeItemDialog true -1")
+    end
+
+    if IsAddonReady(ActiveShop) then
+        Execute(string.format("/callback %s true -1", ActiveShop))
+    elseif IsAddonReady("SelectIconString") then
+        Execute("/callback SelectIconString true -1")
+    end
+
+    ActiveShop = nil
+    ClearTarget()
+end
+
+function ReadScripBalance(previous)
+    local deadline = os.time() + UpdateTimeout
+    repeat
+        local text
+        if ActiveShop == "CollectablesShop" then
+            text = GetNodeText(ActiveShop, 1, 14, SelectedRecipe.turninType, 4)
+        else
+            text = GetNodeText(ActiveShop, 1, 2, 4)
+        end
+
+        local value = (text or ""):gsub("[,%s]", "")
+        if ActiveShop == "CollectablesShop" then
+            value = value:match("^(%d+)/%d+$")
+        end
+
+        if value and value:match("^%d+$") and tonumber(value) ~= previous then
+            return tonumber(value)
+        end
+        Wait(PollSeconds)
+    until os.time() >= deadline
 end
 
 ---------------------------------
@@ -670,184 +731,285 @@ end
 ---------------------------------
 
 function CollectableAppraiser()
-    while not IsAddonReady("CollectablesShop") do
-        if not IsAddonReady("SelectIconString") then
-            Interact("Collectable Appraiser")
-        else
-            Execute("/callback SelectIconString true 0")
+    local opened, reason = OpenShop("Collectable Appraiser", "CollectablesShop")
+    if not opened then
+        return false, reason
+    end
+
+    local balance = ReadScripBalance()
+    if not balance then
+        local message = "Could not read the appraiser scrip balance..!!"
+        return false, message
+    end
+
+    if balance >= ScripOvercapLimit then
+        return true
+    end
+
+    Execute(string.format("/callback CollectablesShop true 14 %d", SelectedRecipe.turninIndex))
+    Wait(PollSeconds)
+    Execute(string.format("/callback CollectablesShop true 12 %d", SelectedRecipe.turninRow))
+    Wait(PollSeconds)
+
+    local count = GetItemCount(SelectedRecipe.itemId)
+    balance     = ReadScripBalance()
+
+    while count > 0 do
+        if not balance then
+            local message = "Could not read the turn-in balance..!!"
+            return false, message
         end
-        Wait(0.3)
-    end
 
-    local orangeRaw = GetNodeText("CollectablesShop", 1, 14, 15, 4)
-    local purpleRaw = GetNodeText("CollectablesShop", 1, 14, 16, 4)
+        if balance >= ScripOvercapLimit or IsAddonReady("SelectYesno") then
+            break
+        end
 
-    local orangeScrips = tonumber((orangeRaw):gsub(",", ""):match("^([%d,]+)/"))
-    local purpleScrips = tonumber((purpleRaw):gsub(",", ""):match("^([%d,]+)/"))
+        Execute("/callback CollectablesShop true 15 0")
 
-    if not (orangeScrips and purpleScrips) then
-        LogInfo(string.format("%s Could not parse scrip counts (Orange = %s, Purple = %s). Skipping Turn-in.", LogPrefix, tostring(orangeScrips), tostring(purpleScrips)))
-        Execute("/callback CollectablesShop true -1")
-        ClearTarget()
-        Wait(0.3)
-        return
-    end
+        local deadline = os.time() + UpdateTimeout
+        local remaining
 
-    local itemId                 = nil
-    local collectableTurninRow   = nil
-    local collectableTurninIndex = nil
-    local collectableTurninType  = nil
-
-    if (orangeScrips < ScripOvercapLimit) and (purpleScrips < ScripOvercapLimit) then
-        for _, item in ipairs(CollectableScrip) do
-            if item.classId == ClassId then
-                itemId = item.itemId
-                collectableTurninRow = item.turninRow
-                collectableTurninIndex = item.turninIndex
-                collectableTurninType = item.turninType
-                break
+        repeat
+            Wait(PollSeconds)
+            if IsAddonReady("SelectYesno") then
+                return true
             end
+
+            remaining = GetItemCount(SelectedRecipe.itemId)
+        until remaining < count or os.time() >= deadline
+
+        if remaining >= count then
+            local message = "Turn-in did not consume " .. SelectedRecipe.itemName
+            return false, message
         end
 
-        if not itemId then
-            Echo("No class turn-in mapping found; aborting turn-in.", LogPrefix)
-            Execute("/callback CollectablesShop true -1")
-            ClearTarget()
-            Wait(0.3)
-            return
+        count = remaining
+        if count > 0 then
+            balance = ReadScripBalance(balance)
         end
-
-        if GetItemCount(itemId) > 0 then
-            Execute(string.format("/callback CollectablesShop true 14 %d", collectableTurninIndex))
-            Wait(0.3)
-            Execute(string.format("/callback CollectablesShop true 12 %d", collectableTurninRow))
-            Wait(0.3)
-
-            local scripsRaw    = GetNodeText("CollectablesShop", 1, 14, collectableTurninType, 4)
-            local scripsConv   = scripsRaw:gsub(",", ""):match("^([%d,]+)/")
-            local scripsOwned  = tonumber(scripsConv)
-
-            while (scripsOwned <= ScripOvercapLimit) and (not IsAddonReady("SelectYesno")) and (GetItemCount(itemId) > 0) do
-                Execute("/callback CollectablesShop true 15 0")
-                Wait(0.3)
-                scripsOwned = tonumber(GetNodeText("CollectablesShop", 1, 14, collectableTurninType, 4):gsub(",", ""):match("^([%d,]+)/"))
-            end
-        end
-
-        if IsAddonReady("SelectYesno") then
-            Execute("/callback SelectYesno true 1")
-            Wait(0.3)
-        end
-
-        Execute("/callback CollectablesShop true -1")
-        ClearTarget()
-        Wait(0.3)
-    else
-        LogInfo(string.format("%s Scrips near/over cap (Orange = %s, Purple = %s). Skipping Turn-in.", LogPrefix, tostring(orangeScrips), tostring(purpleScrips)))
     end
+
+    return true
 end
 
----------------------------
---    Scrips Exchange    --
----------------------------
+--------------------------
+--    Scrip Exchange    --
+--------------------------
 
 function ScripExchange()
-    while not IsAddonReady("InclusionShop") do
-        if not IsAddonReady("SelectIconString") then
-            Interact("Scrip Exchange")
-        else
-            Execute("/callback SelectIconString true 0")
-        end
-        Wait(0.3)
+    local opened, reason = OpenShop("Scrip Exchange", "InclusionShop")
+    if not opened then
+        return false, reason
     end
 
-    local scripCategoryMenu    = SelectedItemToBuy.categoryMenu
-    local scripSubcategoryMenu = SelectedItemToBuy.subcategoryMenu
-    local scripListIndex       = SelectedItemToBuy.listIndex
-    local scripPrice           = SelectedItemToBuy.price
+    local item = SelectedItemToBuy
+    Execute(string.format("/callback InclusionShop true 12 %d", item.categoryMenu))
+    Wait(PollSeconds)
+    Execute(string.format("/callback InclusionShop true 13 %d", item.subcategoryMenu))
+    Wait(PollSeconds)
 
-    Execute(string.format("/callback InclusionShop true 12 %d", scripCategoryMenu))
-    Wait(0.3)
-    Execute(string.format("/callback InclusionShop true 13 %d", scripSubcategoryMenu))
-    Wait(0.3)
+    local balance = ReadScripBalance()
+    if not balance then
+        local message = "Could not read the exchange balance..!!"
+        return false, message
+    end
 
-    local scripsRaw    = GetNodeText("InclusionShop", 1, 2, 4)
-    local scripsConv   = scripsRaw:gsub(",", "")
-    local scripsOwned  = tonumber(scripsConv)
+    local quantity = math.min(balance // item.price, 99)
+    if balance < MinScripExchange or quantity < 1 then
+        return true, nil, false
+    end
 
-    if scripsOwned >= MinScripExchange then
-        local scrip_Item_Number_To_Buy       = scripsOwned // scripPrice
-        local scrip_Item_Number_To_Buy_Final = math.min(scrip_Item_Number_To_Buy, 99)
+    Execute(string.format("/callback InclusionShop true 14 %d %d", item.listIndex, quantity))
 
-        Execute(string.format("/callback InclusionShop true 14 %d %d", scripListIndex, scrip_Item_Number_To_Buy_Final))
-        Wait(0.3)
+    local deadline  = os.time() + UpdateTimeout
+    local confirmed = false
 
-        if IsAddonReady("ShopExchangeItemDialog") then
+    repeat
+        Wait(PollSeconds)
+        if not confirmed and IsAddonReady("ShopExchangeItemDialog") then
             Execute("/callback ShopExchangeItemDialog true 0")
-            Wait(0.3)
+            confirmed = true
         end
-    end
 
-    Execute("/callback InclusionShop true -1")
-    ClearTarget()
-    Wait(0.3)
+        local current = ReadScripBalance()
+        if not current then
+            local message = "Could not read the balance after purchase..!!"
+            return false, message
+        end
+
+        if current < balance then
+            return true, nil, true
+        end
+    until os.time() >= deadline
+
+    local message = "Could not confirm purchase of " .. ItemToBuy
+    return false, message
 end
 
 ------------------
 --    TurnIn    --
 ------------------
 
-function CanTurnin()
-    local itemId = nil
-    for _, item in ipairs(CollectableScrip) do
-        if item.classId == ClassId then
-            itemId = item.itemId
+function RunShops(canCraft, minimum)
+    local previousCount
+
+    repeat
+        local count = GetItemCount(SelectedRecipe.itemId)
+        if DoScrips then
+            if count < minimum then
+                break
+            end
+
+            local turnedIn, reason = CollectableAppraiser()
+            CloseShop()
+            if not turnedIn then
+                return false, reason
+            end
+
+            if previousCount == count and GetItemCount(SelectedRecipe.itemId) >= count then
+                local message = "Turn-ins still blocked after spending scrips. Check the currency and limits..!!"
+                return false, message
+            end
+        end
+
+        local exchanged, reason, purchased = ScripExchange()
+        CloseShop()
+        if not exchanged then
+            return false, reason
+        end
+
+        if not WaitForPlayer(LoadTimeout) then
+            local message = "Timed out leaving the Scrip Exchange..!!"
+            return false, message
+        end
+
+        if not DoScrips then
+            if not canCraft and not purchased then
+                local message = "No free crafting slots or affordable exchange available..!!"
+                return false, message
+            end
             break
         end
-    end
 
-    if not itemId then
-        return false
-    end
+        if GetItemCount(SelectedRecipe.itemId) >= count and not purchased then
+            local message = "No turn-in or purchase possible. Check the scrip limits and exchange item..!!"
+            return false, message
+        end
 
-    if GetItemCount(itemId) >= MinItemsForTurnIns then
-        return true
-    end
-
-    return false
+        previousCount = count
+    until GetItemCount(SelectedRecipe.itemId) < minimum
+    return true
 end
 
-function CollectableAppraiserScripExchange()
-    if EnsureCrafterJob() then
-        Wait(1)
+----------------
+--    Main    --
+----------------
+
+function RunCycle()
+    if ArtisanBusy() or IsAddonReady("RecipeNote") then
+        local message = "Finish the current craft and close the crafting log first..!!"
+        return false, message
     end
 
-    if DoScrips then
-        while CanTurnin() do
-            CollectableAppraiser()
-            ScripExchange()
-        end
-    else
-        ScripExchange()
+    if not WaitForPlayer(LoadTimeout) then
+        local message = "Player unavailable before moving to the inn..!!"
+        return false, message
     end
+
+    MoveToInn()
+    if not WaitForPlayer(LoadTimeout) then
+        local message = "Player unavailable after moving to the inn..!!"
+        return false, message
+    end
+
+    if DoAutoRetainers then
+        DoAR(true)
+        local deadline = os.time() + LoadTimeout
+        while IsOccupiedSummoningBell() do
+            if os.time() >= deadline then
+                local message = "Timed out waiting for the summoning bell..!!"
+                return false, message
+            end
+            Wait(PollSeconds)
+        end
+    end
+
+    local ready, reason = EnsureCrafterJob()
+    if not ready then
+        return false, reason
+    end
+
+    local quantity  = GetInventoryFreeSlotCount() - MinInventoryFreeSlots
+    local canTurnIn = DoScrips and GetItemCount(SelectedRecipe.itemId) >= MinItemsForTurnIns
+    if DoScrips and quantity <= 0 and not canTurnIn then
+        local message = "Not enough free slots or collectables. Check the inventory limits..!!"
+        return false, message
+    end
+
+    local crafted, craftReason = ArtisanCrafting(quantity)
+    if not crafted then
+        return false, craftReason
+    end
+
+    Repair(RepairThreshold)
+    MateriaExtraction(ExtractMateria)
+
+    local minimum = craftReason and 1 or MinItemsForTurnIns
+    if DoScrips and GetItemCount(SelectedRecipe.itemId) < minimum then
+        return true, craftReason
+    end
+
+    local moved, moveReason = MoveForExchange()
+    if not moved then
+        return false, moveReason
+    end
+
+    local switched, switchReason = EnsureCrafterJob()
+    if not switched then
+        return false, switchReason
+    end
+
+    local completed, shopReason = RunShops(quantity > 0, minimum)
+    if not completed then
+        return false, shopReason
+    end
+
+    return true, craftReason
+end
+
+function RunCrafterScrips()
+    local ready, reason = PrepareSettings()
+    if not ready then
+        return false, reason
+    end
+
+    while HowManyLoops == 99 or Loop <= HowManyLoops do
+        LogInfo(string.format("%s Starting cycle %d.", LogPrefix, Loop))
+        local completed, cycleReason = RunCycle()
+        if not completed or cycleReason then
+            return completed, cycleReason
+        end
+
+        Loop = Loop + 1
+    end
+
+    return true
+end
+
+function Finish(success, reason)
+    if not success then
+        Echo(reason, LogPrefix)
+        LogInfo(string.format("%s CrafterScrips script failed: %s", LogPrefix, reason))
+        return
+    end
+
+    local message = reason or "CrafterScrips script completed successfully..!!"
+    Echo(message, LogPrefix)
+    LogInfo(string.format("%s %s", LogPrefix, message))
 end
 
 --=========================== EXECUTION ==========================--
 
-Checks()
-InitializeLoop()
-while LoopAmount == "infinite" or Loop < LoopAmount do
-    MoveToInn()
-    DoAR(DoAutoRetainers)
-    ArtisanCrafting()
-    Repair(RepairThreshold)
-    MateriaExtraction(ExtractMateria)
-    MoveForExchange()
-    CollectableAppraiserScripExchange()
-    LoopCount()
-end
-
-Echo(string.format("Artisan script completed successfully..!!"), LogPrefix)
-LogInfo(string.format("%s Artisan script completed successfully..!!", LogPrefix))
+Finish(RunCrafterScrips())
 
 --============================== END =============================--
