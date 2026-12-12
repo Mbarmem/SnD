@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.4.0
+version: 2.4.1
 description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -313,7 +313,7 @@ function CanStartDuty()
 end
 
 function PrepareWondrousTails()
-    if not JournalOnly and (not AutoDutyGetConfig or not AutoDutySetConfig or not AutoDutyIsNavigating) then
+    if not TravelWithRetry or (not JournalOnly and (not AutoDutyGetConfig or not AutoDutySetConfig or not AutoDutyIsNavigating)) then
         Echo(string.format("Refresh the MoLib dependency in SND before starting Wondrous Tails..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting Wondrous Tails..!!", LogPrefix))
         return false
@@ -351,17 +351,10 @@ end
 ----------------
 
 function GoToKhloe()
-    if not IsInZone(Idyllshire) then
-        Teleport("Idyllshire")
-        local deadline = os.time() + LoadTimeout
-        while not IsInZone(Idyllshire) or IsBetweenAreas() do
-            if os.time() >= deadline then
-                Echo(string.format("Could not reach Idyllshire..!!"), LogPrefix)
-                LogInfo(string.format("%s Could not reach Idyllshire..!!", LogPrefix))
-                return false
-            end
-            Wait(PollSeconds)
-        end
+    if not TravelWithRetry("Idyllshire", Idyllshire, LogPrefix, { attempts = 3, readyTimeout = LoadTimeout }) then
+        Echo(string.format("Could not reach Idyllshire..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not reach Idyllshire..!!", LogPrefix))
+        return false
     end
 
     if not WaitForPlayer(LoadTimeout) or not IsInZone(Idyllshire) or PathfindInProgress() or PathIsRunning() then
