@@ -175,9 +175,9 @@ function RunPrimary()
             Wait(1)
         end
 
-        AutoDutyConfig("Meta.Unsynced", tostring(Unsynced))
+        AutoDutySetConfig("Meta.Unsynced", tostring(Unsynced))
         Wait(2)
-        AutoDutyConfig("Meta.DutyModeEnum", DutyMode)
+        AutoDutySetConfig("Meta.DutyModeEnum", DutyMode)
         Wait(2)
         -- Final check after repairs and configuration.
         if not HasRequiredParty() then
