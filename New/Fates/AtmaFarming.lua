@@ -1,16 +1,16 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.1.0
 description: Atma Farming - Secondary script for FateFarming
-plugin_dependencies:
-- Lifestream
-- vnavmesh
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
   type: unknown
 configs:
+  EnableCollection:
+    description: Collection to keep enabled between runs and during travel. Use the same name as EnableCollection in FateFarming.
+    default: "Fates"
   FateMacro:
     description: Name of the primary FATE macro. Enable CompanionScriptMode in FateFarming.
     default: "FateFarming"
@@ -34,6 +34,7 @@ configs:
 --    General    --
 -------------------
 
+EnableCollection  = Config.Get("EnableCollection")
 FateMacro         = Config.Get("FateMacro")
 NumberToFarm      = Config.Get("NumberToFarm")
 RunTimeoutMinutes = Config.Get("RunTimeoutMinutes")
@@ -52,6 +53,7 @@ CurrentMacro = nil
 -------------------
 
 LoadTimeout     = 60
+StopTimeout     = 5
 PollSeconds     = 0.5
 ShortRunSeconds = 30
 RewardSeconds   = 1
@@ -78,9 +80,40 @@ Atmas = {
 
 --=========================== FUNCTIONS ==========================--
 
+-----------------------
+--    Collections    --
+-----------------------
+
+function EnableRunCollection()
+    if not EnableCollection or not EnableCollection:match("%S") then
+        Echo(string.format("Set EnableCollection to a plugin collection name..!!"), LogPrefix)
+        LogInfo(string.format("%s Set EnableCollection to a plugin collection name..!!", LogPrefix))
+        return false
+    end
+
+    local success, reason = StartCollection(EnableCollection, {
+        waitFor = { "Lifestream", "vnavmesh" },
+        timeout = LoadTimeout,
+    })
+
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", EnableCollection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, EnableCollection, reason))
+        return false
+    end
+
+    return true
+end
+
 -------------------
 --    Cleanup    --
 -------------------
+
+function WaitForFateStop(macroName)
+    if IsMacroRunning(macroName) then
+        WaitForExistingMacro(macroName, { runTimeout = StopTimeout, pollInterval = PollSeconds }, LogPrefix)
+    end
+end
 
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
@@ -89,12 +122,39 @@ function OnCleanup()
 
     if macroName and IsMacroRunning(macroName) then
         StopRunningMacros(macroName)
+        WaitForFateStop(macroName)
+    end
+
+    if not EndCollection() then
+        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
     end
 end
 
 -------------------
 --    Prepare    --
 -------------------
+
+function CanStartFateMacro()
+    if IsBoundByDuty() or DFGetQueueState() ~= "None" then
+        Echo(string.format("Leave the duty or queue before farming..!!"), LogPrefix)
+        LogInfo(string.format("%s Leave the duty or queue before farming..!!", LogPrefix))
+        return false
+    end
+
+    local state = GetMacroRunState(FateMacro)
+    if state == "Unavailable" then
+        Echo(string.format("SND macro scheduler unavailable..!!"), LogPrefix)
+        LogInfo(string.format("%s SND macro scheduler unavailable..!!", LogPrefix))
+        return false
+    elseif IsActiveMacroState(state) then
+        Echo(string.format("%s is already active. Leaving it running..!!", FateMacro), LogPrefix)
+        LogInfo(string.format("%s %s is already active. Leaving it running..!!", LogPrefix, FateMacro))
+        return false
+    end
+
+    return true
+end
 
 function GetNextAtma()
     for _, atma in ipairs(Atmas) do
@@ -175,6 +235,10 @@ function RunFateMacro(atma)
     local success, outcome = RunMacroAndWait(FateMacro, { runTimeout = (RunTimeoutMinutes > 0) and RunTimeoutMinutes * 60 or nil })
     CurrentMacro = nil
 
+    if outcome == "RunTimeout" or outcome == "StartTimeout" then
+        WaitForFateStop(FateMacro)
+    end
+
     local elapsed = os.time() - startTime
     LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, FateMacro, outcome or "Unknown"))
     if not success then
@@ -208,15 +272,16 @@ function RunAtmaFarming()
         return false
     end
 
+    if not CanStartFateMacro() then
+        return false
+    end
+
+    if not EnableRunCollection() then
+        return false
+    end
+
     while atma do
-        local state = GetMacroRunState(FateMacro)
-        if state == "Unavailable" then
-            Echo(string.format("SND macro scheduler unavailable..!!"), LogPrefix)
-            LogInfo(string.format("%s SND macro scheduler unavailable..!!", LogPrefix))
-            return false
-        elseif IsActiveMacroState(state) then
-            Echo(string.format("%s is already active. Leaving it running..!!", FateMacro), LogPrefix)
-            LogInfo(string.format("%s %s is already active. Leaving it running..!!", LogPrefix, FateMacro))
+        if not CanStartFateMacro() then
             return false
         end
 
