@@ -12,9 +12,14 @@ wins. Reference scripts: `Weeklies/Crucible.lua` (layout), `Weeklies/LoV.lua`
   teleport, collections, Duty Finder, macros, inventory, IPC, logging. Do not
   write a script-local copy of a MoLib helper. If a helper is missing and two
   scripts need it, add it to MoLib.
-- Switch by gearset name using MoLib's `SwitchJob(name, timeout)`, for example
-  `SwitchJob("Fisher", JobTimeout)`. Check its return value and handle failure.
-  Do not pass a numeric gearset slot or verify the switch with a numeric job ID.
+- Never hard-code gearset slots or verify a switch with a numeric job ID.
+  For ordinary switches use MoLib's `SwitchJob(name, timeout)`, for example
+  `SwitchJob("Fisher", JobTimeout)`. Check the result and handle failure.
+- For equipment changes, use MoLib's `FindJobGearset(jobName)` and keep the
+  same selection through `EquipGearset`, `IsGearsetActive` and `SaveGearset`.
+  These helpers use the gearset's `Equip()` and `Update()` methods. Confirm
+  the intended gearset and job before equipping recommended gear and again
+  immediately before saving. Skip ambiguous selections.
 - No `pcall`. Guard each risky step with an explicit nil or false check.
 - No script-level `local`. Script-level names are PascalCase globals and
   functions are plain `function Name()`. Locals inside functions are fine.
