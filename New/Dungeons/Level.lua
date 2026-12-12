@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Dungeon Farm for Levelling - A barebones script
 plugin_dependencies:
 - AutoDuty
@@ -73,6 +73,7 @@ PollSeconds        = 1
 ActionDelay        = 1
 PromptTimeout      = 1
 PromptDelay        = 0.5
+JobTimeout         = 10
 GearsetDelay       = 1.5
 FoodRefreshSeconds = 1500
 
@@ -81,27 +82,27 @@ FoodRefreshSeconds = 1500
 ----------------
 
 Jobs = {
-    { name = "Paladin",      id = 1 },
-    { name = "Warrior",      id = 2 },
-    { name = "Dark Knight",  id = 3 },
-    { name = "Gunbreaker",   id = 4 },
-    { name = "White Mage",   id = 5 },
-    { name = "Scholar",      id = 6 },
-    { name = "Astrologian",  id = 7 },
-    { name = "Sage",         id = 8 },
-    { name = "Monk",         id = 9 },
-    { name = "Dragoon",      id = 10 },
-    { name = "Ninja",        id = 11 },
-    { name = "Samurai",      id = 12 },
-    { name = "Reaper",       id = 13 },
-    { name = "Viper",        id = 14 },
-    { name = "Bard",         id = 15 },
-    { name = "Machinist",    id = 16 },
-    { name = "Dancer",       id = 17 },
-    { name = "Black Mage",   id = 18 },
-    { name = "Summoner",     id = 19 },
-    { name = "Red Mage",     id = 20 },
-    { name = "Pictomancer",  id = 21 }
+    { name = "Paladin"      },
+    { name = "Warrior"      },
+    { name = "Dark Knight"  },
+    { name = "Gunbreaker"   },
+    { name = "White Mage"   },
+    { name = "Scholar"      },
+    { name = "Astrologian"  },
+    { name = "Sage"         },
+    { name = "Monk"         },
+    { name = "Dragoon"      },
+    { name = "Ninja"        },
+    { name = "Samurai"      },
+    { name = "Reaper"       },
+    { name = "Viper"        },
+    { name = "Bard"         },
+    { name = "Machinist"    },
+    { name = "Dancer"       },
+    { name = "Black Mage"   },
+    { name = "Summoner"     },
+    { name = "Red Mage"     },
+    { name = "Pictomancer"  }
 }
 
 --------------------
@@ -272,6 +273,12 @@ end
 -------------------
 
 function PrepareLevelFarmer()
+    if not FindJobGearset or not EquipGearset or not IsGearsetActive or not SaveGearset then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
     if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() then
         Echo(string.format("Player unavailable or a duty is already active..!!"), LogPrefix)
         LogInfo(string.format("%s Player unavailable or a duty is already active..!!", LogPrefix))
@@ -332,46 +339,6 @@ function ConfirmGearPrompt()
     end
 end
 
-function GetJobGearset(job)
-    if not job or not job.id or job.id < 1 then
-        return
-    end
-
-    -- Gearset commands use slot numbers starting at 1. SND uses zero-based indices.
-    local gearset = Player.GetGearset(job.id - 1)
-    if not gearset or not gearset.IsValid then
-        return
-    end
-
-    local classJob = Player.GetJob(gearset.ClassJob)
-    if not classJob or classJob.Name:lower() ~= job.name:lower() then
-        return
-    end
-
-    return gearset, tonumber(classJob.Level)
-end
-
-function MatchesGearset(active, gearset)
-    return active and active.IsValid and active.ClassJob == gearset.ClassJob and active.Name == gearset.Name and active.BannerIndex == gearset.BannerIndex
-end
-
-function IsUniqueGearset(gearset)
-    local matches = 0
-    local sets = Player.Gearsets:GetEnumerator()
-    while sets:MoveNext() do
-        if MatchesGearset(sets.Current, gearset) then
-            matches = matches + 1
-        end
-    end
-
-    return matches == 1
-end
-
-function IsJobGearActive(job)
-    local gearset = GetJobGearset(job)
-    return gearset and GetClassJobId(gearset.ClassJob) and MatchesGearset(Player.Gearset, gearset)
-end
-
 function CanPrepareJob()
     return not IsBoundByDuty() and not IsBetweenAreas() and not IsInDutyQueue() and not AutoDutyIsRunning()
 end
@@ -381,30 +348,31 @@ function UpdateJobGear(job)
         return false
     end
 
-    local gearset = GetJobGearset(job)
-    if not gearset or not IsUniqueGearset(gearset) then
+    local gearset = FindJobGearset(job.name)
+    if not gearset or not EquipGearset(gearset, JobTimeout, ConfirmGearPrompt) then
         return false
     end
 
-    Execute(string.format("/gs change %d", job.id))
-    ConfirmGearPrompt()
     Wait(GearsetDelay)
 
-    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsJobGearActive(job) then
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsGearsetActive(gearset) then
         return false
     end
 
     Execute("/equiprecommended")
     ConfirmGearPrompt()
 
-    if not CanPrepareJob() or not IsJobGearActive(job) then
+    if not CanPrepareJob() or not SaveGearset(gearset) then
         return false
     end
 
-    Execute(string.format("/gs save %d", job.id))
     ConfirmGearPrompt()
     Wait(ActionDelay)
-    return IsJobGearActive(job)
+    if not IsGearsetActive(gearset) then
+        return false
+    end
+
+    return gearset
 end
 
 -------------------------
@@ -417,8 +385,8 @@ function ScanLevels()
     local skipped = {}
 
     for _, job in ipairs(Jobs) do
-        local gearset, level = GetJobGearset(job)
-        if not level or level < Dungeons[1].dutyLevel or not IsUniqueGearset(gearset) then
+        local _, level = FindJobGearset(job.name)
+        if not level or level < Dungeons[1].dutyLevel then
             table.insert(skipped, job.name)
         else
             levels[job.name] = level
@@ -460,16 +428,17 @@ function WaitForDutyState(inDuty, timeout, zoneId)
 end
 
 function RunDungeon(dungeon, job)
-    if not UpdateJobGear(job) then
-        Echo(string.format("Could not confirm %s gearset %d..!!", job.name, job.id), LogPrefix)
-        LogInfo(string.format("%s Could not confirm %s gearset %d..!!", LogPrefix, job.name, job.id))
+    local gearset = UpdateJobGear(job)
+    if not gearset then
+        Echo(string.format("Could not confirm %s gearset..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm %s gearset..!!", LogPrefix, job.name))
         return false
     end
 
     Repair(20)
     FoodCheck()
 
-    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsJobGearActive(job) then
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsGearsetActive(gearset) then
         Echo(string.format("Could not confirm readiness for %s..!!", job.name), LogPrefix)
         LogInfo(string.format("%s Could not confirm readiness for %s..!!", LogPrefix, job.name))
         return false
@@ -496,7 +465,7 @@ function RunDungeon(dungeon, job)
     end
 
     StopDungeon()
-    if not WaitForPlayer(LoadTimeout) or not IsJobGearActive(job) then
+    if not WaitForPlayer(LoadTimeout) or not IsGearsetActive(gearset) then
         Echo(string.format("Could not confirm %s after %s..!!", job.name, dungeon.Name), LogPrefix)
         LogInfo(string.format("%s Could not confirm %s after %s..!!", LogPrefix, job.name, dungeon.Name))
         return false
