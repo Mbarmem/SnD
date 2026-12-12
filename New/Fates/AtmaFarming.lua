@@ -48,7 +48,8 @@ CurrentMacro = nil
 LoadTimeout     = 60
 PollSeconds     = 0.5
 ShortRunSeconds = 30
-ShortRunLimit   = 3
+RewardSeconds   = 1
+RetrySeconds    = 15
 
 ----------------
 --    Atma    --
@@ -146,14 +147,31 @@ end
 ----------------
 
 function RunFateMacro(atma)
-    LogInfo(string.format("%s Starting %s in %s for %s.", LogPrefix, FateMacro, atma.zoneName, atma.itemName))
+    local countBefore = GetItemCount(atma.itemId)
+    if countBefore >= NumberToFarm then
+        return true
+    end
+
+    LogInfo(string.format("%s Starting macro -> %s in %s for %s.", LogPrefix, FateMacro, atma.zoneName, atma.itemName))
+    local startTime = os.time()
     CurrentMacro = FateMacro
 
     local success, outcome = RunMacroAndWait(FateMacro)
     CurrentMacro = nil
 
+    local elapsed = os.time() - startTime
     LogInfo(string.format("%s Macro outcome -> %s (%s)", LogPrefix, FateMacro, outcome or "Unknown"))
-    return success, outcome
+    if not success then
+        return false, string.format("%s did not complete (%s).", FateMacro, outcome or "Unknown")
+    end
+
+    Wait(RewardSeconds)
+    if elapsed < ShortRunSeconds and GetItemCount(atma.itemId) <= countBefore then
+        LogDebug(string.format("%s No qualifying FATE or no %s drop in %s. Retrying in %d seconds.", LogPrefix, atma.itemName, atma.zoneName, RetrySeconds))
+        Wait(RetrySeconds)
+    end
+
+    return true
 end
 
 function RunAtmaFarming()
@@ -166,15 +184,11 @@ function RunAtmaFarming()
         return false, "Choose a valid FATE macro in the script settings."
     end
 
-    if not GetMacroScheduler() then
-        return false, "SND macro scheduler unavailable."
-    end
-
-    local shortRuns = 0
-    local lastCount = nil
-
     while atma do
-        if IsMacroRunning(FateMacro) then
+        local state = GetMacroRunState(FateMacro)
+        if state == "Unavailable" then
+            return false, "SND macro scheduler unavailable."
+        elseif IsActiveMacroState(state) then
             return false, string.format("%s is already active. Leaving it running.", FateMacro)
         end
 
@@ -183,37 +197,12 @@ function RunAtmaFarming()
             return false, reason
         end
 
-        local countBefore = GetItemCount(atma.itemId)
-        if countBefore < NumberToFarm then
-            if lastCount and countBefore > lastCount then
-                shortRuns = 0
-            end
-
-            local startTime = os.time()
-            local success, outcome = RunFateMacro(atma)
-            local elapsed = os.time() - startTime
-            if not success then
-                return false, string.format("%s did not complete (%s).", FateMacro, outcome or "Unknown")
-            end
-
-            Wait(1)
-            lastCount = GetItemCount(atma.itemId)
-            if elapsed < ShortRunSeconds and lastCount <= countBefore then
-                shortRuns = shortRuns + 1
-                if shortRuns >= ShortRunLimit then
-                    return false, string.format("%s finished %d runs in a row under %d seconds each without gaining %s. Check the zone and FATE filters for %s.", FateMacro, shortRuns, ShortRunSeconds, atma.itemName, atma.zoneName)
-                end
-            else
-                shortRuns = 0
-            end
+        local success, runReason = RunFateMacro(atma)
+        if not success then
+            return false, runReason
         end
 
-        local nextAtma = GetNextAtma()
-        if nextAtma ~= atma then
-            shortRuns = 0
-            lastCount = nil
-        end
-        atma = nextAtma
+        atma = GetNextAtma()
     end
 
     return true
