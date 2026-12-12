@@ -1999,18 +1999,19 @@ end
 
 --------------------------------------------------------------------
 
---- Teleports the player to their Inn room if they are not already in one of the Inn zones
---- Zone IDs: 177 (Limsa), 178 (Gridania), 179 (Uldah), 1205 (Solution Nine)
---- @return nil
-function MoveToInn()
-    local whereAmI = GetZoneID()
+--- Checks whether the player is in a supported inn room
+--- @return boolean inside    true in a supported inn room
+function IsInInn()
+    local zone = GetZoneID()
+    return zone == 177 or zone == 178 or zone == 179 or zone == 1205
+end
 
-    if (whereAmI ~= 177) and (whereAmI ~= 178) and (whereAmI ~= 179) and (whereAmI ~= 1205) then
-        LogDebug("[MoLib] Moving to Inn")
-        Lifestream("Inn")
-    else
-        LogDebug("[MoLib] Already in an Inn zone, no action taken")
-    end
+--------------------------------------------------------------------
+
+--- Travels to an inn unless already inside
+--- @return boolean success    true if already inside or the command finished
+function MoveToInn()
+    return IsInInn() or Lifestream("Inn")
 end
 
 --=========================== TARGETS ============================--
@@ -2388,6 +2389,84 @@ function Teleport(location, timeout)
 
     Wait(0.1)
     return WaitForTeleport(deadline - os.time())
+end
+
+--------------------------------------------------------------------
+
+--- Retries travel after 15 seconds and checks for late arrival before each attempt
+--- @param destination string            destination name
+--- @param arrival number|fun():boolean  expected zone ID or destination check
+--- @param logPrefix string              script prefix for the first retry notice
+--- @param options table?                [optional] travel and canContinue callbacks, attempts and readyTimeout
+---                                      attempts defaults to unlimited, limited runs wait up to readyTimeout seconds for readiness per attempt (default 90)
+--- @return boolean success              true on arrival, false on a limit or when the caller defers travel
+--- @overload fun(destination: string, arrival: number|fun():boolean, logPrefix: string): boolean
+function TravelWithRetry(destination, arrival, logPrefix, options)
+    options = options or {}
+    local travel = options.travel or Teleport
+    local retryDelay = 15
+    local attempts = 0
+    local readyTimeout = options.readyTimeout or 90
+    local notified = false
+
+    local function arrived()
+        if type(arrival) == "number" then
+            return IsInZone(arrival)
+        end
+        return arrival()
+    end
+
+    local function ready()
+        return IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting()
+            and not LifestreamIsBusy() and not IsDead() and not IsInCombat()
+            and not IsBoundByDuty() and not IsInDutyQueue()
+    end
+
+    while true do
+        local deadline = os.time() + readyTimeout
+        while not ready() do
+            if options.canContinue and not options.canContinue() then
+                return false
+            end
+            if options.attempts and os.time() >= deadline then
+                LogDebug("[MoLib] TravelWithRetry: timed out waiting to travel")
+                return false
+            end
+            Wait(0.5)
+        end
+
+        if options.canContinue and not options.canContinue() then
+            return false
+        end
+        if arrived() then
+            return true
+        end
+        if options.attempts and attempts >= options.attempts then
+            return false
+        end
+
+        if attempts > 0 and not notified then
+            Echo(string.format("Could not confirm arrival at %s. Retrying when ready..!!", destination), logPrefix)
+            LogInfo(string.format("%s Could not confirm arrival at %s. Retrying when ready..!!", logPrefix, destination))
+            notified = true
+        end
+
+        attempts = attempts + 1
+        if travel(destination) then
+            local retryAt = os.time() + retryDelay
+            repeat
+                if ready() and arrived() then
+                    return true
+                end
+                if options.canContinue and not options.canContinue() then
+                    return false
+                end
+                Wait(0.5)
+            until os.time() >= retryAt
+        else
+            Wait(retryDelay)
+        end
+    end
 end
 
 --------------------------------------------------------------------
