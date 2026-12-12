@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Artisan - Script for Crafting & Turning In
 plugin_dependencies:
 - Artisan
@@ -155,6 +155,7 @@ ScripOvercapLimit = Config.Get("ScripOvercapLimit")
 -------------------
 
 LoadTimeout      = 60
+JobTimeout       = 10
 CraftTimeout     = 180
 CraftIdleTimeout = 20
 ShopTimeout      = 20
@@ -253,7 +254,6 @@ ScripExchangeItems = {
 OrangeScrips = {
     {
         className      = "Carpenter",
-        classId        = 8,
         itemName       = "Rarefied Claro Walnut Fishing Rod",
         itemId         = 44190,
         recipeId       = 35787,
@@ -263,7 +263,6 @@ OrangeScrips = {
     },
     {
         className      = "Blacksmith",
-        classId        = 9,
         itemName       = "Rarefied Ra'Kaznar Round Knife",
         itemId         = 44196,
         recipeId       = 35793,
@@ -273,7 +272,6 @@ OrangeScrips = {
     },
     {
         className      = "Armorer",
-        classId        = 10,
         itemName       = "Rarefied Ra'Kaznar Ring",
         itemId         = 44202,
         recipeId       = 35799,
@@ -283,7 +281,6 @@ OrangeScrips = {
     },
     {
         className      = "Goldsmith",
-        classId        = 11,
         itemName       = "Rarefied Black Star Earrings",
         itemId         = 44208,
         recipeId       = 35805,
@@ -293,7 +290,6 @@ OrangeScrips = {
     },
     {
         className      = "Leatherworker",
-        classId        = 12,
         itemName       = "Rarefied Gargantuaskin Hat",
         itemId         = 44214,
         recipeId       = 35811,
@@ -303,7 +299,6 @@ OrangeScrips = {
     },
     {
         className      = "Weaver",
-        classId        = 13,
         itemName       = "Rarefied Thunderyards Silk Culottes",
         itemId         = 44220,
         recipeId       = 35817,
@@ -313,7 +308,6 @@ OrangeScrips = {
     },
     {
         className      = "Alchemist",
-        classId        = 14,
         itemName       = "Rarefied Claro Walnut Flat Brush",
         itemId         = 44226,
         recipeId       = 35823,
@@ -323,7 +317,6 @@ OrangeScrips = {
     },
     {
         className      = "Culinarian",
-        classId        = 15,
         itemName       = "Rarefied Tacos de Carne Asada",
         itemId         = 44232,
         recipeId       = 35829,
@@ -336,7 +329,6 @@ OrangeScrips = {
 PurpleScrips = {
     {
         className      = "Carpenter",
-        classId        = 8,
         itemName       = "Rarefied Claro Walnut Grinding Wheel",
         itemId         = 44189,
         recipeId       = 35786,
@@ -346,7 +338,6 @@ PurpleScrips = {
     },
     {
         className      = "Blacksmith",
-        classId        = 9,
         itemName       = "Rarefied Ra'Kaznar War Scythe",
         itemId         = 44195,
         recipeId       = 35792,
@@ -356,7 +347,6 @@ PurpleScrips = {
     },
     {
         className      = "Armorer",
-        classId        = 10,
         itemName       = "Rarefied Ra'Kaznar Greaves",
         itemId         = 44201,
         recipeId       = 35798,
@@ -366,7 +356,6 @@ PurpleScrips = {
     },
     {
         className      = "Goldsmith",
-        classId        = 11,
         itemName       = "Rarefied Ra'Kaznar Orrery",
         itemId         = 44207,
         recipeId       = 35804,
@@ -376,7 +365,6 @@ PurpleScrips = {
     },
     {
         className      = "Leatherworker",
-        classId        = 12,
         itemName       = "Rarefied Gargantuaskin Trousers",
         itemId         = 44213,
         recipeId       = 35810,
@@ -386,7 +374,6 @@ PurpleScrips = {
     },
     {
         className      = "Weaver",
-        classId        = 13,
         itemName       = "Rarefied Thunderyards Silk Gloves",
         itemId         = 44219,
         recipeId       = 35816,
@@ -396,7 +383,6 @@ PurpleScrips = {
     },
     {
         className      = "Alchemist",
-        classId        = 14,
         itemName       = "Rarefied Gemdraught of Vitality",
         itemId         = 44225,
         recipeId       = 35822,
@@ -406,7 +392,6 @@ PurpleScrips = {
     },
     {
         className      = "Culinarian",
-        classId        = 15,
         itemName       = "Rarefied Sykon Bavarois",
         itemId         = 36626,
         recipeId       = 34908,
@@ -532,11 +517,7 @@ function EnsureCrafterJob()
         return false
     end
 
-    if GetClassJobId(SelectedRecipe.classId) then
-        return true
-    end
-
-    if not SwitchJob(CrafterClass) or not GetClassJobId(SelectedRecipe.classId) then
+    if not SwitchJob(CrafterClass, JobTimeout) then
         Echo(string.format("Could not switch to the correct gearset for %s..!!", CrafterClass), LogPrefix)
         LogInfo(string.format("%s Could not switch to the correct gearset for %s..!!", LogPrefix, CrafterClass))
         return false
@@ -667,8 +648,7 @@ end
 ----------------
 
 function OpenShop(name, addon)
-    if not WaitForPlayer(LoadTimeout) or IsAddonReady(addon) or IsAddonReady("SelectIconString")
-        or IsAddonReady("SelectYesno") or IsAddonReady("ShopExchangeItemDialog") then
+    if not WaitForPlayer(LoadTimeout) or IsAddonReady(addon) or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") or IsAddonReady("ShopExchangeItemDialog") then
         Echo(string.format("Close any open windows before visiting %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Close any open windows before visiting %s..!!", LogPrefix, name))
         return false
