@@ -2548,23 +2548,24 @@ end
 
 --------------------------------------------------------------------
 
---- Queues a roulette via the global `Instances.DutyFinder` interface.
---- @param dutyId number    the identifier of the roulette to queue. Typically a numeric Duty Finder ID.
---- @return nil
+--- Queues a roulette through Duty Finder
+--- @param dutyId number    the roulette ID
+--- @return boolean sent    true if the queue command was sent
 function DFQueueRoulette(dutyId)
     if not dutyId then
-        LogDebug("[MoLib] QueueRoulette: No dutyId provided.")
-        return
+        LogDebug("[MoLib] DFQueueRoulette: No dutyId provided.")
+        return false
     end
-
-    LogDebug(string.format("[MoLib] QueueRoulette: Requesting dutyId = %s", tostring(dutyId)))
 
     local df = Instances and Instances.DutyFinder
-    if df and df.QueueRoulette then
-        df:QueueRoulette(dutyId)
-    else
-        LogDebug("[MoLib] QueueRoulette: Instances.DutyFinder.QueueRoulette not available.")
+    if not df or not df.QueueRoulette then
+        LogDebug("[MoLib] DFQueueRoulette: Instances.DutyFinder.QueueRoulette not available.")
+        return false
     end
+
+    LogDebug(string.format("[MoLib] DFQueueRoulette: Requesting dutyId = %s", tostring(dutyId)))
+    df:QueueRoulette(dutyId)
+    return true
 end
 
 --------------------------------------------------------------------
