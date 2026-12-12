@@ -56,11 +56,12 @@ configs:
 -------------------
 
 SphereScroll = Config.Get("SphereScroll")
+LogPrefix    = "[MateriaInfuse]"
+
 MateriaToUse = {
     [1] = Config.Get("FirstMateriaToUse"),
     [2] = Config.Get("SecondMateriaToUse")
 }
-LogPrefix    = "[MateriaInfuse]"
 
 ----------------------------
 --    State Management    --
@@ -69,6 +70,16 @@ LogPrefix    = "[MateriaInfuse]"
 ControlHeld = false
 
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
+
+ScrollTimeout   = 10
+InfusionTimeout = 10
+CallbackDelay   = 1
+PollSeconds     = 0.1
+CountTimeout    = 5
 
 -----------------------
 --    Scroll Data    --
@@ -141,9 +152,9 @@ function OnCleanup()
     ReleaseControl()
 end
 
--------------------------
---    Sphere Scroll    --
--------------------------
+-------------------
+--    Prepare    --
+-------------------
 
 function GetScrollId()
     for _, scroll in ipairs(ScrollList) do
@@ -153,9 +164,15 @@ function GetScrollId()
     end
 end
 
+-------------------------
+--    Sphere Scroll    --
+-------------------------
+
 function ReadInfusedCount(scrollId, previousCount)
     if GetItemCount(scrollId) <= 0 then
-        return nil, "Selected Sphere Scroll is missing from inventory."
+        Echo(string.format("Selected Sphere Scroll is missing from inventory..!!"), LogPrefix)
+        LogInfo(string.format("%s Selected Sphere Scroll is missing from inventory..!!", LogPrefix))
+        return nil
     end
 
     if not IsAddonReady("RelicSphereScroll") then
@@ -164,13 +181,16 @@ function ReadInfusedCount(scrollId, previousCount)
         Execute("/send KEY_1")
         ReleaseControl()
 
-        if not WaitForAddon("RelicSphereScroll", 10) then
-            return nil, "Timed out opening the Sphere Scroll."
+        if not WaitForAddon("RelicSphereScroll", ScrollTimeout) then
+            Echo(string.format("Timed out opening the Sphere Scroll..!!"), LogPrefix)
+            LogInfo(string.format("%s Timed out opening the Sphere Scroll..!!", LogPrefix))
+            return nil
         end
     end
 
     -- The player can become available before the displayed count updates.
-    for attempt = 0, 50 do
+    local deadline = os.time() + CountTimeout
+    while true do
         local count = tonumber(GetNodeText("RelicSphereScroll", 1, 2, 10))
         if count and count >= 0 and count <= 75 and count % 1 == 0 then
             if not previousCount or count > previousCount then
@@ -178,34 +198,29 @@ function ReadInfusedCount(scrollId, previousCount)
             end
         end
 
-        if attempt < 50 then
-            Wait(0.1)
+        if os.time() > deadline then
+            break
         end
+
+        Wait(PollSeconds)
     end
 
     if previousCount then
-        return nil, "Could not confirm infusion progress within five seconds. Check the scroll before retrying."
+        Echo(string.format("Could not confirm infusion progress within %d seconds. Check the scroll before retrying..!!", CountTimeout), LogPrefix)
+        LogInfo(string.format("%s Could not confirm infusion progress within %d seconds. Check the scroll before retrying..!!", LogPrefix, CountTimeout))
+        return nil
     end
-    return nil, "Could not read a valid infusion count."
+
+    Echo(string.format("Could not read a valid infusion count..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not read a valid infusion count..!!", LogPrefix))
+    return nil
 end
 
-----------------
---    Main    --
-----------------
+--------------------
+--    Infusion    --
+--------------------
 
-function RunInfusion()
-    local scrollId = GetScrollId()
-    if not scrollId then
-        return false, "Choose a valid Sphere Scroll before starting."
-    end
-
-    for i = 1, 2 do
-        local name = MateriaToUse[i]
-        if type(name) ~= "string" or not ItemIndexMap[name .. " I"] then
-            return false, string.format("Choose a valid materia for option %d.", i)
-        end
-    end
-
+function InfuseMateria(scrollId, itemIndexMap)
     local materiaRange = {
         { itemName = MateriaToUse[1] .. " I",   minRange = 0,  maxRange = 11 },
         { itemName = MateriaToUse[1] .. " II",  minRange = 11, maxRange = 22 },
@@ -216,29 +231,31 @@ function RunInfusion()
         { itemName = MateriaToUse[2] .. " III", minRange = 66, maxRange = 75 }
     }
 
-    local infusedCount, reason = ReadInfusedCount(scrollId)
+    local infusedCount = ReadInfusedCount(scrollId)
     if not infusedCount then
-        return false, reason
+        return false
     end
 
     for _, materia in ipairs(materiaRange) do
-        local itemIndex = ItemIndexMap[materia.itemName]
+        local itemIndex = itemIndexMap[materia.itemName]
 
         while infusedCount >= materia.minRange and infusedCount < materia.maxRange do
-            LogInfo(string.format("%s Infusing %s (Index %d)...", LogPrefix, materia.itemName, itemIndex))
+            LogInfo(string.format("%s Infusing %s (Index %d)..!!", LogPrefix, materia.itemName, itemIndex))
 
             Execute(string.format("/callback RelicSphereScroll true 1 %d", itemIndex))
-            Wait(1)
+            Wait(CallbackDelay)
             Execute("/callback RelicSphereScroll true 2")
-            Wait(1)
+            Wait(CallbackDelay)
 
-            if not WaitForPlayer(10) then
-                return false, "Timed out waiting for infusion to complete."
+            if not WaitForPlayer(InfusionTimeout) then
+                Echo(string.format("Timed out waiting for infusion to complete..!!"), LogPrefix)
+                LogInfo(string.format("%s Timed out waiting for infusion to complete..!!", LogPrefix))
+                return false
             end
 
-            infusedCount, reason = ReadInfusedCount(scrollId, infusedCount)
+            infusedCount = ReadInfusedCount(scrollId, infusedCount)
             if not infusedCount then
-                return false, reason
+                return false
             end
         end
     end
@@ -246,21 +263,46 @@ function RunInfusion()
     return true
 end
 
+----------------
+--    Main    --
+----------------
+
+function RunInfusion()
+    local itemIndexMap = {}
+    for _, item in ipairs(ItemIndex) do
+        itemIndexMap[item.itemName] = item.itemIndex
+    end
+
+    local scrollId = GetScrollId()
+    if not scrollId then
+        Echo(string.format("Choose a valid Sphere Scroll before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Choose a valid Sphere Scroll before starting..!!", LogPrefix))
+        return false
+    end
+
+    for i = 1, 2 do
+        local name = MateriaToUse[i]
+        if type(name) ~= "string" or not itemIndexMap[name .. " I"] then
+            Echo(string.format("Choose a valid materia for option %d..!!", i), LogPrefix)
+            LogInfo(string.format("%s Choose a valid materia for option %d..!!", LogPrefix, i))
+            return false
+        end
+    end
+
+    return InfuseMateria(scrollId, itemIndexMap)
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("Materia Infusion script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s Materia Infusion script completed successfully..!!", LogPrefix))
+end
+
 --=========================== EXECUTION ==========================--
 
-ItemIndexMap = {}
-for _, item in ipairs(ItemIndex) do
-    ItemIndexMap[item.itemName] = item.itemIndex
-end
-
-Success, Reason = RunInfusion()
-if not Success then
-    Echo(string.format("Materia Infusion failed: %s", Reason), LogPrefix)
-    LogInfo(string.format("%s Materia Infusion failed: %s", LogPrefix, Reason))
-    return
-end
-
-Echo("Materia Infusion script completed successfully..!!", LogPrefix)
-LogInfo(string.format("%s Materia Infusion script completed successfully..!!", LogPrefix))
+Finish(RunInfusion())
 
 --============================== END =============================--
