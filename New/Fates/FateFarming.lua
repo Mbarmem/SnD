@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.0
+version: 3.2.1
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones.
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -281,8 +281,6 @@ StepTimeout             = 300
 CombatTimeout           = 1800
 JobTimeout              = 10
 TeleportCooldown        = 5
-CooldownTimeout         = 30
-CastTimeout             = 60
 ContinuationTimeout     = 30
 ResummonChocoboTimeLeft = 180
 MinWait                 = 3
@@ -296,7 +294,6 @@ MenuDelay               = 2
 RetryDelay              = 3
 IdleDelay               = 10
 StuckCheckSeconds       = 10
-TeleportRetryDelay      = 5.001
 ApproachDelay           = 5.002
 CastDelay               = 5.003
 MovementDelay           = 5.004
@@ -315,6 +312,8 @@ MoveToRandomSpot               = false
 InventorySlotsLeft             = 5
 WaitIfBonusBuff                = true
 NumberOfInstances              = 2
+AetheryteRange                 = 40
+CompanyOfficers                = { "Storm Personnel Officer", "Serpent Personnel Officer", "Flame Personnel Officer" }
 RemainingDurabilityToRepair    = 10
 ShouldAutoBuyDarkMatter        = true
 ShouldExtractMateria           = true
@@ -1186,6 +1185,12 @@ function CanStartFarming()
 end
 
 function PrepareFateFarming()
+    if not TravelWithRetry then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
     RotationSingleTargetPreset = PresetName(RotationSingleTargetPreset)
     RotationAoePreset          = PresetName(RotationAoePreset)
     RotationHoldBuffPreset     = PresetName(RotationHoldBuffPreset)
@@ -1883,7 +1888,7 @@ end
 function TeleportToClosestAetheryteToFate(nextFate)
     local aetheryteForClosestFate = GetClosestAetheryteToPoint(nextFate.position, 200)
     if aetheryteForClosestFate ~= nil then
-        return TeleportTo(aetheryteForClosestFate.aetheryteName)
+        return TeleportTo(aetheryteForClosestFate.aetheryteName, SelectedZone.zoneId, aetheryteForClosestFate.position)
     end
     return false
 end
@@ -1904,7 +1909,7 @@ function AcceptTeleportOfferLocation(destinationAetheryte)
             if teleportOfferLocation ~= nil then
                 if string.lower(teleportOfferLocation) == string.lower(destinationAetheryte) then
                     Execute("/callback SelectYesno true 0") -- accept teleport
-                    return
+                    return true
                 else
                     LogInfo(string.format("%s Offer for %s and destination %s are not the same. Declining teleport..!!", LogPrefix, teleportOfferLocation, destinationAetheryte))
                 end
@@ -1917,51 +1922,67 @@ function AcceptTeleportOfferLocation(destinationAetheryte)
     end
 end
 
-function TeleportTo(aetheryteName)
-    AcceptTeleportOfferLocation(aetheryteName)
-    local start = os.time()
-
-    while EorzeaTimeToUnixTime(Instances.Framework.EorzeaTime) - LastTeleportTimeStamp < TeleportCooldown do
-        LogInfo(string.format("%s Too soon since last teleport. Waiting..!!", LogPrefix))
-        Wait(TeleportRetryDelay)
-        if os.time() >= start + CooldownTimeout then
-            RunFailed = true
-            StopScript = true
-            Echo(string.format("Teleport failed: Timeout waiting before cast..!!"), LogPrefix)
-            LogInfo(string.format("%s Teleport failed: Timeout waiting before cast..!!", LogPrefix))
-            return false
-        end
+function CanContinueFateTravel()
+    if StopScript or IsDead() or IsInCombat() then
+        return false
     end
 
-    Execute("/li tp " .. aetheryteName)
-    Wait(TravelPollSeconds)
-    while Svc.Condition[CharacterCondition.casting] do
-        LogInfo(string.format("%s Casting teleport..!!", LogPrefix))
-        Wait(TravelPollSeconds)
-        if os.time() >= start + CastTimeout then
-            RunFailed = true
-            StopScript = true
-            Echo(string.format("Teleport failed: Timeout during cast..!!"), LogPrefix)
-            LogInfo(string.format("%s Teleport failed: Timeout during cast..!!", LogPrefix))
+    if State == CharacterState.moveToFate and CurrentFate and IsPlayerAvailable() and not IsBetweenAreas() then
+        return IsFateActive(CurrentFate.fateObject)
+    end
+
+    return true
+end
+
+function TravelForFate(destination, arrived, travel)
+    StopFatePath()
+    local started = os.time()
+    local success = TravelWithRetry(destination, arrived, LogPrefix, {
+        travel = travel,
+        canContinue = CanContinueFateTravel
+    })
+    if StepDeadline then
+        StepDeadline = StepDeadline + (os.time() - started)
+    end
+    return success
+end
+
+function TeleportTo(aetheryteName, zoneId, position)
+    local function arrived()
+        return IsInZone(zoneId) and (not position or GetDistanceToPointFlat(position) <= AetheryteRange)
+    end
+
+    local function cast(name)
+        if AcceptTeleportOfferLocation(name) then
+            Wait(TravelPollSeconds)
+            return WaitForTeleport(LoadTimeout)
+        end
+
+        local remaining = LastTeleportTimeStamp + TeleportCooldown - os.time()
+        if remaining > 0 then
+            Wait(remaining)
+        end
+
+        if not CanContinueFateTravel() or IsBetweenAreas() or not IsPlayerAvailable() then
             return false
         end
+        return arrived() or Teleport(string.format("tp %s", name))
     end
-    Wait(TravelPollSeconds)
-    while Svc.Condition[CharacterCondition.betweenAreas] do
-        LogInfo(string.format("%s Teleporting..!!", LogPrefix))
-        Wait(TravelPollSeconds)
-        if os.time() >= start + LoadTimeout then
-            RunFailed = true
-            StopScript = true
-            Echo(string.format("Teleport failed: Timeout during zone transition..!!"), LogPrefix)
-            LogInfo(string.format("%s Teleport failed: Timeout during zone transition..!!", LogPrefix))
-            return false
-        end
+
+    if not TravelForFate(aetheryteName, arrived, cast) then
+        return false
     end
-    Wait(TravelPollSeconds)
-    LastTeleportTimeStamp = EorzeaTimeToUnixTime(Instances.Framework.EorzeaTime)
+
+    LastTeleportTimeStamp = os.time()
     HasFlownUpYet = false
     return true
+end
+
+function TravelToFateShard(name, zoneId, shard, target)
+    local range = DistanceBetweenPositions(shard, target) + 10
+    return TravelForFate(name, function()
+        return IsInZone(zoneId) and DistanceToPosition(target) <= range
+    end, Lifestream)
 end
 
 function ChangeInstance()
@@ -1996,7 +2017,7 @@ function ChangeInstance()
             end
         end
         if closestAetheryte ~= nil then
-            TeleportTo(closestAetheryte.aetheryteName)
+            TeleportTo(closestAetheryte.aetheryteName, SelectedZone.zoneId, closestAetheryte.position)
         end
         return
     end
@@ -2035,8 +2056,13 @@ function ChangeInstance()
 
     LogInfo(string.format("%s Transferring to next instance..!!", LogPrefix))
     local nextInstance = (GetZoneInstance() % 2) + 1
-    Execute("/li " .. nextInstance) -- start instance transfer
-    Wait(TravelPollSeconds) -- wait for instance transfer to register
+    local function transferred()
+        return IsInZone(SelectedZone.zoneId) and GetZoneInstance() == nextInstance
+    end
+
+    if not TravelForFate(tostring(nextInstance), transferred, Lifestream) then
+        return
+    end
     State = CharacterState.ready
     SuccessiveInstanceChanges = SuccessiveInstanceChanges + 1
     LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
@@ -2097,7 +2123,7 @@ function FlyBackToAetheryte()
     -- if you get any sort of error while flying back, then just abort and tp back
     if IsAddonReady("_TextError") and GetNodeText("_TextError", 1) == "Your mount can fly no higher." then
         StopFatePath()
-        TeleportTo(closestAetheryte.aetheryteName)
+        TeleportTo(closestAetheryte.aetheryteName, SelectedZone.zoneId, closestAetheryte.position)
         return
     end
 
@@ -2383,7 +2409,7 @@ function MoveToFate()
         return
     end
 
-    if StopScript then
+    if not CanContinueFateTravel() then
         return
     end
 
@@ -2550,7 +2576,7 @@ function AutoBuyGysahlGreens()
     else
         if Svc.ClientState.TerritoryType ~=  129 then
             StopFatePath()
-            TeleportTo("Limsa Lominsa Lower Decks")
+            TeleportTo("Limsa Lominsa Lower Decks", 129)
             return
         else
             local gysahlGreensVendor = { position = Vector3(-62.1, 18.0, 9.4), npcName = "Bango Zango" }
@@ -3079,9 +3105,7 @@ function Ready()
             LogInfo(string.format("%s ERROR: No aetheryte found for selected zone. Cannot teleport. Stopping script..!!", LogPrefix))
             return
         end
-        local teleSuccess = TeleportTo(SelectedZone.aetheryteList[1].aetheryteName)
-        if teleSuccess == false then
-            StopScript = true
+        if not TeleportTo(SelectedZone.aetheryteList[1].aetheryteName, SelectedZone.zoneId) then
             return
         end
         LogInfo(string.format("%s Teleport Back to Farming Zone..!!", LogPrefix))
@@ -3215,14 +3239,14 @@ function ExecuteBicolorExchange()
         end
 
         if Svc.ClientState.TerritoryType ~=  SelectedBicolorExchangeData.zoneId then
-            TeleportTo(SelectedBicolorExchangeData.aetheryteName)
+            TeleportTo(SelectedBicolorExchangeData.aetheryteName, SelectedBicolorExchangeData.zoneId)
             return
         end
 
         if SelectedBicolorExchangeData.miniAethernet ~= nil and DistanceToPosition(SelectedBicolorExchangeData.position) > (DistanceBetweenPositions(SelectedBicolorExchangeData.miniAethernet.position, SelectedBicolorExchangeData.position) + 10) then
             LogInfo(string.format("%s Distance to shopkeep is too far. Using mini aetheryte..!!", LogPrefix))
-            Execute("/li " .. SelectedBicolorExchangeData.miniAethernet.name)
-            Wait(TravelPollSeconds) -- give it a moment to register
+            local shard = SelectedBicolorExchangeData.miniAethernet
+            TravelToFateShard(shard.name, SelectedBicolorExchangeData.zoneId, shard.position, SelectedBicolorExchangeData.position)
             return
         elseif IsAddonReady("TelepotTown") then
             LogInfo(string.format("%s TelepotTown open..!!", LogPrefix))
@@ -3274,7 +3298,7 @@ function ProcessRetainers()
 
         if Svc.ClientState.TerritoryType ~=  129 then
             StopFatePath()
-            TeleportTo("Limsa Lominsa Lower Decks")
+            TeleportTo("Limsa Lominsa Lower Decks", 129)
             return
         end
 
@@ -3313,31 +3337,24 @@ function ProcessRetainers()
     end
 end
 
+function AtCompanyOfficer()
+    for _, name in ipairs(CompanyOfficers) do
+        local officer = Entity.GetEntityByName(name)
+        if officer and officer.Position and DistanceToPosition(officer.Position) <= 10 then
+            return true
+        end
+    end
+    return false
+end
+
 function GrandCompanyTurnIn()
     if GetInventoryFreeSlotCount() <= InventorySlotsLeft then
-        if IPC.Lifestream and IPC.Lifestream.ExecuteCommand then
-            IPC.Lifestream.ExecuteCommand("gc")
-            LogInfo(string.format("%s Executed Lifestream teleport to GC..!!", LogPrefix))
-        else
-            RunFailed = true
-            StopScript = true
-            Echo(string.format("Lifestream IPC not available! Cannot teleport to GC..!!"), LogPrefix)
-            LogInfo(string.format("%s Lifestream IPC not available! Cannot teleport to GC..!!", LogPrefix))
+        if not TravelForFate("Grand Company", AtCompanyOfficer, function()
+            return Lifestream("gc")
+        end) then
             return
         end
-        Wait(TravelPollSeconds)
-        local deadline = os.time() + LoadTimeout
-        while LifestreamIsBusy() or Svc.Condition[CharacterCondition.betweenAreas] do
-            if os.time() >= deadline then
-                RunFailed = true
-                StopScript = true
-                Echo(string.format("Timed out travelling to the Grand Company..!!"), LogPrefix)
-                LogInfo(string.format("%s Timed out travelling to the Grand Company..!!", LogPrefix))
-                return
-            end
-            Wait(ActionDelay)
-        end
-        LogInfo(string.format("%s Lifestream complete, standing at GC NPC..!!", LogPrefix))
+
         if IPC.AutoRetainer and IPC.AutoRetainer.EnqueueInitiation then
             IPC.AutoRetainer.EnqueueInitiation()
             LogInfo(string.format("%s Called AutoRetainer.EnqueueInitiation() for GC handin..!!", LogPrefix))
@@ -3385,7 +3402,7 @@ function RepairFateGear()
             end
 
             if Svc.ClientState.TerritoryType ~=  SelectedZone.zoneId then
-                TeleportTo(SelectedZone.aetheryteList[1].aetheryteName)
+                TeleportTo(SelectedZone.aetheryteList[1].aetheryteName, SelectedZone.zoneId)
                 return
             end
 
@@ -3410,14 +3427,13 @@ function RepairFateGear()
                     Echo(string.format("Out of Dark Matter! Purchasing more from Limsa Lominsa..!!"), LogPrefix)
                     LogInfo(string.format("%s Out of Dark Matter! Purchasing more from Limsa Lominsa..!!", LogPrefix))
                 end
-                TeleportTo("Limsa Lominsa Lower Decks")
+                TeleportTo("Limsa Lominsa Lower Decks", 129)
                 return
             end
 
             local darkMatterVendor = {npcName = "Unsynrael", position = Vector3(-257.71, 16.19, 50.11), wait = 0.08}
             if DistanceToPosition(darkMatterVendor.position) > (DistanceBetweenPositions(hawkersAlleyAethernetShard.position, darkMatterVendor.position) + 10) then
-                Execute("/li Hawkers' Alley")
-                Wait(TravelPollSeconds) -- give it a moment to register
+                TravelToFateShard("Hawkers' Alley", 129, hawkersAlleyAethernetShard.position, darkMatterVendor.position)
             elseif IsAddonReady("TelepotTown") then
                 Execute("/callback TelepotTown false -1")
             elseif DistanceToPosition(darkMatterVendor.position) > 5 then
@@ -3445,14 +3461,13 @@ function RepairFateGear()
     else
         if needsRepair.Count > 0 then
             if Svc.ClientState.TerritoryType ~= 129 then
-                TeleportTo("Limsa Lominsa Lower Decks")
+                TeleportTo("Limsa Lominsa Lower Decks", 129)
                 return
             end
 
             local mender = { npcName = "Alistair", position = Vector3(-246.87, 16.19, 49.83)}
             if DistanceToPosition(mender.position) > (DistanceBetweenPositions(hawkersAlleyAethernetShard.position, mender.position) + 10) then
-                Execute("/li Hawkers' Alley")
-                Wait(TravelPollSeconds) -- give it a moment to register
+                TravelToFateShard("Hawkers' Alley", 129, hawkersAlleyAethernetShard.position, mender.position)
             elseif IsAddonReady("TelepotTown") then
                 Execute("/callback TelepotTown false -1")
             elseif DistanceToPosition(mender.position) > 5 then
