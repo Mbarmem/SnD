@@ -1230,9 +1230,7 @@ function AttemptToTargetClosestFateEnemy()
     local closestTargetDistance = math.maxinteger
     for i = 0, Svc.Objects.Length-1 do
         local obj = Svc.Objects[i]
-        if obj ~= nil and obj.IsTargetable and obj:IsHostile() and
-            not obj.IsDead and EntityWrapper(obj).FateId > 0
-        then
+        if obj ~= nil and obj.IsTargetable and obj:IsHostile() and not obj.IsDead and EntityWrapper(obj).FateId > 0 then
                 local dist = GetDistanceToPoint(obj.Position)
                 if dist < closestTargetDistance then
                     closestTargetDistance = dist
@@ -1552,8 +1550,7 @@ function SelectNextFate()
             if not tempFate.isBlacklistedFate then -- check fate is not blacklisted for any reason
                 if tempFate.isBossFate then
                     LogInfo(string.format("%s Is a boss fate", LogPrefix))
-                    if (tempFate.isSpecialFate and tempFate.fateObject.Progress >= CompletionToJoinSpecialBossFates) or
-                        (not tempFate.isSpecialFate and tempFate.fateObject.Progress >= CompletionToJoinBossFate) then
+                    if (tempFate.isSpecialFate and tempFate.fateObject.Progress >= CompletionToJoinSpecialBossFates) or (not tempFate.isSpecialFate and tempFate.fateObject.Progress >= CompletionToJoinBossFate) then
                         nextFate = SelectNextFateHelper(tempFate, nextFate)
                     else
                         LogInfo(string.format("%s %s", LogPrefix, "Skipping fate #" .. tempFate.fateId .. " " .. tempFate.fateName .. " due to boss fate with not enough progress."))
@@ -3049,8 +3046,7 @@ function ExecuteBicolorExchange()
             return
         end
 
-        if SelectedBicolorExchangeData.miniAethernet ~= nil and
-            GetDistanceToPoint(SelectedBicolorExchangeData.position) > (DistanceBetween(SelectedBicolorExchangeData.miniAethernet.position, SelectedBicolorExchangeData.position) + 10) then
+        if SelectedBicolorExchangeData.miniAethernet ~= nil and GetDistanceToPoint(SelectedBicolorExchangeData.position) > (DistanceBetween(SelectedBicolorExchangeData.miniAethernet.position, SelectedBicolorExchangeData.position) + 10) then
             LogInfo(string.format("%s Distance to shopkeep is too far. Using mini aetheryte.", LogPrefix))
             Execute("/li " .. SelectedBicolorExchangeData.miniAethernet.name)
             Wait(1) -- give it a moment to register
@@ -3490,16 +3486,7 @@ while not StopScript do
         State = CharacterState.dead
         LogInfo(string.format("%s State Change: Dead", LogPrefix))
     elseif not Player.IsMoving then
-        if State ~= CharacterState.unexpectedCombat
-        and State ~= CharacterState.doFate
-        and State ~= CharacterState.waitForContinuation
-        and State ~= CharacterState.collectionsFateTurnIn
-        and Svc.Condition[CharacterCondition.inCombat]
-        and (
-            not InActiveFate()
-            or (InActiveFate() and IsCollectionsFate(nearestFate.Name) and nearestFate.Progress == 100)
-            )
-        then
+        if State ~= CharacterState.unexpectedCombat and State ~= CharacterState.doFate and State ~= CharacterState.waitForContinuation and State ~= CharacterState.collectionsFateTurnIn and Svc.Condition[CharacterCondition.inCombat] and (not InActiveFate() or (InActiveFate() and IsCollectionsFate(nearestFate.Name) and nearestFate.Progress == 100)) then
             State = CharacterState.unexpectedCombat
             LogInfo(string.format("%s State Change: UnexpectedCombat", LogPrefix))
         end
@@ -3509,11 +3496,7 @@ while not StopScript do
 
     if WaitingForFateRewards ~= nil then
         local state = WaitingForFateRewards.fateObject and WaitingForFateRewards.fateObject.State or nil
-        if WaitingForFateRewards.fateObject == nil
-            or state == nil
-            or state == FateState.Ended
-            or state == FateState.Failed
-        then
+        if WaitingForFateRewards.fateObject == nil or state == nil or state == FateState.Ended or state == FateState.Failed then
             local msg = "WaitingForFateRewards.fateObject is nil or fate state (" .. tostring(state) .. ") indicates fate is finished for fateId: " .. tostring(WaitingForFateRewards.fateId) .. ". Clearing it."
             LogInfo(string.format("%s %s", LogPrefix, msg))
             if EchoLevel == "all" then
@@ -3528,10 +3511,7 @@ while not StopScript do
             end
         end
     end
-    if not (Svc.Condition[CharacterCondition.betweenAreas]
-        or Svc.Condition[CharacterCondition.occupiedMateriaExtractionAndRepair]
-        or IPC.Lifestream.IsBusy())
-        then
+    if not (Svc.Condition[CharacterCondition.betweenAreas] or Svc.Condition[CharacterCondition.occupiedMateriaExtractionAndRepair] or IPC.Lifestream.IsBusy()) then
             State()
     end
     Wait(0.25)
