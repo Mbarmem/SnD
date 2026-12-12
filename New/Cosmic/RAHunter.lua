@@ -266,11 +266,7 @@ function OpenCruisingwayMenu()
         Execute("/callback Talk true 0")
         Wait(TalkAdvanceDelay)
 
-        if WaitUntil(function()
-            return not IsAddonReady("Talk")
-                or IsAddonReady("SelectString")
-                or IsAddonReady("WKSPlanetSelect")
-        end, 3, AddonPollInterval) and not IsAddonReady("Talk") then
+        if WaitUntil(function() return not IsAddonReady("Talk") or IsAddonReady("SelectString") or IsAddonReady("WKSPlanetSelect") end, 3, AddonPollInterval) and not IsAddonReady("Talk") then
             break
         end
     end
@@ -280,9 +276,7 @@ function OpenCruisingwayMenu()
     end
 
     -- Select travel option.
-    if not WaitUntil(function()
-        return IsAddonReady("SelectString") or IsAddonReady("WKSPlanetSelect")
-    end, 10, AddonPollInterval) then
+    if not WaitUntil(function() return IsAddonReady("SelectString") or IsAddonReady("WKSPlanetSelect") end, 10, AddonPollInterval) then
         LogInfo(string.format("%s SelectString did not appear.", LogPrefix))
         return false
     end
