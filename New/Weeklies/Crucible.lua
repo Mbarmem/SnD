@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.2
+version: 1.3.3
 description: Crucible - Boards 1 to 5 through CaZo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -91,7 +91,7 @@ Aetheryte     = "Bentbranch Meadows"
 function EnableRunCollection()
     local success, reason = StartCollection(EnableCollection, {
         unload  = "BossMod",
-        waitFor = { "RotationSolver", "BossModReborn" },
+        waitFor = { "RotationSolver", "BossModReborn", "Lifestream" },
         timeout = LoadTimeout,
     })
 
@@ -154,13 +154,9 @@ end
 ----------------
 
 function GoToCentralShroud()
-    if not IsInZone(CentralShroud) then
-        Teleport(Aetheryte)
-    end
-
-    if not IsInZone(CentralShroud) then
-        Echo(string.format("Could not teleport to %s..!!", Aetheryte), LogPrefix)
-        LogInfo(string.format("%s Could not teleport to %s..!!", LogPrefix, Aetheryte))
+    if not TravelWithRetry(Aetheryte, CentralShroud, LogPrefix, { attempts = 3, readyTimeout = LoadTimeout }) then
+        Echo(string.format("Could not reach %s..!!", Aetheryte), LogPrefix)
+        LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, Aetheryte))
         return false
     end
 
@@ -276,6 +272,12 @@ end
 ----------------
 
 function RunCrucible()
+    if not TravelWithRetry then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
     LogInfo(string.format("%s Starting Crucible boards %d-%d..!!", LogPrefix, FirstBoard, LastBoard))
 
     if not WaitForPlayer(LoadTimeout) then
