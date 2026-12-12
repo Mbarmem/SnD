@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
-description: Dungeon Farm for Levelling  - A barebones script
+version: 2.0.2
+description: Dungeon Farm for Levelling - A barebones script
 plugin_dependencies:
 - AutoDuty
 - Automaton
@@ -24,7 +24,7 @@ configs:
     min: 1
     max: 100
   MaxRunsPerTier:
-    description: Limits the number of dungeon runs per tier.
+    description: Runs per job each cycle. Stops if a job exceeds three times this many runs without a level gain.
     default: 10
     min: 1
     max: 100
@@ -33,7 +33,7 @@ configs:
     default: false
   Food:
     description: The food item to consume for extra experience gain.
-    default: Apple Juice <hq>
+    default: "Apple Juice <hq>"
 
 [[End Metadata]]
 --]=====]
@@ -50,7 +50,26 @@ UseFood          = Config.Get("UseFood")
 Food             = Config.Get("Food")
 LogPrefix        = "[LevelFarmer]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+Started           = false
+RotationStarted   = false
+RestoreYesAlready = false
+FoodItemId        = nil
+FoodHq            = false
+
 --============================ CONSTANT ==========================--
+
+---------------
+--    Run    --
+---------------
+
+LoadTimeout  = 90
+EntryTimeout = 300
+DutyTimeout  = 90 * 60
+PollSeconds  = 1
 
 ----------------
 --    Jobs    --
@@ -215,313 +234,333 @@ Dungeons = {
 
 --=========================== FUNCTIONS ==========================--
 
-function GetLevel()
-    return tonumber(Player.Job.Level)
-end
+-------------------
+--    Cleanup    --
+-------------------
 
-function ReachedStopCap(level)
-    return level >= StopAtLevel
-end
-
-function BestRunnableDungeonIndex(level)
-    local best = 0
-
-    for i, d in ipairs(Dungeons) do
-        if level >= (d.dutyLevel or 1) then
-            best = i
-        else
-            break
+function StopDungeon()
+    if Started then
+        Started = false
+        if AutoDutyIsRunning() then
+            AutoDutyStop()
         end
     end
 
-    if best == 0 then
-        return nil
+    if RotationStarted then
+        RotationStarted = false
+        Execute("/rotation off")
     end
-    return best
 end
 
-function TierForLevel(level)
-    for i, d in ipairs(Dungeons) do
-        local lo = d.dutyLevel or 1
-        local hi = (Dungeons[i+1] and Dungeons[i+1].dutyLevel) or math.huge
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    StopDungeon()
 
-        if level >= lo and level < hi then
-            return i, lo, hi
+    if RestoreYesAlready then
+        RestoreYesAlready = false
+        SetYesAlready(false)
+    end
+end
+
+-------------------
+--    Prepare    --
+-------------------
+
+function PrepareFood()
+    if not UseFood or not Food or Food:match("^%s*$") then
+        return
+    end
+
+    local name = Food:lower():match("^%s*(.-)%s*$")
+    FoodHq = name:match("<hq>$") ~= nil
+    name = name:gsub("%s*<hq>$", "")
+
+    local items = Excel.GetSheet("Item")
+    if items then
+        for id = 1, items.Count - 1 do
+            local item = items:GetRow(id)
+            if item and tostring(item.Name):lower() == name then
+                FoodItemId = item.RowId
+                return
+            end
         end
     end
 
-    if level < (Dungeons[1].dutyLevel or 1) then
-        return nil, nil, nil
-    else
-        return #Dungeons, Dungeons[#Dungeons].dutyLevel or 1, math.huge
+    LogInfo(string.format("%s Could not find %s. Skipping food..!!", LogPrefix, Food))
+end
+
+function FoodCheck()
+    if not FoodItemId or (HasStatusId(48) and GetStatusTimeRemaining(48) >= 1500) then
+        return
+    end
+
+    local count = FoodHq and Inventory.GetHqItemCount(FoodItemId) or Inventory.GetItemCount(FoodItemId)
+    if count > 0 then
+        LogInfo(string.format("%s Using %s.", LogPrefix, Food))
+        Execute(string.format("/item %s", Food))
+        Wait(1)
     end
 end
 
-function ConfirmGearPrompt(timeout)
-    timeout = timeout or 1
-    if WaitForAddon("SelectYesno", timeout) then
+function ConfirmGearPrompt()
+    if WaitForAddon("SelectYesno", 1) then
         Execute("/callback SelectYesno true 0")
         Wait(0.5)
-        return true
     end
-    return false
+end
+
+function GetJobGearset(job)
+    if not job or not job.id or job.id < 1 then
+        return
+    end
+
+    -- Gearset commands use slot numbers starting at 1. SND uses zero-based indices.
+    local gearset = Player.GetGearset(job.id - 1)
+    if not gearset or not gearset.IsValid then
+        return
+    end
+
+    local classJob = Player.GetJob(gearset.ClassJob)
+    if not classJob or classJob.Name:lower() ~= job.name:lower() then
+        return
+    end
+
+    return gearset, tonumber(classJob.Level)
+end
+
+function MatchesGearset(active, gearset)
+    return active and active.IsValid and active.ClassJob == gearset.ClassJob and active.Name == gearset.Name and active.BannerIndex == gearset.BannerIndex
+end
+
+function IsUniqueGearset(gearset)
+    local matches = 0
+    local sets = Player.Gearsets:GetEnumerator()
+    while sets:MoveNext() do
+        if MatchesGearset(sets.Current, gearset) then
+            matches = matches + 1
+        end
+    end
+
+    return matches == 1
+end
+
+function IsJobGearActive(job)
+    local gearset = GetJobGearset(job)
+    return gearset and GetClassJobId(gearset.ClassJob) and MatchesGearset(Player.Gearset, gearset)
+end
+
+function CanPrepareJob()
+    return not IsBoundByDuty() and not IsBetweenAreas() and not IsInDutyQueue() and not AutoDutyIsRunning()
 end
 
 function UpdateJobGear(job)
-    if not job or not job.id then
+    if not CanPrepareJob() then
         return false
     end
 
-    while IsBetweenAreas() or IsBoundByDuty() do
-        Wait(0.5)
+    local gearset = GetJobGearset(job)
+    if not gearset or not IsUniqueGearset(gearset) then
+        return false
     end
 
     Execute(string.format("/gs change %d", job.id))
     ConfirmGearPrompt()
     Wait(1.5)
 
-    local currentJobName = Player.Job.Name
-
-    if currentJobName:lower() ~= job.name:lower() then
-        LogInfo(string.format("%s [SKIP] ID #%d is %s, expected %s. Gear update aborted for safety.", LogPrefix, job.id, currentJobName, job.name))
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsJobGearActive(job) then
         return false
     end
-
-    LogInfo(string.format("%s [MATCH] Updating gear for %s...", LogPrefix, job.name))
 
     Execute("/equiprecommended")
     ConfirmGearPrompt()
 
+    if not CanPrepareJob() or not IsJobGearActive(job) then
+        return false
+    end
+
     Execute(string.format("/gs save %d", job.id))
     ConfirmGearPrompt()
-    LogInfo(string.format("%s [SUCCESS] %s (Set #%d) updated and saved.", LogPrefix, job.name, job.id))
-
     Wait(1)
-    return true
-end
-
-function RunDungeon(d, job)
-    LogInfo(string.format("%s Run → %s (Lv %d+) Mode:%s", LogPrefix, d.Name, d.dutyLevel, d.dutyMode))
-
-    UpdateJobGear(job)
-    Wait(1)
-    Repair(20)
-    Wait(1)
-    FoodCheck()
-    Wait(1)
-
-    AutoDutyConfig("Meta.DutyModeEnum", d.dutyMode)
-    AutoDutyRun(d.dutyId, 1, true)
-    Execute("/rotation auto")
-    WaitForCondition("BoundByDuty", true)
-
-    repeat
-        Wait(1)
-    until not AutoDutyIsRunning()
-    WaitForPlayer()
-end
-
-function AdvanceLeaderToNextCeiling(job)
-    if not UpdateJobGear(job) then
-        return
-    end
-    WaitForPlayer()
-
-    local level = GetLevel()
-    if ReachedStopCap(level) then
-        return
-    end
-
-    local curIdx = TierForLevel(level)
-    if not curIdx then
-        return
-    end
-
-    local goal = math.min(StopAtLevel, NextCeilingFromLevel(level))
-    if level >= goal then
-        return
-    end
-
-    LogInfo(string.format("%s [Leader] %s advancing from Lv %d to next ceiling Lv %d", LogPrefix, job.name, level, goal))
-
-    local runs = 0
-    while true do
-        level = GetLevel()
-        if ReachedStopCap(level) or level >= goal then
-            LogInfo(string.format("%s [Leader] %s reached goal Lv %d", LogPrefix, job.name, level))
-            break
-        end
-
-        local idx = BestRunnableDungeonIndex(level)
-        if not idx then
-            LogInfo(string.format("%s [Leader] %s Lv %d below lowest dungeon (%d). Stop leader advance.", LogPrefix, job.name, level, Dungeons[1].dutyLevel))
-            break
-        end
-
-        RunDungeon(Dungeons[idx], job)
-
-        runs = runs + 1
-        if runs >= MaxRunsPerTier then
-            LogInfo(string.format("%s [Leader] Safety break after %d runs.", LogPrefix, runs))
-            break
-        end
-    end
+    return IsJobGearActive(job)
 end
 
 function ScanLevels()
-    local levels = {}
-    LogInfo(string.format("%s Starting full job/gear scan...", LogPrefix))
+    local levels  = {}
+    local minimum = StopAtLevel
+    local skipped = {}
 
     for _, job in ipairs(Jobs) do
-        if UpdateJobGear(job) then
-            local lv = GetLevel()
-            levels[job.name] = lv
-            LogInfo(string.format("%s [Scan] %s → Lv %d", LogPrefix, job.name, lv))
+        local gearset, level = GetJobGearset(job)
+        if not level or level < Dungeons[1].dutyLevel or not IsUniqueGearset(gearset) then
+            table.insert(skipped, job.name)
         else
-            levels[job.name] = 0
+            levels[job.name] = level
+            minimum = math.min(minimum, level)
         end
     end
-    return levels
+
+    return levels, minimum, skipped
 end
 
-function NextCeilingFromLevel(level)
-    for _, d in ipairs(Dungeons) do
-        if d.dutyLevel > level then
-            return d.dutyLevel
+function GetDungeon(level)
+    local dungeon
+    for _, entry in ipairs(Dungeons) do
+        if entry.dutyLevel > level then
+            return dungeon, math.min(entry.dutyLevel, StopAtLevel)
         end
+        dungeon = entry
     end
-    return StopAtLevel
+
+    return dungeon, StopAtLevel
 end
 
-function FoodCheck()
-    if not UseFood then
-        return
-    end
+----------------
+--    Main    --
+----------------
 
-    if not HasStatusId(48) or GetStatusTimeRemaining(48) < 1500 then
-        local foodForExp = GetItemCount(4747)
-        if Food ~= "" and foodForExp and foodForExp > 1 then
-            LogInfo(string.format("%s Using %s for this cycle", LogPrefix, Food))
-            Execute(string.format("/item %s", Food))
+function WaitForDutyState(inDuty, timeout, zoneId)
+    local deadline = os.time() + timeout
+    repeat
+        if inDuty and IsBoundByDuty() and not IsBetweenAreas() and IsInZone(zoneId) then
+            return true
+        elseif not inDuty and not IsBoundByDuty() and not AutoDutyIsRunning() and not IsBetweenAreas() then
+            return true
         end
-    end
+        Wait(PollSeconds)
+    until os.time() >= deadline
+
+    return false
 end
 
---=========================== EXECUTION ==========================--
+function RunDungeon(dungeon, job)
+    if not UpdateJobGear(job) then
+        return false, string.format("Could not confirm %s gearset %d.", job.name, job.id)
+    end
 
-do
+    Repair(20)
+    FoodCheck()
+
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsJobGearActive(job) then
+        return false, string.format("Could not confirm readiness for %s.", job.name)
+    end
+
+    LogInfo(string.format("%s Starting %s on %s.", LogPrefix, dungeon.Name, job.name))
+    AutoDutyConfig("Meta.DutyModeEnum", dungeon.dutyMode)
+    Started = true
+    AutoDutyRun(dungeon.dutyId, 1, true)
+
+    if not WaitForDutyState(true, EntryTimeout, dungeon.dutyId) then
+        return false, string.format("Timed out entering %s.", dungeon.Name)
+    end
+
+    RotationStarted = true
+    Execute("/rotation auto")
+
+    if not WaitForDutyState(false, DutyTimeout) then
+        return false, string.format("Timed out leaving %s.", dungeon.Name)
+    end
+
+    StopDungeon()
+    if not WaitForPlayer(LoadTimeout) or not IsJobGearActive(job) then
+        return false, string.format("Could not confirm %s after %s.", job.name, dungeon.Name)
+    end
+
+    return true
+end
+
+function TrackJobProgress(progress, jobName, level, current)
+    local record = progress[jobName]
+    if not record or level > record.level then
+        record = { level = level, runs = 0 }
+        progress[jobName] = record
+    end
+
+    if current > record.level then
+        record.level = current
+        record.runs  = 0
+    else
+        record.runs = record.runs + 1
+    end
+
+    return record.runs
+end
+
+function RunLevelFarmer()
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() then
+        return false, "Player unavailable or a duty is already active."
+    end
+
+    local progress = {}
+    local runLimit = 3 * MaxRunsPerTier
+
     while true do
-        local levels   = ScanLevels()
-        local maxLv    = 0
-        local minLv    = math.huge
-        local minJob   = nil -- This will now store the full job object
-        local allAtCap = true
+        local levels, minimum, skipped = ScanLevels()
+        if minimum >= StopAtLevel then
+            if not next(levels) then
+                return false, "No runnable jobs. Check the gearsets and minimum dungeon level."
+            end
+            return true, nil, skipped
+        end
+
+        if not next(progress) then
+            PrepareFood()
+        end
 
         if not IsYesAlreadyRunning() then
-            LogInfo(string.format("%s Enabling YesAlready", LogPrefix))
+            RestoreYesAlready = true
             SetYesAlready(true)
             Wait(1)
         end
 
-        -- Fix 1: Loop through job objects instead of strings
+        local _, target = GetDungeon(minimum)
         for _, job in ipairs(Jobs) do
-            local lv = levels[job.name] or 1
-
-            if lv > maxLv then
-                maxLv = lv
-            end
-
-            if lv < minLv then
-                minLv  = lv
-                minJob = job -- Store the object
-            end
-
-            if lv < StopAtLevel then
-                allAtCap = false
-            end
-        end
-
-        if allAtCap then
-            break
-        end
-
-        local TargetLevel = math.min(StopAtLevel, NextCeilingFromLevel(minLv))
-        TargetLevel = math.max(TargetLevel, minLv + 1)
-        LogInfo(string.format("%s TargetLevel for this cycle → %d", LogPrefix, TargetLevel))
-
-        local allAtTarget = true
-        for _, job in ipairs(Jobs) do
-            if (levels[job.name] or 1) < TargetLevel then
-                allAtTarget = false
-                break
-            end
-        end
-
-        if (not allAtCap) and allAtTarget then
-            local leader = minJob
-            if leader then
-                LogInfo(string.format("%s All jobs >= Lv %d. Advancing leader: %s", LogPrefix, TargetLevel, leader.name))
-                -- Fix 2: Passing the leader object so it can use leader.id
-                AdvanceLeaderToNextCeiling(leader)
-                goto cycle_end
-            end
-        end
-
-        -- Fix 3: Updated loop to use job object properties
-        for _, job in ipairs(Jobs) do
-            -- Use the ID to change gearsets correctly
-            if not UpdateJobGear(job) then
-                goto next_job
-            end
-            WaitForPlayer()
-
-            local level = GetLevel()
-            LogInfo(string.format("%s === Job: %s ===", LogPrefix, job.name))
-
-            if ReachedStopCap(level) or level >= TargetLevel then
-                LogInfo(string.format("%s %s meets target/cap. Skipping.", LogPrefix, job.name))
-                goto next_job
-            end
-
-            local curIdx = select(1, TierForLevel(level))
-            if not curIdx then
-                LogInfo(string.format("%s %s Lv %d below first dungeon. Skipping.", LogPrefix, job.name, level))
-                goto next_job
-            end
-
-            local runs = 0
-            while true do
-                level = GetLevel()
-
-                if ReachedStopCap(level) or level >= TargetLevel then
-                    goto next_job
+            local level = levels[job.name]
+            local runs  = 0
+            while level and level < target and runs < MaxRunsPerTier do
+                local dungeon = GetDungeon(level)
+                local success, reason = RunDungeon(dungeon, job)
+                if not success then
+                    return false, reason
                 end
-
-                local idx = BestRunnableDungeonIndex(level)
-                if not idx then
-                    goto next_job
-                end
-
-                local dungeon = Dungeons[idx]
-                -- Fix 4: Pass the whole job object to RunDungeon so it can save via ID
-                RunDungeon(dungeon, job)
 
                 runs = runs + 1
-                if runs >= MaxRunsPerTier then
-                    LogInfo(string.format("%s Safety break: MaxRunsPerTier. Next job.", LogPrefix))
-                    goto next_job
+                local current = tonumber(Player.Job.Level)
+                if not current then
+                    return false, string.format("Could not read the level for %s.", job.name)
                 end
+
+                LogInfo(string.format("%s %s run %d/%d completed at level %d.", LogPrefix, job.name, runs, MaxRunsPerTier, current))
+                local stalledRuns = TrackJobProgress(progress, job.name, level, current)
+                if stalledRuns > runLimit then
+                    return false, string.format("%s completed %d runs without gaining a level. Check the duty results.", job.name, stalledRuns)
+                end
+
+                level = current
             end
-
-            ::next_job::
         end
-
-        ::cycle_end::
-        Wait(2)
     end
 end
 
-Echo(string.format("Level Farmer script completed successfully..!!"), LogPrefix)
-LogInfo(string.format("%s Level Farmer script completed successfully..!!", LogPrefix))
+function Finish(success, reason, skipped)
+    OnCleanup()
+
+    if not success then
+        Echo(string.format("Level Farmer stopped: %s", reason), LogPrefix)
+        LogInfo(string.format("%s Level Farmer stopped: %s", LogPrefix, reason))
+        return
+    end
+
+    local message = "Level Farmer script completed successfully..!!"
+    if #skipped > 0 then
+        message = string.format("%s Skipped jobs -> %s", message, table.concat(skipped, ", "))
+    end
+
+    Echo(message, LogPrefix)
+    LogInfo(string.format("%s %s", LogPrefix, message))
+end
+
+--=========================== EXECUTION ==========================--
+
+Finish(RunLevelFarmer())
 
 --============================== END =============================--
