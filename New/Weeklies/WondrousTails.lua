@@ -1,16 +1,37 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.1
-description: Wondrous Tails Doer - A barebones script for weeklies
-plugin_dependencies:
-- Lifestream
-- vnavmesh
+version: 2.4.0
+description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
   type: unknown
 configs:
+  EnableCollection:
+    description: Collection with AutoDuty, RotationSolver and BossModReborn to enable during the run.
+    default: "Weeklies"
+  JournalOnly:
+    description: Get or exchange the journal at Khloe without switching jobs or queuing duties.
+    default: false
+  ApproachDistance:
+    description: In solo trials, approach to this many yalms from the enemy hitbox if combat has not started. Set to 0 to disable movement.
+    default: 2
+    min: 0
+    max: 25
+  EngageTimeout:
+    description: Seconds to allow a solo trial to enter combat before leaving and skipping it.
+    default: 60
+    min: 20
+    max: 300
+  TimeoutMinutes:
+    description: Maximum minutes inside each duty, including combat and cutscenes.
+    default: 30
+    min: 5
+    max: 90
+  WeeklyBlacklist:
+    description: Remember failures after duty entry for this character until Tuesday at 08:00 UTC. Disable to skip failures only during this run. Entry timeouts always apply to this run only.
+    default: true
   Job:
     description: Job to switch to before the run, by gearset or job name as shown in the game. Leave empty to stay on the current job.
     default: "Warrior"
@@ -24,26 +45,68 @@ configs:
 --    General    --
 -------------------
 
-Job         = Config.Get("Job")
-Collection  = "Weeklies"
-WaitPlugins = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready" }
-LogPrefix   = "[WondrousTails]"
+EnableCollection = Config.Get("EnableCollection")
+JournalOnly      = Config.Get("JournalOnly")
+ApproachDistance = Config.Get("ApproachDistance")
+EngageTimeout    = Config.Get("EngageTimeout")
+TimeoutMinutes   = Config.Get("TimeoutMinutes")
+WeeklyBlacklist  = Config.Get("WeeklyBlacklist")
+Job              = Config.Get("Job")
+LogPrefix        = "[WondrousTails]"
 
-Khloe        = {
-    X        = -19.97,
-    Y        = 211.0,
-    Z        = 0.53,
-    Name     = "Khloe Aliapoh"
-}
+----------------------------
+--    State Management    --
+----------------------------
+
+Started         = false
+WaitingForEntry = false
+Moving          = false
+PreviousMode    = nil
+PreviousSync    = nil
+RotationStarted = false
+ApproachTarget  = nil
+FailedDuties    = {}
+EntryTimeouts   = {}
+BlacklistPath   = nil
+BlacklistWeek   = nil
 
 --============================ CONSTANT ==========================--
 
-----------------
---    Data    --
-----------------
+-------------------
+--    Timings    --
+-------------------
 
-WonderousTailsDuties = {
-    { -- type 0: extreme trials
+LoadTimeout     = 90
+JobTimeout      = 10
+TalkTimeout     = 60
+EntryTimeout    = 300
+PullDelay       = 10
+PullInterval    = 5
+ApproachPoll    = 0.2
+RecoveryTimeout = 45
+ResetOffsetUtc  = 5 * 86400 + 8 * 3600
+SecondsPerWeek  = 7 * 86400
+ExitTimeout     = 90
+JournalTimeout  = 10
+PollSeconds     = 1
+
+---------------
+--    Run    --
+---------------
+
+RotationStatus = "RotationSolverReborn.AutorotationActive"
+WaitPlugins    = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready", "Lifestream", "vnavmesh" }
+Idyllshire     = 478
+Khloe          = { Name = "Khloe Aliapoh", X = -19.97, Y = 211.0, Z = 0.53 }
+MaxStickers    = 9
+LastEntry      = 12
+
+------------------
+--    Duties    --
+------------------
+
+WondrousTailsDuties = {
+    [0] = { -- extreme trials
         { instanceId = 20010, dutyId = 297,  dutyName = "The Howling Eye (Extreme)",               minLevel = 50 },
         { instanceId = 20009, dutyId = 296,  dutyName = "The Navel (Extreme)",                     minLevel = 50 },
         { instanceId = 20008, dutyId = 295,  dutyName = "The Bowl of Embers (Extreme)",            minLevel = 50 },
@@ -60,7 +123,6 @@ WonderousTailsDuties = {
         { instanceId = 20042, dutyId = 577,  dutyName = "Containment Bay P1T6 (Extreme)",          minLevel = 60 },
         { instanceId = 20044, dutyId = 638,  dutyName = "Containment Bay Z1T9 (Extreme)",          minLevel = 60 },
         { instanceId = 20049, dutyId = 720,  dutyName = "Emanation (Extreme)",                     minLevel = 70 },
-        { instanceId = 20056, dutyId = 779,  dutyName = "The Minstrel's Ballad: Tsukuyomi's Pain", minLevel = 70 },
         { instanceId = 20058, dutyId = 811,  dutyName = "Hells' Kier (Extreme)",                   minLevel = 70 },
         { instanceId = 20054, dutyId = 762,  dutyName = "The Great Hunt (Extreme)",                minLevel = 70 },
         { instanceId = 20061, dutyId = 825,  dutyName = "The Wreath of Snakes (Extreme)",          minLevel = 70 },
@@ -80,12 +142,10 @@ WonderousTailsDuties = {
         { instanceId = 20090, dutyId = 1141, dutyName = "The Voidcast Dais (Extreme)",             minLevel = 90 },
         { instanceId = 20092, dutyId = 1169, dutyName = "The Abyssal Fracture (Extreme)",          minLevel = 90 }
     },
-    {                                                                      -- type 1: expansion cap dungeons
+    [1] = { -- expansion cap dungeons
         { dutyName = "Dungeons (Lv. 100)", dutyId = 1266, minLevel = 100 } -- Underkeep
     },
-    2,
-    3,
-    { -- type 4: normal raids
+    [4] = { -- normal raids
         { dutyName = "Binding Coil of Bahamut", dutyId = 241, minLevel = 50 },
         { dutyName = "Second Coil of Bahamut",  dutyId = 355, minLevel = 50 },
         { dutyName = "Final Coil of Bahamut",   dutyId = 193, minLevel = 50 },
@@ -98,206 +158,834 @@ WonderousTailsDuties = {
         { dutyName = "Eden's Gate",             dutyId = 849, minLevel = 80 },
         { dutyName = "Eden's Verse",            dutyId = 903, minLevel = 80 },
         { dutyName = "Eden's Promise",          dutyId = 943, minLevel = 80 }, -- Eden's Promise: Litany
-        -- { dutyName="AAC Light-heavyweight M1 or M2", dutyId=1225, minLevel=100 },
-        -- { dutyName="AAC Light-heavyweight M3 or M4", dutyId=1229, minLevel=100 }
     },
-    {                                                                                            -- type 5: leveling dungeons
-        { dutyName = "Leveling Dungeons (Lv. 1-49)",              dutyId = 1331, minLevel = 15 }, -- The Aurum Vale (Duty Support remake; was 172)
-        { dutyName = "Leveling Dungeons (Lv. 51-59/61-69/71-79)", dutyId = 1366, minLevel = 51 }, -- The Dusk Vigil (Duty Support remake; was 434)
-        { dutyName = "Leveling Dungeons (Lv. 81-89/91-99)",       dutyId = 952, minLevel = 81 }, -- The Tower of Zot
+    [5] = { -- leveling dungeons
+        { dutyName = "Leveling Dungeons (Lv. 1-49)",              dutyId = 1331, minLevel = 15 }, -- The Aurum Vale (Duty Support remake, was 172)
+        { dutyName = "Leveling Dungeons (Lv. 51-59/61-69/71-79)", dutyId = 1366, minLevel = 51 }, -- The Dusk Vigil (Duty Support remake, was 434)
+        { dutyName = "Leveling Dungeons (Lv. 81-89/91-99)",       dutyId = 952,  minLevel = 81 }, -- The Tower of Zot
     },
-    {                                                                                            -- type 6: expansion cap dungeons
+    [6] = { -- expansion cap dungeons
         { dutyName = "High-level Dungeons (Lv. 50 & 60)", dutyId = 362,  minLevel = 50 },        -- Brayflox Longstop (Hard)
         { dutyName = "High-level Dungeons (Lv. 70 & 80)", dutyId = 1146, minLevel = 70 },        -- Ala Mhigo
         { dutyName = "High-level Dungeons (Lv. 90)",      dutyId = 973,  minLevel = 90 },        -- The Dead Ends
-
     },
-    {                                                                                          -- type 7: ex trials
+    [7] = { -- ex trials
         { instanceId = 20008, dutyId = 295, dutyName = "Trials (Lv. 50-60)",  minLevel = 50 }, -- Bowl of Embers
         { instanceId = 20049, dutyId = 720, dutyName = "Trials (Lv. 70-100)", minLevel = 70 }  -- Emanation
     },
-    { -- type 8: alliance raids
-
-    },
-    { -- type 9: normal raids
+    [9] = { -- normal raids
         { dutyName = "Normal Raids (Lv. 50-60)", dutyId = 241, minLevel = 50 },
         { dutyName = "Normal Raids (Lv. 70-80)", dutyId = 693, minLevel = 70 },
     },
-    Blacklisted = {
-        {                                                                                                              -- 0
-            { instanceId = 20052, dutyId = 758, dutyName = "The Jade Stoa (Extreme)",                 minLevel = 70 }, -- cannot solo double tankbuster vuln
-            { instanceId = 20047, dutyId = 677, dutyName = "The Pool of Tribute (Extreme)",           minLevel = 70 }, -- cannot solo active time maneuver
-            { instanceId = 20056, dutyId = 779, dutyName = "The Minstrel's Ballad: Tsukuyomi's Pain", minLevel = 70 }  -- cannot solo meteors
-        },
-        {},                                                                                                            -- 1
-        {},                                                                                                            -- 2
-        {                                                                                                              -- 3
-            { dutyName = "Treasure Dungeons" }
-        },
-        { -- 4
-            { dutyName = "Alliance Raids (A Realm Reborn)",      dutyId = 174 },
-            { dutyName = "Alliance Raids (Heavensward)",         dutyId = 508 },
-            { dutyName = "Alliance Raids (Stormblood)",          dutyId = 734 },
-            { dutyName = "Alliance Raids (Shadowbringers)",      dutyId = 882 },
-            { dutyName = "Alliance Raids (Endwalker)",           dutyId = 1054 },
-            { dutyName = "Asphodelos= First to Fourth Circles",  dutyId = 1002 },
-            { dutyName = "Abyssos= Fifth to Eighth Circles",     dutyId = 1081 },
-            { dutyName = "Anabaseios= Ninth to Twelfth Circles", dutyId = 1147 }
-        }
-    }
+}
+
+---------------------
+--    Blacklist    --
+---------------------
+
+Blacklisted = {
+    [0] = {
+        [20052] = true, -- The Jade Stoa
+        [20047] = true, -- The Pool of Tribute
+        [20056] = true, -- Tsukuyomi's Pain
+    },
+    [3] = { ["Treasure Dungeons"] = true },
+    [4] = {
+        ["Asphodelos: First to Fourth Circles"]  = true,
+        ["Abyssos: Fifth to Eighth Circles"]     = true,
+        ["Anabaseios: Ninth to Twelfth Circles"] = true,
+    },
+    [8] = {
+        ["Alliance Raids (A Realm Reborn)"] = true,
+        ["Alliance Raids (Heavensward)"]    = true,
+        ["Alliance Raids (Stormblood)"]     = true,
+        ["Alliance Raids (Shadowbringers)"] = true,
+        ["Alliance Raids (Endwalker)"]      = true,
+    },
 }
 
 --=========================== FUNCTIONS ==========================--
 
-----------------------
---    Collection    --
-----------------------
+-----------------------
+--    Collections    --
+-----------------------
 
 function EnableRunCollection()
-    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins })
+    local success, reason = StartCollection(EnableCollection, {
+        unload  = "BossMod",
+        waitFor = JournalOnly and { "Lifestream", "vnavmesh" } or WaitPlugins,
+        timeout = LoadTimeout,
+    })
+
     if not success then
-        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
-        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+        Echo(string.format("Could not switch to %s: %s..!!", EnableCollection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, EnableCollection, reason))
+        return false
     end
 
-    return success
+    return true
+end
+
+-------------------
+--    Cleanup    --
+-------------------
+
+function StopApproach()
+    if ApproachTarget then
+        if PathfindInProgress() or PathIsRunning() then
+            PathStop()
+        end
+        ApproachTarget = nil
+    end
+end
+
+function StopRotation()
+    if RotationStarted then
+        Execute("/rotation off")
+        RotationStarted = false
+    end
+end
+
+function StopDuty()
+    StopApproach()
+    StopRotation()
+
+    if Started then
+        if AutoDutyIsRunning() or AutoDutyIsNavigating() then
+            AutoDutyStop()
+        end
+        Started = false
+    end
+
+    if WaitingForEntry then
+        DFCancelQueue()
+        WaitingForEntry = false
+    end
+
+    if PreviousMode then
+        AutoDutySetConfig("Meta.DutyModeEnum", PreviousMode)
+        PreviousMode = nil
+    end
+
+    if PreviousSync then
+        AutoDutySetConfig("Meta.Unsynced", PreviousSync)
+        PreviousSync = nil
+    end
 end
 
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
-    EndCollection()
+    StopDuty()
+
+    if Moving and (PathfindInProgress() or PathIsRunning()) then
+        PathStop()
+    end
+    Moving = false
+
+    if not EndCollection() then
+        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+    end
+end
+
+-------------------
+--    Prepare    --
+-------------------
+
+function IsOutsideDuty()
+    return not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None"
+end
+
+function CanStartDuty()
+    if IsDead() or not IsOutsideDuty() then
+        Echo(string.format("Be alive and outside any duty or queue before starting Wondrous Tails..!!"), LogPrefix)
+        LogInfo(string.format("%s Be alive and outside any duty or queue before starting Wondrous Tails..!!", LogPrefix))
+        return false
+    end
+
+    if not JournalOnly and (AutoDutyIsRunning() or AutoDutyIsNavigating()) then
+        Echo(string.format("AutoDuty is already active. Leaving it running..!!"), LogPrefix)
+        LogInfo(string.format("%s AutoDuty is already active. Leaving it running..!!", LogPrefix))
+        return false
+    end
+
+    return true
+end
+
+function PrepareWondrousTails()
+    if not JournalOnly and (not AutoDutyGetConfig or not AutoDutySetConfig or not AutoDutyIsNavigating) then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting Wondrous Tails..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting Wondrous Tails..!!", LogPrefix))
+        return false
+    end
+
+    if not EnableRunCollection() then
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) then
+        Echo(string.format("Player unavailable before starting Wondrous Tails..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable before starting Wondrous Tails..!!", LogPrefix))
+        return false
+    end
+
+    if not CanStartDuty() then
+        return false
+    end
+
+    if JournalOnly then
+        return true
+    end
+
+    if not SwitchJob(Job, JobTimeout) or not WaitForPlayer(LoadTimeout) then
+        Echo(string.format("Could not confirm the job for Wondrous Tails. Check the Job setting..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm the job for Wondrous Tails. Check the Job setting..!!", LogPrefix))
+        return false
+    end
+
+    return CanStartDuty()
 end
 
 ----------------
---    Main    --
+--    Move    --
 ----------------
 
-function SearchWonderousTailsTable(type, data, text)
-    if type == 0 then -- ex trials are indexed by instance#
-        for _, duty in ipairs(WonderousTailsDuties[type + 1]) do
-            if duty.instanceId == data then
-                return duty
+function GoToKhloe()
+    if not IsInZone(Idyllshire) then
+        Teleport("Idyllshire")
+        local deadline = os.time() + LoadTimeout
+        while not IsInZone(Idyllshire) or IsBetweenAreas() do
+            if os.time() >= deadline then
+                Echo(string.format("Could not reach Idyllshire..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not reach Idyllshire..!!", LogPrefix))
+                return false
+            end
+            Wait(PollSeconds)
+        end
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not IsInZone(Idyllshire) or PathfindInProgress() or PathIsRunning() then
+        Echo(string.format("Player or navigation unavailable before moving to Khloe..!!"), LogPrefix)
+        LogInfo(string.format("%s Player or navigation unavailable before moving to Khloe..!!", LogPrefix))
+        return false
+    end
+
+    Moving = true
+    if not MoveTo(Khloe.X, Khloe.Y, Khloe.Z) then
+        Echo(string.format("Could not reach Khloe in Idyllshire..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not reach Khloe in Idyllshire..!!", LogPrefix))
+        return false
+    end
+    Moving = false
+
+    return true
+end
+
+-------------------
+--    Journal    --
+-------------------
+
+function JournalReady()
+    local bingo = Player.Bingo
+    return bingo and bingo.HasWeeklyBingoJournal and not bingo.IsWeeklyBingoExpired and bingo.WeeklyBingoNumPlacedStickers < MaxStickers
+end
+
+function PrepareJournal()
+    if JournalReady() then
+        return true
+    end
+
+    if not Player.Bingo or IsAddonReady("SelectString") or IsAddonReady("Talk") then
+        Echo(string.format("Check the journal and close any open dialogue before speaking to Khloe..!!"), LogPrefix)
+        LogInfo(string.format("%s Check the journal and close any open dialogue before speaking to Khloe..!!", LogPrefix))
+        return false
+    end
+
+    if not GoToKhloe() then
+        return false
+    end
+
+    if not Interact(Khloe.Name) then
+        Echo(string.format("Could not interact with Khloe..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not interact with Khloe..!!", LogPrefix))
+        return false
+    end
+
+    local deadline  = os.time() + TalkTimeout
+    local selected  = false
+    local handingIn = false
+    repeat
+        local bingo = Player.Bingo
+        if not IsOccupiedInQuestEvent() and not IsAddonReady("Talk") and not IsAddonReady("SelectString") then
+            if JournalReady() then
+                return true
+            end
+
+            if handingIn and bingo and bingo.HasWeeklyBingoJournal == false then
+                LogInfo(string.format("%s Handed the completed journal to Khloe..!!", LogPrefix))
+                return true, true
             end
         end
-    elseif type == 1 or type == 4 or type == 5 or type == 6 or type == 7 or type == 8 or type == 9 then -- matched by journal text
-        for _, duty in ipairs(WonderousTailsDuties[type + 1]) do
-            if duty.dutyName == text then
+
+        if not selected and bingo and IsAddonReady("SelectString") then
+            local expired = bingo.HasWeeklyBingoJournal and bingo.IsWeeklyBingoExpired
+            handingIn = bingo.HasWeeklyBingoJournal and not expired and bingo.WeeklyBingoNumPlacedStickers >= MaxStickers
+            Execute(string.format("/callback SelectString true %d", expired and 1 or 0))
+            selected = true
+        elseif IsAddonReady("Talk") then
+            Execute("/click Talk Click")
+        end
+        Wait(PollSeconds)
+    until os.time() >= deadline
+
+    Echo(string.format("Could not confirm a usable journal from Khloe. Check the dialogue and rewards..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not confirm a usable journal from Khloe. Check the dialogue and rewards..!!", LogPrefix))
+    return false
+end
+
+function FindDuty(row)
+    if not row or row.Type == nil then
+        return nil, false, true
+    end
+
+    local taskType = row.Type
+    local key      = row.Data
+    if taskType ~= 0 then
+        local description = row.Text and row.Text.Description
+        key = description and tostring(description)
+        if WondrousTailsDuties[taskType] and (not key or not key:find("%S")) then
+            return nil, false, true
+        end
+    elseif key == nil then
+        return nil, false, true
+    end
+
+    local blocked = Blacklisted[taskType]
+    if blocked and blocked[key] then
+        return nil, true
+    end
+
+    local duties = WondrousTailsDuties[taskType]
+    if duties then
+        for _, duty in ipairs(duties) do
+            if (taskType == 0 and duty.instanceId == key) or (taskType ~= 0 and duty.dutyName == key) then
                 return duty
             end
         end
     end
+
+    return nil
 end
 
--- AutoDuty keeps the duty mode and Unsynced in its Meta config section; SetConfig only finds
--- them by dotted path ("Meta.Unsynced"), the bare names fail with "Unable to find config".
-function GetDutyMode(type, duty)
-    if type == 0 or type == 7 then
+--------------------
+--    Failures    --
+--------------------
+
+function LoadFailedDuties()
+    if not WeeklyBlacklist then
+        return
+    end
+
+    local directory = Svc.PluginInterface and Svc.PluginInterface.ConfigDirectory
+    local character = Svc.PlayerState and Svc.PlayerState.ContentId
+    if not directory or not character or character == 0 or not io or not io.open then
+        Echo(string.format("Weekly blacklist unavailable. Skipping failed duties for this run only..!!"), LogPrefix)
+        LogInfo(string.format("%s Weekly blacklist unavailable. Skipping failed duties for this run only..!!", LogPrefix))
+        return
+    end
+
+    BlacklistWeek = math.floor((os.time() - ResetOffsetUtc) / SecondsPerWeek)
+    BlacklistPath = string.format("%s/WondrousTails-%s.txt", directory.FullName, tostring(character))
+
+    local file = io.open(BlacklistPath, "r")
+    if not file then
+        return
+    end
+
+    if tonumber(file:read("*l")) == BlacklistWeek then
+        for line in file:lines() do
+            local dutyId = tonumber(line)
+            if dutyId then
+                FailedDuties[dutyId] = true
+            end
+        end
+    end
+    file:close()
+end
+
+function SaveFailedDuties()
+    if not BlacklistPath then
+        return
+    end
+
+    local file = io.open(BlacklistPath, "w")
+    if file then
+        local lines = { tostring(BlacklistWeek) }
+        for dutyId in pairs(FailedDuties) do
+            table.insert(lines, tostring(dutyId))
+        end
+        local saved = file:write(table.concat(lines, "\n"))
+        if file:close() and saved then
+            return
+        end
+    end
+
+    BlacklistPath = nil
+    Echo(string.format("Could not save the blacklist. Skipping failed duties for this run only..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not save the blacklist. Skipping failed duties for this run only..!!", LogPrefix))
+end
+
+function BlacklistDuty(duty, reason)
+    FailedDuties[duty.dutyId] = true
+    SaveFailedDuties()
+    Echo(string.format("Skipping %s. %s..!!", duty.dutyName, reason), LogPrefix)
+    LogInfo(string.format("%s Skipping %s. %s..!!", LogPrefix, duty.dutyName, reason))
+end
+
+-----------------
+--    Trial    --
+-----------------
+
+function HasCredit(index)
+    local bingo = Player.Bingo
+    if bingo and bingo.HasWeeklyBingoJournal and not bingo.IsWeeklyBingoExpired then
+        local status = bingo:GetWeeklyBingoTaskStatus(index)
+        return status == WeeklyBingoTaskStatus.Claimable or status == WeeklyBingoTaskStatus.Claimed
+    end
+
+    return false
+end
+
+function IsTrialTarget(target)
+    return target and target.IsHostile and target.IsTargetable and (target.CurrentHp or 0) > 0
+end
+
+function GetApproachPoint(position, goal, ratio)
+    local x = goal.X + (position.X - goal.X) * ratio
+    local y = goal.Y + (position.Y - goal.Y) * ratio
+    local z = goal.Z + (position.Z - goal.Z) * ratio
+    return x, y, z
+end
+
+function ApproachTrialTarget(target)
+    if ApproachDistance == 0 or ApproachTarget or Player.IsMoving or PathfindInProgress() or PathIsRunning() then
+        return
+    end
+
+    local position = GetPlayerPosition()
+    local goal     = target.Position
+    if not position or not goal or not target.EntityId or target.EntityId == 0 then
+        return
+    end
+
+    local distance = GetDistanceToPoint(goal.X, goal.Y, goal.Z)
+    local reach    = ApproachDistance + (target.HitboxRadius or 0)
+    if distance <= reach or distance == math.huge then
+        return
+    end
+
+    local x, y, z = GetApproachPoint(position, goal, reach / distance)
+    ApproachTarget = target.EntityId
+    PathfindAndMoveTo(x, y, z, false)
+end
+
+function CheckApproach()
+    local target = Entity.Target
+    if not IsTrialTarget(target) or target.EntityId ~= ApproachTarget or not target.Position or GetPartyCount() > 1 then
+        StopApproach()
+        return
+    end
+
+    local distance = GetDistanceToPoint(target.Position.X, target.Position.Y, target.Position.Z)
+    if distance == math.huge or distance <= ApproachDistance + (target.HitboxRadius or 0) then
+        StopApproach()
+    elseif not PathfindInProgress() and not PathIsRunning() then
+        ApproachTarget = nil
+    end
+end
+
+function TryEngage()
+    local target = Entity.Target
+    if not IsTrialTarget(target) then
+        Execute("/targetenemy")
+        target = Entity.Target
+    end
+
+    if not IsTrialTarget(target) or IsInCombat() then
+        return
+    end
+
+    ApproachTrialTarget(target)
+    if not RotationStarted and CallIpc(RotationStatus, { "bool" }) == false then
+        RotationStarted = true
+        Execute("/rotation auto")
+    end
+end
+
+function CheckTrial(trial, index)
+    if IsInCombat() then
+        StopApproach()
+        trial.engaged = true
+        return
+    end
+
+    if trial.engaged or IsDead() or IsOccupiedInCutScene() or not IsPlayerAvailable() or not Svc.DutyState or not Svc.DutyState.IsDutyStarted or HasCredit(index) then
+        StopApproach()
+        trial.readyAt = nil
+        return
+    end
+
+    if ApproachTarget then
+        CheckApproach()
+        if not ApproachTarget then
+            trial.nextPull = os.time() + PullInterval
+        end
+    end
+
+    local now = os.time()
+    trial.readyAt = trial.readyAt or now
+    if now - trial.readyAt >= EngageTimeout then
+        return "Combat did not start"
+    end
+
+    if now - trial.readyAt >= PullDelay and now >= trial.nextPull and GetPartyCount() <= 1 then
+        trial.nextPull = now + PullInterval
+        TryEngage()
+    end
+end
+
+--------------------
+--    Recovery    --
+--------------------
+
+function RecoverDuty(index, duty, reason)
+    if WaitingForEntry then
+        EntryTimeouts[duty.dutyId] = true
+        Echo(string.format("Entry timed out for %s. Skipping it for this run only..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Entry timed out for %s. Skipping it for this run only..!!", LogPrefix, duty.dutyName))
+    elseif not HasCredit(index) then
+        BlacklistDuty(duty, reason)
+    end
+
+    StopDuty()
+    local deadline = os.time() + RecoveryTimeout
+    local leaving  = false
+    repeat
+        if not AutoDutyIsRunning() and not AutoDutyIsNavigating() then
+            if IsOutsideDuty() and not IsInZone(duty.dutyId) then
+                return true
+            end
+
+            if not leaving and IsInZone(duty.dutyId) and IsBoundByDuty() and not IsBetweenAreas() and not IsDead() and not IsInCombat() and not IsOccupiedInCutScene() and GetPartyCount() <= 1 then
+                leaving = LeaveInstance()
+            end
+        end
+        Wait(PollSeconds)
+    until os.time() >= deadline
+
+    Echo(string.format("Could not confirm a safe exit from %s. Check the duty before continuing..!!", duty.dutyName), LogPrefix)
+    LogInfo(string.format("%s Could not confirm a safe exit from %s. Check the duty before continuing..!!", LogPrefix, duty.dutyName))
+    return false
+end
+
+----------------
+--    Duty    --
+----------------
+
+function GetDutyMode(taskType, duty)
+    if taskType == 0 or taskType == 7 then
         return "Trial"
-    elseif type == 4 or type == 9 then
+    elseif taskType == 4 or taskType == 9 then
         return "Raid"
-    elseif CurrentLevel - duty.minLevel < 20 then
+    elseif Player.Job.Level - duty.minLevel < 20 then
         return "Support"
     end
 
     return "Regular"
 end
 
---=========================== EXECUTION ==========================--
-
-if not EnableRunCollection() then
-    return
-end
-
-if not SwitchJob(Job) then
-    LogInfo(string.format("%s Could not switch to %s, check the Job setting..!!", LogPrefix, tostring(Job)))
-    return
-end
-
--- Read after the gearset switch so the level matches the job the duties run on
-CurrentLevel = Player.Job.Level
-
-if Player.Bingo.IsWeeklyBingoExpired or Player.Bingo.WeeklyBingoNumPlacedStickers == 9 or not Player.Bingo.HasWeeklyBingoJournal then
-    if not IsInZone(478) then
-        Teleport("Idyllshire")
+function ConfigureDuty(duty, dutyMode)
+    local unsynced = tostring(dutyMode ~= "Support")
+    local mode = AutoDutyGetConfig("Meta.DutyModeEnum")
+    local sync = AutoDutyGetConfig("Meta.Unsynced")
+    if not mode or mode == "" or not sync or (sync:lower() ~= "true" and sync:lower() ~= "false") then
+        Echo(string.format("Could not read AutoDuty settings for %s..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Could not read AutoDuty settings for %s..!!", LogPrefix, duty.dutyName))
+        return false
     end
 
-    MoveTo(Khloe.X, Khloe.Y, Khloe.Z)
-    Interact(Khloe.Name)
-
-    while not IsAddonReady("SelectString") do
-        Execute("/click Talk Click")
-        Wait(1)
+    if sync:lower() ~= unsynced then
+        PreviousSync = sync
+        AutoDutySetConfig("Meta.Unsynced", unsynced)
     end
 
-    if IsAddonReady("SelectString")then
-        if not Player.Bingo.HasWeeklyBingoJournal then
-            Execute("/callback SelectString true 0")
-        elseif Player.Bingo.IsWeeklyBingoExpired then
-            Execute("/callback SelectString true 1")
-        elseif Player.Bingo.WeeklyBingoNumPlacedStickers == 9 then
-            Execute("/callback SelectString true 0")
+    if mode ~= dutyMode then
+        PreviousMode = mode
+        AutoDutySetConfig("Meta.DutyModeEnum", dutyMode)
+    end
+
+    local appliedSync = AutoDutyGetConfig("Meta.Unsynced")
+    if not appliedSync or appliedSync:lower() ~= unsynced or AutoDutyGetConfig("Meta.DutyModeEnum") ~= dutyMode then
+        Echo(string.format("Could not apply AutoDuty settings for %s..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Could not apply AutoDuty settings for %s..!!", LogPrefix, duty.dutyName))
+        return false
+    end
+
+    return true
+end
+
+function WaitForEntry(duty)
+    local deadline = os.time() + EntryTimeout
+    local sawDuty  = false
+    repeat
+        sawDuty = sawDuty or IsBoundByDuty()
+        if IsBoundByDuty() and not IsBetweenAreas() and IsInZone(duty.dutyId) then
+            WaitingForEntry = false
+            return true, true
         end
+        Wait(PollSeconds)
+    until os.time() >= deadline
+
+    if sawDuty or IsBoundByDuty() or IsBetweenAreas() then
+        Echo(string.format("Could not confirm entry into %s. Check the current duty..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Could not confirm entry into %s. Check the current duty..!!", LogPrefix, duty.dutyName))
+        return false
     end
 
-    while IsOccupiedInQuestEvent() do
-        Execute("/click Talk Click")
-        Wait(1)
-    end
-
-    Wait(1)
+    return true, false
 end
 
--- skip 13: Shadowbringers raids (not doable solo unsynced)
--- skip 14: Endwalker raids (not doable solo unsynced)
--- skip 15: PVP
-for i = 0, 12 do
-    if Player.Bingo:GetWeeklyBingoTaskStatus(i) == WeeklyBingoTaskStatus.Open then
-        local dataRow = Player.Bingo:GetWeeklyBingoOrderDataRow(i)
-        local type = dataRow.Type
-        local data = dataRow.Data
-        local text = dataRow.Text.Description
-        local duty = SearchWonderousTailsTable(type, data, text)
-
-        LogInfo(string.format("%s Wonderous Tails #%d Type: %s", LogPrefix, i + 1, type))
-        LogInfo(string.format("%s Wonderous Tails #%d Data: %s", LogPrefix, i + 1, data))
-        LogInfo(string.format("%s Wonderous Tails #%d Text: %s", LogPrefix, i + 1, text))
-
-        if duty == nil then
-            LogInfo(string.format("%s duty is nil", LogPrefix))
+function WaitForExit(index, duty, dutyMode)
+    local deadline = os.time() + TimeoutMinutes * 60
+    local trial    = { engaged = false, nextPull = 0 }
+    local exitDeadline
+    repeat
+        local active = AutoDutyIsRunning() or AutoDutyIsNavigating()
+        if not active and IsOutsideDuty() and not IsInZone(duty.dutyId) then
+            Started = false
+            return true
         end
 
-        if duty ~= nil then
-            if CurrentLevel < duty.minLevel then
-                LogInfo(string.format("%s Cannot queue for %s as level is too low.", LogPrefix, duty.dutyName))
-                duty.dutyId = nil
+        if not IsBetweenAreas() and IsInZone(duty.dutyId) and IsBoundByDuty() then
+            if IsDead() and GetPartyCount() <= 1 and not HasCredit(index) then
+                return RecoverDuty(index, duty, "Defeated during the duty")
             end
 
-            if duty.dutyId ~= nil then
-                local dutyMode = GetDutyMode(type, duty)
-                LogInfo(string.format("%s Queuing duty TerritoryId#%s in %s mode for Wonderous Tails #%s", LogPrefix, duty.dutyId, dutyMode, i + 1))
-                AutoDutySetConfig("Meta.Unsynced", tostring(dutyMode ~= "Support"))
-                AutoDutySetConfig("Meta.DutyModeEnum", dutyMode)
-                AutoDutyRun(duty.dutyId, 1, true)
+            if dutyMode == "Trial" then
+                local reason = CheckTrial(trial, index)
+                if reason then
+                    return RecoverDuty(index, duty, reason)
+                end
+            end
 
-                WaitForCondition("BoundByDuty", true)
-
-                repeat
-                    Wait(1)
-                until not AutoDutyIsRunning()
-
-                Wait(10)
+            if not active and AutoDutyIsStopped() then
+                exitDeadline = exitDeadline or os.time() + ExitTimeout
+                if os.time() >= exitDeadline then
+                    return RecoverDuty(index, duty, "AutoDuty stopped inside the duty")
+                end
             else
-                if duty.dutyName ~= nil then
-                    LogInfo(string.format("%s Wonderous Tails Script does not support Wonderous Tails entry #%s %s", LogPrefix, i + 1, duty.dutyName))
-                else
-                    LogInfo(string.format("%s Wonderous Tails Script does not support Wonderous Tails entry #%s", LogPrefix, i + 1))
+                exitDeadline = nil
+            end
+        else
+            StopApproach()
+            trial.readyAt = nil
+            exitDeadline  = nil
+        end
+        Wait(ApproachTarget and ApproachPoll or PollSeconds)
+    until os.time() >= deadline
+
+    return RecoverDuty(index, duty, "Duty timed out")
+end
+
+function ConfirmEntry(index, duty)
+    local deadline = os.time() + JournalTimeout
+    repeat
+        if HasCredit(index) then
+            if FailedDuties[duty.dutyId] then
+                FailedDuties[duty.dutyId] = nil
+                SaveFailedDuties()
+            end
+            LogInfo(string.format("%s Confirmed entry %d for %s..!!", LogPrefix, index + 1, duty.dutyName))
+            return true, true
+        end
+        Wait(PollSeconds)
+    until os.time() >= deadline
+
+    if not JournalReady() or Player.Bingo:GetWeeklyBingoTaskStatus(index) ~= WeeklyBingoTaskStatus.Open then
+        Echo(string.format("Could not read journal credit after %s..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Could not read journal credit after %s..!!", LogPrefix, duty.dutyName))
+        return false
+    end
+
+    if not FailedDuties[duty.dutyId] then
+        BlacklistDuty(duty, "No journal credit received")
+    end
+    return true, false
+end
+
+function RunDuty(index, taskType, duty)
+    if not CanStartDuty() then
+        return false
+    end
+
+    local dutyMode = GetDutyMode(taskType, duty)
+    if not ConfigureDuty(duty, dutyMode) then
+        return false
+    end
+
+    LogInfo(string.format("%s Starting entry %d for %s in %s mode..!!", LogPrefix, index + 1, duty.dutyName, dutyMode))
+    Started         = true
+    WaitingForEntry = true
+    AutoDutyRun(duty.dutyId, 1, true)
+
+    local success, entered = WaitForEntry(duty)
+    if not success then
+        return false
+    end
+
+    if not entered then
+        if not RecoverDuty(index, duty) then
+            return false
+        end
+    elseif not WaitForExit(index, duty, dutyMode) then
+        return false
+    end
+
+    StopDuty()
+    if not WaitForPlayer(LoadTimeout) or IsDead() or not IsOutsideDuty() then
+        Echo(string.format("Could not confirm player readiness after %s..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Could not confirm player readiness after %s..!!", LogPrefix, duty.dutyName))
+        return false
+    end
+
+    if not entered then
+        return true, false
+    end
+
+    return ConfirmEntry(index, duty)
+end
+
+-------------------
+--    Entries    --
+-------------------
+
+function RunEntries()
+    local unsupported = 0
+    local unresolved  = 0
+    local blocked     = 0
+    local lowLevel    = 0
+    local attempted   = 0
+    local confirmed   = 0
+
+    -- Entries 14 to 16 cover raids and PvP outside the solo list.
+    for index = 0, LastEntry do
+        local bingo = Player.Bingo
+        if not bingo or not bingo.HasWeeklyBingoJournal or bingo.IsWeeklyBingoExpired then
+            Echo(string.format("The Wondrous Tails journal is missing or expired..!!"), LogPrefix)
+            LogInfo(string.format("%s The Wondrous Tails journal is missing or expired..!!", LogPrefix))
+            return false
+        end
+
+        if bingo.WeeklyBingoNumPlacedStickers >= MaxStickers then
+            break
+        end
+
+        local status = bingo:GetWeeklyBingoTaskStatus(index)
+        if status == nil then
+            Echo(string.format("Could not read journal entry %d..!!", index + 1), LogPrefix)
+            LogInfo(string.format("%s Could not read journal entry %d..!!", LogPrefix, index + 1))
+            return false
+        end
+
+        if status == WeeklyBingoTaskStatus.Open then
+            local row = bingo:GetWeeklyBingoOrderDataRow(index)
+            local duty, blacklisted, unreadable = FindDuty(row)
+            if unreadable then
+                unresolved = unresolved + 1
+                LogInfo(string.format("%s Could not read the duty for entry %d..!!", LogPrefix, index + 1))
+            elseif blacklisted or (duty and (FailedDuties[duty.dutyId] or EntryTimeouts[duty.dutyId])) then
+                blocked = blocked + 1
+                LogInfo(string.format("%s Skipping blacklisted entry %d..!!", LogPrefix, index + 1))
+            elseif not duty then
+                unsupported = unsupported + 1
+                LogInfo(string.format("%s Unsupported entry %d, type %s, data %s, text %s..!!", LogPrefix, index + 1, tostring(row and row.Type), tostring(row and row.Data), tostring(row and row.Text and row.Text.Description)))
+            elseif Player.Job.Level < duty.minLevel then
+                lowLevel = lowLevel + 1
+                LogInfo(string.format("%s Skipping %s, requires level %d..!!", LogPrefix, duty.dutyName, duty.minLevel))
+            else
+                attempted = attempted + 1
+                local success, credited = RunDuty(index, row.Type, duty)
+                if not success then
+                    return false
+                end
+                if credited then
+                    confirmed = confirmed + 1
                 end
             end
         end
     end
+
+    if attempted > confirmed then
+        Echo(string.format("Confirmed %d of %d duties. Check the skipped duties before retrying..!!", confirmed, attempted), LogPrefix)
+        LogInfo(string.format("%s Confirmed %d of %d duties. Check the skipped duties before retrying..!!", LogPrefix, confirmed, attempted))
+        return false
+    end
+
+    if confirmed == 0 and unresolved > 0 then
+        Echo(string.format("Could not resolve %d journal entries. Unsupported %d, blacklisted %d, below level %d..!!", unresolved, unsupported, blocked, lowLevel), LogPrefix)
+        LogInfo(string.format("%s Could not resolve %d journal entries. Unsupported %d, blacklisted %d, below level %d..!!", LogPrefix, unresolved, unsupported, blocked, lowLevel))
+        return false
+    end
+
+    if confirmed == 0 then
+        Echo(string.format("Nothing to do. Unsupported %d, blacklisted %d, below level %d..!!", unsupported, blocked, lowLevel), LogPrefix)
+        LogInfo(string.format("%s Nothing to do. Unsupported %d, blacklisted %d, below level %d..!!", LogPrefix, unsupported, blocked, lowLevel))
+        return true
+    end
+
+    LogInfo(string.format("%s Confirmed %d of %d attempts. Unsupported %d, blacklisted %d, below level %d..!!", LogPrefix, confirmed, attempted, unsupported, blocked, lowLevel))
+    return true
 end
 
-Echo("Wondrous Tails script completed successfully..!!", LogPrefix)
-LogInfo(string.format("%s Wondrous Tails script completed successfully..!!", LogPrefix))
+----------------
+--    Main    --
+----------------
+
+function RunWondrousTails()
+    if not PrepareWondrousTails() then
+        return false
+    end
+
+    local ready, handedIn = PrepareJournal()
+    if not ready then
+        return false
+    end
+
+    if handedIn or JournalOnly then
+        return true
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not Player.Job or not Player.Job.Level then
+        Echo(string.format("Could not confirm the current job level..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm the current job level..!!", LogPrefix))
+        return false
+    end
+
+    LoadFailedDuties()
+    return RunEntries()
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("Wondrous Tails script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s Wondrous Tails script completed successfully..!!", LogPrefix))
+end
+
+--=========================== EXECUTION ==========================--
+
+Finish(RunWondrousTails())
 
 --============================== END =============================--
