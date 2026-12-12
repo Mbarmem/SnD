@@ -321,10 +321,7 @@ function RunSecondary()
                     inDungeonTime = inDungeonTime + 1
                 end
 
-                if gearFine
-                    and RepairThreshold > 0
-                    and NeedsRepair(RepairThreshold)
-                then
+                if gearFine and RepairThreshold > 0 and NeedsRepair(RepairThreshold) then
                     LogInfo(string.format("%s Gear degraded. Will repair after this run.", LogPrefix))
                     SetYesAlready(false)
                     gearFine = false
