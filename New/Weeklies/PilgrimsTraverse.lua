@@ -48,17 +48,22 @@ Started = false
 
 --============================ CONSTANT ==========================--
 
+-------------------
+--    Timings    --
+-------------------
+
+LoadTimeout = 90
+PollSeconds = 5
+
 ---------------
 --    Run    --
 ---------------
 
-Dungeon     = "PilgrimsTraverse"
-StartFloor  = 1
-LastFloor   = 70
-ResetSave   = "AtStart"
-RunMode     = "Once"
-LoadTimeout = 90
-PollSeconds = 5
+Dungeon    = "PilgrimsTraverse"
+StartFloor = 1
+LastFloor  = 70
+ResetSave  = "AtStart"
+RunMode    = "Once"
 
 --=========================== FUNCTIONS ==========================--
 
@@ -74,11 +79,15 @@ function EnableRunCollection()
     })
 
     if not success then
-        return false, string.format("Could not switch to %s: %s..!!", EnableCollection, reason)
+        Echo(string.format("Could not switch to %s: %s..!!", EnableCollection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, EnableCollection, reason))
+        return false
     end
 
     if not WaitForDeDo(LoadTimeout) then
-        return false, string.format("DeDo IPC not found, is %s using the IPC build..!!", EnableCollection)
+        Echo(string.format("DeDo IPC not found, is %s using the IPC build..!!", EnableCollection), LogPrefix)
+        LogInfo(string.format("%s DeDo IPC not found, is %s using the IPC build..!!", LogPrefix, EnableCollection))
+        return false
     end
 
     return true
@@ -98,7 +107,7 @@ function OnCleanup()
     end
 
     if not EndCollection() then
-        Echo("Could not restore the previous collections..!!", LogPrefix)
+        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
         LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
     end
 end
@@ -109,22 +118,28 @@ end
 
 function CanStartPilgrimsTraverse()
     if not WaitForPlayer(LoadTimeout) then
-        return false, "Player unavailable, skipping Pilgrim's Traverse..!!"
+        Echo(string.format("Player unavailable, skipping Pilgrim's Traverse..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable, skipping Pilgrim's Traverse..!!", LogPrefix))
+        return false
     end
 
     if DeDoIsRunning() then
-        return false, "DeDo is already running. Leaving it running..!!"
+        Echo(string.format("DeDo is already running. Leaving it running..!!"), LogPrefix)
+        LogInfo(string.format("%s DeDo is already running. Leaving it running..!!", LogPrefix))
+        return false
     end
 
     if IsBoundByDuty() or IsInDutyQueue() then
-        return false, "Leave the duty or queue before starting Pilgrim's Traverse..!!"
+        Echo(string.format("Leave the duty or queue before starting Pilgrim's Traverse..!!"), LogPrefix)
+        LogInfo(string.format("%s Leave the duty or queue before starting Pilgrim's Traverse..!!", LogPrefix))
+        return false
     end
 
     return true
 end
 
 ----------------
---    Main    --
+--    DeDo    --
 ----------------
 
 function ConfigureDeDo()
@@ -139,7 +154,9 @@ function ConfigureDeDo()
 
     for _, setting in ipairs(settings) do
         if not DeDoConfig(setting[1], setting[2]) then
-            return false, string.format("DeDo refused %s = %s..!!", setting[1], tostring(setting[2]))
+            Echo(string.format("DeDo refused %s = %s..!!", setting[1], tostring(setting[2])), LogPrefix)
+            LogInfo(string.format("%s DeDo refused %s = %s..!!", LogPrefix, setting[1], tostring(setting[2])))
+            return false
         end
     end
 
@@ -147,20 +164,24 @@ function ConfigureDeDo()
 end
 
 function RunDeDo()
-    local configured, reason = ConfigureDeDo()
-    if not configured then
-        return false, reason
+    if not ConfigureDeDo() then
+        return false
     end
 
     if not DeDoStart() then
-        return false, string.format("DeDo did not start: %s..!!", DeDoStopReason())
+        local stopReason = DeDoStopReason()
+        Echo(string.format("DeDo did not start: %s..!!", stopReason), LogPrefix)
+        LogInfo(string.format("%s DeDo did not start: %s..!!", LogPrefix, stopReason))
+        return false
     end
 
     Started = true
     local deadline = os.time() + TimeoutMinutes * 60
     while DeDoIsRunning() do
         if os.time() >= deadline then
-            return false, string.format("Timed out after %d minutes..!!", TimeoutMinutes)
+            Echo(string.format("Timed out after %d minutes..!!", TimeoutMinutes), LogPrefix)
+            LogInfo(string.format("%s Timed out after %d minutes..!!", LogPrefix, TimeoutMinutes))
+            return false
         end
 
         Wait(PollSeconds)
@@ -168,54 +189,58 @@ function RunDeDo()
 
     Started = false
     if not DeDoCompleted() then
-        return false, string.format("DeDo stopped: %s..!!", DeDoStopReason())
+        local stopReason = DeDoStopReason()
+        Echo(string.format("DeDo stopped: %s..!!", stopReason), LogPrefix)
+        LogInfo(string.format("%s DeDo stopped: %s..!!", LogPrefix, stopReason))
+        return false
     end
 
     return true
 end
 
+----------------
+--    Main    --
+----------------
+
 function RunPilgrimsTraverse()
-    local ready, reason = CanStartPilgrimsTraverse()
-    if not ready then
-        return false, reason
+    LogInfo(string.format("%s Starting Pilgrim's Traverse floors %d-%d..!!", LogPrefix, StartFloor, LastFloor))
+
+    if not CanStartPilgrimsTraverse() then
+        return false
     end
 
-    local enabled, collectionReason = EnableRunCollection()
-    if not enabled then
-        return false, collectionReason
+    if not EnableRunCollection() then
+        return false
     end
 
-    ready, reason = CanStartPilgrimsTraverse()
-    if not ready then
-        return false, reason
+    if not CanStartPilgrimsTraverse() then
+        return false
     end
 
     if not SwitchJob(Job) then
-        return false, string.format("Could not switch to %s, check the Job setting..!!", tostring(Job))
+        Echo(string.format("Could not switch to %s, check the Job setting..!!", tostring(Job)), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s, check the Job setting..!!", LogPrefix, tostring(Job)))
+        return false
     end
 
-    ready, reason = CanStartPilgrimsTraverse()
-    if not ready then
-        return false, reason
+    if not CanStartPilgrimsTraverse() then
+        return false
     end
 
     return RunDeDo()
 end
 
-function Finish(success, reason)
+function Finish(success)
     if not success then
-        Echo(reason, LogPrefix)
-        LogInfo(string.format("%s Pilgrim's Traverse script failed: %s", LogPrefix, reason))
         return
     end
 
-    Echo("Pilgrim's Traverse script completed successfully..!!", LogPrefix)
+    Echo(string.format("Pilgrim's Traverse script completed successfully..!!"), LogPrefix)
     LogInfo(string.format("%s Pilgrim's Traverse script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-LogInfo(string.format("%s Starting Pilgrim's Traverse floors %d-%d.", LogPrefix, StartFloor, LastFloor))
 Finish(RunPilgrimsTraverse())
 
 --============================== END =============================--
