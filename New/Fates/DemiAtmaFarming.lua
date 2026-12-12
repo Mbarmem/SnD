@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: Occult Demiatma Farming - Secondary script for FateFarming
 plugin_dependencies:
 - Lifestream
@@ -12,15 +12,15 @@ dependencies:
   type: unknown
 configs:
   FateMacro:
-    description: Name of the primary fate macro script.
-    default: FateFarming
+    description: Name of the primary FATE macro. Enable CompanionScriptMode in FateFarming.
+    default: "FateFarming"
   NumberToFarm:
     description: Number of each DemiAtma to farm.
     default: 1
     min: 1
     max: 99
   WaitBeforeLoop:
-    description: Time to wait before restarting the loop if no fates are found.
+    description: Seconds to wait after a full pass without a Demiatma or gemstone gain.
     default: 10
     min: 1
     max: 60
@@ -39,7 +39,22 @@ NumberToFarm   = Config.Get("NumberToFarm")
 WaitBeforeLoop = Config.Get("WaitBeforeLoop")
 LogPrefix      = "[DemiAtmaFarming]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+CurrentMacro = nil
+
 --============================ CONSTANT ==========================--
+
+---------------
+--    Run    --
+---------------
+
+LoadTimeout   = 60
+PollSeconds   = 0.5
+RewardSeconds = 1
+BicolorGemId  = 26807
 
 ----------------
 --    Atma    --
@@ -56,93 +71,167 @@ Atmas = {
 
 --=========================== FUNCTIONS ==========================--
 
-FarmingZoneIndex = 1
-FullPass         = true
-DidFateOnPass    = false
+-------------------
+--    Cleanup    --
+-------------------
 
-function OnChatMessage()
-    local message = TriggerData.message
-    local patternToMatch = "%[FATE%] Loop Ended !!"
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    local macroName = CurrentMacro
+    CurrentMacro = nil
 
-    if message and message:find(patternToMatch) then
-        LogInfo(string.format("%s OnChatMessage triggered", LogPrefix))
-        FateMacroRunning = false
-        LogInfo(string.format("%s FateMacro has stopped", LogPrefix))
+    if macroName and IsMacroRunning(macroName) then
+        StopRunningMacros(macroName)
     end
 end
 
-function GetNextAtmaTable()
-    while FarmingZoneIndex <= #Atmas and GetItemCount(Atmas[FarmingZoneIndex].itemId) >= NumberToFarm do
-        FarmingZoneIndex = FarmingZoneIndex + 1
+-------------------
+--    Prepare    --
+-------------------
+
+function GetNextAtma(startIndex)
+    for index = startIndex, #Atmas do
+        local atma = Atmas[index]
+        if GetItemCount(atma.itemId) < NumberToFarm then
+            return atma, index
+        end
+    end
+end
+
+function WaitForAtmaZone(zoneId)
+    local deadline = os.time() + LoadTimeout
+
+    while os.time() < deadline do
+        if not IsPlayerAvailable() and not WaitForPlayer(deadline - os.time()) then
+            return false
+        end
+
+        if not IsBetweenAreas() and not IsDead() and not IsInCombat() and not IsPlayerCasting() and not LifestreamIsBusy() then
+            if not zoneId or IsInZone(zoneId) then
+                return true
+            end
+        end
+
+        Wait(PollSeconds)
     end
 
-    if FarmingZoneIndex <= #Atmas then
-        FullPass = false
-        return Atmas[FarmingZoneIndex]
-    elseif FullPass then
-        LogInfo(string.format("%s Did full pass, no more zones to farm. Returning nil.", LogPrefix))
-        return nil
-    else
-        if not DidFateOnPass then
-            LogInfo(string.format("%s No FATEs completed this pass. Waiting %s seconds.", LogPrefix, WaitBeforeLoop))
-            Wait(WaitBeforeLoop)
-        end
-        FarmingZoneIndex = (FarmingZoneIndex % #Atmas) + 1
-        FullPass = true
-        DidFateOnPass = false
-        return GetNextAtmaTable()
+    return false
+end
+
+function PrepareAtmaZone(atma)
+    if not WaitForAtmaZone() then
+        return false, "Timed out waiting for the player to be ready."
     end
+
+    if IsInZone(atma.zoneId) then
+        return true
+    end
+
+    local aetheryteName = GetAetheryteName(atma.zoneId)
+    if not aetheryteName or aetheryteName:match("^%s*$") then
+        return false, string.format("No aetheryte found for %s.", atma.zoneName)
+    end
+
+    LogInfo(string.format("%s Teleporting to %s.", LogPrefix, atma.zoneName))
+    Teleport(aetheryteName)
+
+    if not WaitForAtmaZone(atma.zoneId) then
+        return false, string.format("Could not confirm arrival in %s.", atma.zoneName)
+    end
+
+    return true
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunFateMacro(atma)
+    local countBefore = GetItemCount(atma.itemId)
+    if countBefore >= NumberToFarm then
+        return true, nil, false
+    end
+
+    LogInfo(string.format("%s Starting macro -> %s in %s for %s.", LogPrefix, FateMacro, atma.zoneName, atma.itemName))
+    local gemsBefore = GetItemCount(BicolorGemId)
+    CurrentMacro = FateMacro
+
+    local success, outcome = RunMacroAndWait(FateMacro)
+    CurrentMacro = nil
+
+    LogInfo(string.format("%s Macro outcome -> %s (%s)", LogPrefix, FateMacro, outcome or "Unknown"))
+    if not success then
+        return false, string.format("%s did not complete (%s).", FateMacro, outcome or "Unknown")
+    end
+
+    Wait(RewardSeconds)
+    local gained = GetItemCount(atma.itemId) > countBefore or GetItemCount(BicolorGemId) > gemsBefore
+    return true, nil, gained
+end
+
+function RunDemiAtmaFarming()
+    local atma, index = GetNextAtma(1)
+    if not atma then
+        return true
+    end
+
+    if not FateMacro or FateMacro:match("^%s*$") or FateMacro:lower():match("^%s*all%s*$") then
+        return false, "Choose a valid FATE macro in the script settings."
+    end
+
+    local gainedOnPass = false
+    while atma do
+        local state = GetMacroRunState(FateMacro)
+        if state == "Unavailable" then
+            return false, "SND macro scheduler unavailable."
+        elseif IsActiveMacroState(state) then
+            return false, string.format("%s is already active. Leaving it running.", FateMacro)
+        end
+
+        local ready, reason = PrepareAtmaZone(atma)
+        if not ready then
+            return false, reason
+        end
+
+        local success, runReason, gained = RunFateMacro(atma)
+        if not success then
+            return false, runReason
+        end
+
+        if gained then
+            gainedOnPass = true
+        else
+            index = index + 1
+        end
+
+        atma, index = GetNextAtma(index)
+        if not atma then
+            atma, index = GetNextAtma(1)
+            if atma and not gainedOnPass then
+                LogDebug(string.format("%s No Demiatma or gemstone gain this pass. Retrying in %d seconds.", LogPrefix, WaitBeforeLoop))
+                Wait(WaitBeforeLoop)
+                atma, index = GetNextAtma(1)
+            end
+            gainedOnPass = false
+        end
+    end
+
+    return true
+end
+
+function Finish(success, reason)
+    if not success then
+        Echo(string.format("DemiAtma Farming stopped: %s", reason), LogPrefix)
+        LogInfo(string.format("%s DemiAtma Farming stopped: %s", LogPrefix, reason))
+        return
+    end
+
+    Echo("DemiAtma Farming script completed successfully..!!", LogPrefix)
+    LogInfo(string.format("%s DemiAtma Farming script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-LogInfo(string.format("%s Starting DemiAtma farming...", LogPrefix))
-
-FateMacroRunning     = false
-OldBicolorGemCount   = GetItemCount(26807)
-NextAtmaTable        = GetNextAtmaTable()
-
-while NextAtmaTable ~= nil do
-    if IsPlayerAvailable() and not FateMacroRunning then
-        if GetItemCount(NextAtmaTable.itemId) >= NumberToFarm then
-            LogInfo(string.format("%s Already have enough %s. Skipping zone: %s", LogPrefix, NextAtmaTable.itemName, NextAtmaTable.zoneName))
-            NextAtmaTable = GetNextAtmaTable()
-
-        elseif not IsInZone(NextAtmaTable.zoneId) then
-            LogInfo(string.format("%s Teleporting to: %s", LogPrefix, NextAtmaTable.zoneName))
-            local aetheryteName = GetAetheryteName(NextAtmaTable.zoneId)
-
-            if aetheryteName then
-                Teleport(aetheryteName)
-            else
-                LogInfo(string.format("%s No valid aetheryte found for zone %s", LogPrefix, NextAtmaTable.zoneId))
-            end
-
-        else
-            LogInfo(string.format("%s Running FateMacro in zone: %s for %s", LogPrefix, NextAtmaTable.zoneName, NextAtmaTable.itemName))
-            Execute(string.format("/snd run %s", FateMacro))
-
-            while FateMacroRunning do
-                Wait(3)
-            end
-
-            LogInfo(string.format("%s FateMacro has stopped", LogPrefix))
-            NewBicolorGemCount = GetItemCount(26807)
-
-            if NewBicolorGemCount == OldBicolorGemCount then
-                LogInfo(string.format("%s FateMacro exited without completing any FATEs.", LogPrefix))
-                FarmingZoneIndex = FarmingZoneIndex + 1
-                NextAtmaTable    = GetNextAtmaTable()
-            else
-                LogInfo(string.format("%s FateMacro completed a FATE successfully.", LogPrefix))
-                DidFateOnPass      = true
-                OldBicolorGemCount = NewBicolorGemCount
-            end
-        end
-    end
-    Wait(1)
-end
-
-LogInfo(string.format("%s Farming complete. No more Atma needed.", LogPrefix))
+Finish(RunDemiAtmaFarming())
 
 --============================== END =============================--
