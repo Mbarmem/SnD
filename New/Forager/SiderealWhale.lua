@@ -691,8 +691,7 @@ function CharacterState.awaitingCampaign()
     if secondsToStart > 0 then
         LogWait("waiting", "%s Next window in %s (%s). Campaign starts in %s, %d Phallaina attempt(s) planned.", LogPrefix, FormatDuration(WhaleWindowStart - os.time()), FormatEorzeaClock(WhaleWindowStart), FormatDuration(secondsToStart), GetPlannedAttemptCount())
 
-        if UseIdleTeleport and not IdleTeleported and IsPlayerAvailable()
-            and not IsFishing() and not IsGathering() and not LifestreamIsBusy() then
+        if UseIdleTeleport and not IdleTeleported and IsPlayerAvailable() and not IsFishing() and not IsGathering() and not LifestreamIsBusy() then
             IdleTeleported = true
             LogInfo(string.format("%s Parking at the Lifestream idle destination until the campaign starts.", LogPrefix))
             Teleport("auto")
