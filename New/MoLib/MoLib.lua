@@ -701,12 +701,23 @@ end
 --    AutoDuty    --
 --================--
 
+--- Reads an AutoDuty configuration value
+--- @param key string           the configuration key
+--- @return string|nil value    the current value or nil if unavailable
+function AutoDutyGetConfig(key)
+    local value = IPC.AutoDuty.GetConfig(key)
+    LogDebug(string.format("[MoLib] AutoDutyGetConfig: %s = %s", tostring(key), tostring(value)))
+    return value
+end
+
+--------------------------------------------------------------------
+
 --- Sets a configuration key-value pair for AutoDuty via IPC
 --- @param key string    the configuration key
 --- @param value any     the configuration value
 --- @return nil
-function AutoDutyConfig(key, value)
-    LogDebug(string.format("[MoLib] AutoDuty config: %s = %s", tostring(key), tostring(value)))
+function AutoDutySetConfig(key, value)
+    LogDebug(string.format("[MoLib] AutoDutySetConfig: %s = %s", tostring(key), tostring(value)))
     IPC.AutoDuty.SetConfig(key, value)
 end
 
@@ -749,6 +760,16 @@ function AutoDutyIsRunning()
     local isRunning = IPC.AutoDuty.IsLooping() or false
     LogDebug(string.format("[MoLib] AutoDuty is running: %s", tostring(isRunning)))
     return isRunning
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether AutoDuty is navigating
+--- @return boolean isNavigating    true if AutoDuty is navigating, false otherwise
+function AutoDutyIsNavigating()
+    local isNavigating = IPC.AutoDuty.IsNavigating() or false
+    LogDebug(string.format("[MoLib] AutoDutyIsNavigating: %s", tostring(isNavigating)))
+    return isNavigating
 end
 
 --------------------------------------------------------------------
