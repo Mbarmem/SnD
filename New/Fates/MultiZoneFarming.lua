@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Multi Zone Farming - Secondary script for FateFarming
 plugin_dependencies:
 - Lifestream
@@ -14,6 +14,11 @@ configs:
   FateMacro:
     description: Name of the primary FATE macro. Enable CompanionScriptMode in FateFarming.
     default: "FateFarming"
+  RunTimeoutMinutes:
+    description: Maximum minutes for one FateFarming run before it is stopped and this script stops. Set to 0 for no limit.
+    default: 60
+    min: 0
+    max: 240
 
 [[End Metadata]]
 --]=====]
@@ -24,8 +29,9 @@ configs:
 --    General    --
 -------------------
 
-FateMacro = Config.Get("FateMacro")
-LogPrefix = "[MultiZoneFarming]"
+FateMacro         = Config.Get("FateMacro")
+RunTimeoutMinutes = Config.Get("RunTimeoutMinutes")
+LogPrefix         = "[MultiZoneFarming]"
 
 ----------------------------
 --    State Management    --
@@ -35,14 +41,19 @@ CurrentMacro = nil
 
 --============================ CONSTANT ==========================--
 
----------------
---    Run    --
----------------
+-------------------
+--    Timings    --
+-------------------
 
 LoadTimeout   = 60
 PollSeconds   = 0.5
 RewardSeconds = 1
-BicolorGemId  = 26807
+
+--------------------
+--    Currency    --
+--------------------
+
+BicolorGemId = 26807
 
 ----------------
 --    Zone    --
@@ -77,6 +88,20 @@ end
 --    Prepare    --
 -------------------
 
+function PrepareFarming()
+    if not FateMacro or FateMacro:match("^%s*$") or FateMacro:lower():match("^%s*all%s*$") then
+        Echo(string.format("Choose a valid FATE macro in the script settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Choose a valid FATE macro in the script settings..!!", LogPrefix))
+        return false
+    end
+
+    return true
+end
+
+----------------
+--    Move    --
+----------------
+
 function WaitForFarmingZone(zoneId)
     local deadline = os.time() + LoadTimeout
 
@@ -99,7 +124,9 @@ end
 
 function PrepareFarmingZone(zone)
     if not WaitForFarmingZone() then
-        return false, "Timed out waiting for the player to be ready."
+        Echo(string.format("Timed out waiting for the player to be ready..!!"), LogPrefix)
+        LogInfo(string.format("%s Timed out waiting for the player to be ready..!!", LogPrefix))
+        return false
     end
 
     if IsInZone(zone.zoneId) then
@@ -108,65 +135,78 @@ function PrepareFarmingZone(zone)
 
     local aetheryteName = GetAetheryteName(zone.zoneId)
     if not aetheryteName or aetheryteName:match("^%s*$") then
-        return false, string.format("No aetheryte found for %s.", zone.zoneName)
+        Echo(string.format("No aetheryte found for %s..!!", zone.zoneName), LogPrefix)
+        LogInfo(string.format("%s No aetheryte found for %s..!!", LogPrefix, zone.zoneName))
+        return false
     end
 
-    LogInfo(string.format("%s Teleporting to %s.", LogPrefix, zone.zoneName))
+    LogInfo(string.format("%s Teleporting to %s..!!", LogPrefix, zone.zoneName))
     Teleport(aetheryteName)
 
     if not WaitForFarmingZone(zone.zoneId) then
-        return false, string.format("Could not confirm arrival in %s.", zone.zoneName)
+        Echo(string.format("Could not confirm arrival in %s..!!", zone.zoneName), LogPrefix)
+        LogInfo(string.format("%s Could not confirm arrival in %s..!!", LogPrefix, zone.zoneName))
+        return false
     end
 
     return true
+end
+
+----------------------
+--    FATE Macro    --
+----------------------
+
+function RunFateMacro(zone)
+    LogInfo(string.format("%s Starting macro -> %s in %s..!!", LogPrefix, FateMacro, zone.zoneName))
+    local gemsBefore = GetItemCount(BicolorGemId)
+    CurrentMacro = FateMacro
+
+    local success, outcome = RunMacroAndWait(FateMacro, { runTimeout = (RunTimeoutMinutes > 0) and RunTimeoutMinutes * 60 or nil })
+    CurrentMacro = nil
+
+    LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, FateMacro, outcome or "Unknown"))
+    if not success then
+        Echo(string.format("%s did not complete (%s)..!!", FateMacro, outcome or "Unknown"), LogPrefix)
+        LogInfo(string.format("%s %s did not complete (%s)..!!", LogPrefix, FateMacro, outcome or "Unknown"))
+        return false
+    end
+
+    Wait(RewardSeconds)
+    local gemsAfter = GetItemCount(BicolorGemId)
+    LogDebug(string.format("%s Bicolor Gemstones in %s -> %d to %d..!!", LogPrefix, zone.zoneName, gemsBefore, gemsAfter))
+    return true, gemsAfter ~= gemsBefore
 end
 
 ----------------
 --    Main    --
 ----------------
 
-function RunFateMacro(zone)
-    LogInfo(string.format("%s Starting macro -> %s in %s.", LogPrefix, FateMacro, zone.zoneName))
-    local gemsBefore = GetItemCount(BicolorGemId)
-    CurrentMacro = FateMacro
-
-    local success, outcome = RunMacroAndWait(FateMacro)
-    CurrentMacro = nil
-
-    LogInfo(string.format("%s Macro outcome -> %s (%s)", LogPrefix, FateMacro, outcome or "Unknown"))
-    if not success then
-        return false, string.format("%s did not complete (%s).", FateMacro, outcome or "Unknown")
-    end
-
-    Wait(RewardSeconds)
-    local gemsAfter = GetItemCount(BicolorGemId)
-    LogDebug(string.format("%s Bicolor Gemstones in %s -> %d to %d.", LogPrefix, zone.zoneName, gemsBefore, gemsAfter))
-    return true, nil, gemsAfter ~= gemsBefore
-end
-
 function RunMultiZoneFarming()
-    if not FateMacro or FateMacro:match("^%s*$") or FateMacro:lower():match("^%s*all%s*$") then
-        return "Choose a valid FATE macro in the script settings."
+    if not PrepareFarming() then
+        return false
     end
 
     local index = 1
     while true do
         local state = GetMacroRunState(FateMacro)
         if state == "Unavailable" then
-            return "SND macro scheduler unavailable."
+            Echo(string.format("SND macro scheduler unavailable..!!"), LogPrefix)
+            LogInfo(string.format("%s SND macro scheduler unavailable..!!", LogPrefix))
+            return false
         elseif IsActiveMacroState(state) then
-            return string.format("%s is already active. Leaving it running.", FateMacro)
+            Echo(string.format("%s is already active. Leaving it running..!!", FateMacro), LogPrefix)
+            LogInfo(string.format("%s %s is already active. Leaving it running..!!", LogPrefix, FateMacro))
+            return false
         end
 
         local zone = ZonesToFarm[index]
-        local ready, reason = PrepareFarmingZone(zone)
-        if not ready then
-            return reason
+        if not PrepareFarmingZone(zone) then
+            return false
         end
 
-        local success, runReason, changed = RunFateMacro(zone)
+        local success, changed = RunFateMacro(zone)
         if not success then
-            return runReason
+            return false
         end
 
         if not changed then
@@ -175,13 +215,8 @@ function RunMultiZoneFarming()
     end
 end
 
-function Finish(reason)
-    Echo(string.format("Multi Zone Farming stopped: %s", reason), LogPrefix)
-    LogInfo(string.format("%s Multi Zone Farming stopped: %s", LogPrefix, reason))
-end
-
 --=========================== EXECUTION ==========================--
 
-Finish(RunMultiZoneFarming())
+RunMultiZoneFarming()
 
 --============================== END =============================--
