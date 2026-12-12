@@ -275,8 +275,8 @@ for i = 0, 12 do
             if duty.dutyId ~= nil then
                 local dutyMode = GetDutyMode(type, duty)
                 LogInfo(string.format("%s Queuing duty TerritoryId#%s in %s mode for Wonderous Tails #%s", LogPrefix, duty.dutyId, dutyMode, i + 1))
-                AutoDutyConfig("Meta.Unsynced", tostring(dutyMode ~= "Support"))
-                AutoDutyConfig("Meta.DutyModeEnum", dutyMode)
+                AutoDutySetConfig("Meta.Unsynced", tostring(dutyMode ~= "Support"))
+                AutoDutySetConfig("Meta.DutyModeEnum", dutyMode)
                 AutoDutyRun(duty.dutyId, 1, true)
 
                 WaitForCondition("BoundByDuty", true)
