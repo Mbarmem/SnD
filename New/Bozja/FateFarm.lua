@@ -369,8 +369,8 @@ function FateProgress(fate)
 
     if progress < 0 then
         progress = 0
-    elseif progress > 100
-        then progress = 100
+    elseif progress > 100 then
+        progress = 100
     end
     return progress
 end
