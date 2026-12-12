@@ -2570,6 +2570,10 @@ end
 
 --------------------------------------------------------------------
 
+--=====================--
+--    Duty Settings    --
+--=====================--
+
 --- Enables or disables Unrestricted Party mode via the global `Instances.DutyFinder` interface.
 --- @param enable boolean      whether to enable (true) or disable (false) unrestricted party mode.
 --- @return boolean success    true if successfully applied; false otherwise.
@@ -3288,6 +3292,10 @@ end
 
 --------------------------------------------------------------------
 
+--===================--
+--    Macro State    --
+--===================--
+
 --- Checks whether an SND macro with the given name is currently running
 --- Matches on the exact macro name, since SND also lists internal helper entries such as Temporary Macro
 --- Returns false when the scheduler is unavailable, so check GetMacroScheduler before relying on the result
@@ -3456,6 +3464,10 @@ function StopRunningMacros(macroName)
 end
 
 --------------------------------------------------------------------
+
+--======================--
+--    Macro Chainers    --
+--======================--
 
 --- Identifies the running chainer by its configured list and skips native SND helpers
 --- @param macrosToRun userdata    the MacrosToRun list returned by Config.Get
