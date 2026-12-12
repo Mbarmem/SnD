@@ -729,10 +729,7 @@ function ShouldCycle()
     end
 
     if IsPlayerAvailable() then
-        if (IsAddonReady("WKSMission")
-        or IsAddonReady("WKSMissionInfomation")
-        or IsAddonReady("WKSReward")
-        or Player.IsBusy) then
+        if (IsAddonReady("WKSMission") or IsAddonReady("WKSMissionInfomation") or IsAddonReady("WKSReward") or Player.IsBusy) then
             CycleCount = 0
             return
         else
