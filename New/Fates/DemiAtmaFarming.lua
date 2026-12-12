@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Occult Demiatma Farming - Secondary script for FateFarming
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -173,7 +173,7 @@ end
 --    Move    --
 ----------------
 
-function WaitForAtmaZone(zoneId)
+function WaitForAtmaZone()
     local deadline = os.time() + LoadTimeout
 
     while os.time() < deadline do
@@ -182,9 +182,7 @@ function WaitForAtmaZone(zoneId)
         end
 
         if not IsBetweenAreas() and not IsDead() and not IsInCombat() and not IsPlayerCasting() and not LifestreamIsBusy() then
-            if not zoneId or IsInZone(zoneId) then
-                return true
-            end
+            return true
         end
 
         Wait(PollSeconds)
@@ -211,16 +209,7 @@ function PrepareAtmaZone(atma)
         return false
     end
 
-    LogInfo(string.format("%s Teleporting to %s..!!", LogPrefix, atma.zoneName))
-    Teleport(aetheryteName)
-
-    if not WaitForAtmaZone(atma.zoneId) then
-        Echo(string.format("Could not confirm arrival in %s..!!", atma.zoneName), LogPrefix)
-        LogInfo(string.format("%s Could not confirm arrival in %s..!!", LogPrefix, atma.zoneName))
-        return false
-    end
-
-    return true
+    return TravelWithRetry(aetheryteName, atma.zoneId, LogPrefix)
 end
 
 ----------------------
@@ -261,6 +250,12 @@ end
 ----------------
 
 function RunDemiAtmaFarming()
+    if not TravelWithRetry then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
     local atma, index = GetNextAtma(1)
     if not atma then
         return true
