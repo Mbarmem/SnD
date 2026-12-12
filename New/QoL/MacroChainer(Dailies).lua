@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.0.3
+version: 3.0.4
 description: Macro Chainer - Script for running multiple macros in sequence for daily tasks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -39,18 +39,33 @@ configs:
 --    General    --
 -------------------
 
-MacrosToRun  = Config.Get("MacrosToRun")
-StartTimeout = Config.Get("StartTimeout")
-RunTimeout   = Config.Get("RunTimeout")
-LogPrefix    = "[MacroChainer]"
+MacrosToRun = Config.Get("MacrosToRun")
+LogPrefix   = "[MacroChainer]"
 
 ----------------------------
 --    State Management    --
 ----------------------------
 
 CurrentMacro = nil
+ChainerName  = nil
+KnownMacros  = nil
+NamesChecked = false
+
+-------------------
+--    Timings    --
+-------------------
+
+StartTimeout = Config.Get("StartTimeout")
+RunTimeout   = Config.Get("RunTimeout")
 
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
+
+PollSeconds     = 1
+MacroGapSeconds = 1
 
 -------------------
 --    Options    --
@@ -59,7 +74,7 @@ CurrentMacro = nil
 MacroOptions = {
     startTimeout = StartTimeout,
     runTimeout   = (RunTimeout > 0) and RunTimeout or nil,
-    pollInterval = 1,
+    pollInterval = PollSeconds,
 }
 
 --=========================== FUNCTIONS ==========================--
@@ -78,55 +93,88 @@ function OnCleanup()
     end
 end
 
-----------------
---    Main    --
-----------------
+-------------------
+--    Prepare    --
+-------------------
+
+function PrepareChainer()
+    if not MacrosToRun or MacrosToRun.Count == 0 then
+        Echo(string.format("No macros configured, add them in the script settings..!!"), LogPrefix)
+        LogInfo(string.format("%s No macros configured, add them in the script settings..!!", LogPrefix))
+        return false
+    end
+
+    ChainerName = GetChainerName(MacrosToRun, "MacroChainer(Dailies)", LogPrefix)
+    if not ChainerName then
+        Echo(string.format("SND macro scheduler unavailable, cannot track macros..!!"), LogPrefix)
+        LogInfo(string.format("%s SND macro scheduler unavailable, cannot track macros..!!", LogPrefix))
+        return false
+    end
+
+    KnownMacros  = GetKnownMacroNames()
+    NamesChecked = next(KnownMacros) ~= nil
+
+    return true
+end
+
+------------------
+--    Macros    --
+------------------
 
 function RunDailyMacro(macroName)
     -- Empty names and "all" can turn a targeted stop into a global stop.
     if macroName:match("^%s*$") or macroName:lower():match("^%s*all%s*$") then
+        Echo(string.format("Skipping empty or reserved macro name..!!"), LogPrefix)
         LogInfo(string.format("%s Skipping empty or reserved macro name..!!", LogPrefix))
     elseif macroName == ChainerName then
         LogInfo(string.format("%s Skipping the daily chainer itself..!!", LogPrefix))
     elseif NamesChecked and not KnownMacros[macroName] then
-        LogInfo(string.format("%s Macro not found in SND, check the spelling -> %s", LogPrefix, macroName))
+        Echo(string.format("Macro not found in SND, check the spelling -> %s..!!", macroName), LogPrefix)
+        LogInfo(string.format("%s Macro not found in SND, check the spelling -> %s..!!", LogPrefix, macroName))
     elseif IsMacroRunning(macroName) then
         WaitForExistingMacro(macroName, MacroOptions, LogPrefix)
     else
-        LogInfo(string.format("%s Starting macro -> %s", LogPrefix, macroName))
+        LogInfo(string.format("%s Starting macro -> %s..!!", LogPrefix, macroName))
         CurrentMacro = macroName
 
         local _, outcome = RunMacroAndWait(macroName, MacroOptions)
         CurrentMacro = nil
 
-        LogInfo(string.format("%s Macro outcome -> %s (%s)", LogPrefix, macroName, outcome or "Unknown"))
+        LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, macroName, outcome or "Unknown"))
     end
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunDailyChainer()
+    if not PrepareChainer() then
+        return false
+    end
+
+    local macros = MacrosToRun:GetEnumerator()
+
+    while macros:MoveNext() do
+        local macroName = tostring(macros.Current)
+        RunDailyMacro(macroName)
+        Wait(MacroGapSeconds)
+    end
+
+    return true
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("Macro Chainer (Dailies) script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s Macro Chainer (Dailies) script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-if not MacrosToRun or MacrosToRun.Count == 0 then
-    LogInfo(string.format("%s No macros configured, add them in the script settings..!!", LogPrefix))
-    return
-end
-
-ChainerName = GetChainerName(MacrosToRun, "MacroChainer(Dailies)", LogPrefix)
-if not ChainerName then
-    return
-end
-
-KnownMacros  = GetKnownMacroNames()
-NamesChecked = next(KnownMacros) ~= nil
-
-Macros = MacrosToRun:GetEnumerator()
-
-while Macros:MoveNext() do
-    local macroName = tostring(Macros.Current)
-    RunDailyMacro(macroName)
-    Wait(1)
-end
-
-Echo("Macro Chainer (Dailies) script finished..!!", LogPrefix)
-LogInfo(string.format("%s Macro Chainer (Dailies) script finished..!!", LogPrefix))
+Finish(RunDailyChainer())
 
 --============================== END =============================--
