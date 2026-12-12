@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.1
+version: 1.3.2
 description: Pilgrim's Traverse - Floors 1 to 70 through DeDo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -40,6 +40,12 @@ EnableCollection = Config.Get("EnableCollection")
 Job              = Config.Get("Job")
 LogPrefix        = "[PilgrimsTraverse]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+Started = false
+
 --============================ CONSTANT ==========================--
 
 ---------------
@@ -68,26 +74,53 @@ function EnableRunCollection()
     })
 
     if not success then
-        Echo(string.format("Could not switch to %s: %s..!!", EnableCollection, reason), LogPrefix)
-        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, EnableCollection, reason))
-        return false
+        return false, string.format("Could not switch to %s: %s..!!", EnableCollection, reason)
     end
 
     if not WaitForDeDo(LoadTimeout) then
-        LogInfo(string.format("%s DeDo IPC not found, is %s using the IPC build..!!", LogPrefix, EnableCollection))
-        return false
+        return false, string.format("DeDo IPC not found, is %s using the IPC build..!!", EnableCollection)
     end
 
     return true
 end
 
+-------------------
+--    Cleanup    --
+-------------------
+
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
-    if DeDoIsRunning() then
-        DeDoStop()
+    if Started then
+        Started = false
+        if DeDoIsRunning() then
+            DeDoStop()
+        end
     end
 
-    EndCollection()
+    if not EndCollection() then
+        Echo("Could not restore the previous collections..!!", LogPrefix)
+        LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+    end
+end
+
+-------------------
+--    Prepare    --
+-------------------
+
+function CanStartPilgrimsTraverse()
+    if not WaitForPlayer(LoadTimeout) then
+        return false, "Player unavailable, skipping Pilgrim's Traverse..!!"
+    end
+
+    if DeDoIsRunning() then
+        return false, "DeDo is already running. Leaving it running..!!"
+    end
+
+    if IsBoundByDuty() or IsInDutyQueue() then
+        return false, "Leave the duty or queue before starting Pilgrim's Traverse..!!"
+    end
+
+    return true
 end
 
 ----------------
@@ -106,8 +139,7 @@ function ConfigureDeDo()
 
     for _, setting in ipairs(settings) do
         if not DeDoConfig(setting[1], setting[2]) then
-            LogInfo(string.format("%s DeDo refused %s = %s..!!", LogPrefix, setting[1], tostring(setting[2])))
-            return false
+            return false, string.format("DeDo refused %s = %s..!!", setting[1], tostring(setting[2]))
         end
     end
 
@@ -115,37 +147,65 @@ function ConfigureDeDo()
 end
 
 function RunDeDo()
-    if not ConfigureDeDo() then
-        return false
+    local configured, reason = ConfigureDeDo()
+    if not configured then
+        return false, reason
     end
 
     if not DeDoStart() then
-        LogInfo(string.format("%s DeDo did not start: %s..!!", LogPrefix, DeDoStopReason()))
-        return false
+        return false, string.format("DeDo did not start: %s..!!", DeDoStopReason())
     end
 
-    local elapsed = 0
+    Started = true
+    local deadline = os.time() + TimeoutMinutes * 60
     while DeDoIsRunning() do
-        if elapsed >= TimeoutMinutes * 60 then
-            LogInfo(string.format("%s Timed out after %d minutes..!!", LogPrefix, TimeoutMinutes))
-            return false
+        if os.time() >= deadline then
+            return false, string.format("Timed out after %d minutes..!!", TimeoutMinutes)
         end
 
         Wait(PollSeconds)
-        elapsed = elapsed + PollSeconds
     end
 
+    Started = false
     if not DeDoCompleted() then
-        LogInfo(string.format("%s DeDo stopped: %s..!!", LogPrefix, DeDoStopReason()))
-        return false
+        return false, string.format("DeDo stopped: %s..!!", DeDoStopReason())
     end
 
     return true
 end
 
-function Finish(success)
+function RunPilgrimsTraverse()
+    local ready, reason = CanStartPilgrimsTraverse()
+    if not ready then
+        return false, reason
+    end
+
+    local enabled, collectionReason = EnableRunCollection()
+    if not enabled then
+        return false, collectionReason
+    end
+
+    ready, reason = CanStartPilgrimsTraverse()
+    if not ready then
+        return false, reason
+    end
+
+    if not SwitchJob(Job) then
+        return false, string.format("Could not switch to %s, check the Job setting..!!", tostring(Job))
+    end
+
+    ready, reason = CanStartPilgrimsTraverse()
+    if not ready then
+        return false, reason
+    end
+
+    return RunDeDo()
+end
+
+function Finish(success, reason)
     if not success then
-        LogInfo(string.format("%s Pilgrim's Traverse script failed..!!", LogPrefix))
+        Echo(reason, LogPrefix)
+        LogInfo(string.format("%s Pilgrim's Traverse script failed: %s", LogPrefix, reason))
         return
     end
 
@@ -156,19 +216,6 @@ end
 --=========================== EXECUTION ==========================--
 
 LogInfo(string.format("%s Starting Pilgrim's Traverse floors %d-%d.", LogPrefix, StartFloor, LastFloor))
-
-if not EnableRunCollection() then
-    Finish(false)
-    return
-end
-
-if not SwitchJob(Job) then
-    LogInfo(string.format("%s Could not switch to %s, check the Job setting..!!", LogPrefix, tostring(Job)))
-    Finish(false)
-    return
-end
-
-WaitForPlayer()
-Finish(RunDeDo())
+Finish(RunPilgrimsTraverse())
 
 --============================== END =============================--
