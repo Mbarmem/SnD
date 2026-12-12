@@ -271,16 +271,21 @@ end
 --------------------------------------------------------------------
 
 --- Waits until the player is available
---- Continuously yields in short intervals until IsPlayerAvailable returns true
---- @return nil
-function WaitForPlayer()
+--- @param timeout number?     [optional] timeout in seconds (default unlimited)
+--- @return boolean success    true when available, false if timed out
+function WaitForPlayer(timeout)
     LogDebug(string.format("[MoLib] WaitForPlayer: Waiting for player..."))
 
+    local deadline = timeout and os.time() + timeout
     repeat
         Wait(0.1)
+        if deadline and os.time() >= deadline then
+            return IsPlayerAvailable()
+        end
     until IsPlayerAvailable()
     LogDebug(string.format("[MoLib] WaitForPlayer: Player is now available"))
     Wait(0.1)
+    return true
 end
 
 --------------------------------------------------------------------
@@ -536,10 +541,7 @@ function GetIpcSubscriber(name, typeNames)
     local genericMethod
 
     for method in luanet.each(pluginInterface:GetType():GetMethods()) do
-        if method.Name == "GetIpcSubscriber"
-            and method.IsGenericMethodDefinition
-            and method:GetGenericArguments().Length == #typeNames
-            and method:GetParameters().Length == 1 then
+        if method.Name == "GetIpcSubscriber" and method.IsGenericMethodDefinition and method:GetGenericArguments().Length == #typeNames and method:GetParameters().Length == 1 then
             genericMethod = method
             break
         end
@@ -1072,6 +1074,77 @@ function WaitForLifestream()
         Wait(0.1)
     until not LifestreamIsBusy() and IsPlayerAvailable()
     LogDebug("[MoLib] Lifestream is no longer busy and player is available")
+end
+
+--------------------------------------------------------------------
+
+--============--
+--    PvPo    --
+--============--
+
+--- Waits for the PvPo build with timeout support
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if the IPC was registered in time
+function WaitForPvPo(timeout)
+    return WaitForIpc("PvPo.TryTimeout", { "int", "bool" }, timeout)
+end
+
+--------------------------------------------------------------------
+
+--- Enables continuous play using saved PvPo settings
+--- @return boolean started    false if already active, unavailable or at the manual match limit
+function PvPoStart()
+    return CallIpc("PvPo.Start", { "bool" }) == true
+end
+
+--------------------------------------------------------------------
+
+--- Stops either continuous play or a scripted run
+--- @return boolean stopped    true if PvPo stopped, false if idle or unavailable
+function PvPoStop()
+    return CallIpc("PvPo.Stop", { "bool" }) == true
+end
+
+--------------------------------------------------------------------
+
+--- Starts a batch of Casual Crystalline Conflict matches
+--- @param matches number    number of matches to play
+--- @return boolean started    true if PvPo accepted the run
+function PvPoStartMatches(matches)
+    return CallIpc("PvPo.StartMatches", { "int", "bool" }, matches) == true
+end
+
+--------------------------------------------------------------------
+
+--- Stops only the current scripted PvPo run
+--- @return boolean stopped    true if PvPo accepted the stop
+function PvPoStopMatches()
+    return CallIpc("PvPo.StopMatches", { "bool" }) == true
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether PvPo is running manually or through IPC
+--- @return boolean? isRunning    true while active, false when idle, nil if unavailable
+function PvPoIsRunning()
+    return CallIpc("PvPo.IsRunning", { "bool" })
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the number of matches left in the run
+--- @return number? remaining    zero on completion, negative if stopped, nil if unavailable
+function PvPoRunRemaining()
+    return CallIpc("PvPo.RunRemaining", { "int" })
+end
+
+--------------------------------------------------------------------
+
+--- Asks PvPo to stop if progress is unchanged and no match is starting
+--- @param remaining number    last observed number of matches left
+--- @return boolean stopped    true if PvPo stopped the run
+function PvPoTryTimeout(remaining)
+    return CallIpc("PvPo.TryTimeout", { "int", "bool" }, remaining) == true
 end
 
 --------------------------------------------------------------------
