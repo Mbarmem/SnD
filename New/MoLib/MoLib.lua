@@ -337,16 +337,21 @@ end
 
 --------------------------------------------------------------------
 
---- Checks if the current gearset or job of the player matches the given name (case-insensitive)
+--- Checks whether the current gearset or job satisfies the requested name
 --- @param name string      the gearset or job name to compare against
---- @return boolean isOn    true if the gearset name or job name matches; false otherwise
-function IsOnJob(name)
-    local wanted      = string.lower(tostring(name))
+--- @param gearsetOnly boolean?    [optional] require a matching gearset name
+--- @return boolean isOn    true for a blank request or a matching name
+--- @overload fun(name: string): boolean
+function IsOnJob(name, gearsetOnly)
+    local wanted = tostring(name or ""):match("^%s*(.-)%s*$"):lower()
+    if wanted == "" then
+        return true
+    end
+
     local gearsetName = Player and Player.Gearset and Player.Gearset.Name
     local jobName     = Player and Player.Job and Player.Job.Name
 
-    local isOn = (gearsetName ~= nil and string.lower(tostring(gearsetName)) == wanted)
-        or (jobName ~= nil and string.lower(tostring(jobName)) == wanted)
+    local isOn = (gearsetName ~= nil and string.lower(tostring(gearsetName)) == wanted) or (not gearsetOnly and jobName ~= nil and string.lower(tostring(jobName)) == wanted)
     LogDebug(string.format("[MoLib] IsOnJob: '%s' -> %s", tostring(name), tostring(isOn)))
     return isOn
 end
@@ -357,18 +362,29 @@ end
 --- Does nothing if the name is empty or the player is already on that gearset or job
 --- @param name string?        the gearset or job name to switch to, e.g. Warrior
 --- @param timeout number?     [optional] timeout in seconds (default 10)
---- @return boolean success    true if the player is on the gearset or job, false if it timed out
+--- @param gearsetOnly boolean?    [optional] require a matching gearset name
+--- @param onChange function?      [optional] handle a prompt immediately after sending the change command
+--- @return boolean success    true for a blank request or a confirmed switch
 --- @overload fun(name: string): boolean
-function SwitchJob(name, timeout)
+--- @overload fun(name: string, timeout: number): boolean
+--- @overload fun(name: string, timeout: number, gearsetOnly: boolean): boolean
+function SwitchJob(name, timeout, gearsetOnly, onChange)
+    name    = tostring(name or ""):match("^%s*(.-)%s*$")
     timeout = timeout or 10
 
-    if name == nil or name == "" or IsOnJob(name) then
+    if IsOnJob(name, gearsetOnly) then
         return true
     end
 
-    WaitForPlayer()
+    if name:find('[%c"]') or not WaitForPlayer(timeout) then
+        return false
+    end
+
     LogDebug(string.format("[MoLib] SwitchJob: switching to '%s' (timeout: %.0fs)", tostring(name), timeout))
-    Execute(string.format("/gs change %s", name))
+    Execute(string.format('/gs change "%s"', name))
+    if onChange then
+        onChange()
+    end
 
     local startTime = os.time()
     repeat
@@ -377,9 +393,145 @@ function SwitchJob(name, timeout)
             return false
         end
         Wait(0.5)
-    until IsOnJob(name)
+    until IsOnJob(name, gearsetOnly)
     LogDebug(string.format("[MoLib] SwitchJob: now on '%s'", tostring(name)))
-    WaitForPlayer()
+    return WaitForPlayer(timeout)
+end
+
+--------------------------------------------------------------------
+
+--- Finds a unique gearset for a job, preferring an exact job name over custom names
+--- @param jobName string      the job to look up
+--- @return table? gearset     the selected wrapper and its original name, job and banner
+--- @return number? level      the current job level
+function FindJobGearset(jobName)
+    if not jobName or not jobName:match("%S") then
+        return nil
+    end
+
+    local wanted  = jobName:lower()
+    local sets    = Player.Gearsets:GetEnumerator()
+    local matches = 0
+    local exact   = 0
+    local selected, level
+
+    while sets:MoveNext() do
+        local entry = sets.Current
+        if entry.IsValid then
+            local job = Player.GetJob(entry.ClassJob)
+            if job and job.Name and job.Name:lower() == wanted then
+                matches = matches + 1
+                local named = entry.Name and entry.Name:lower() == wanted
+                if named then
+                    exact = exact + 1
+                end
+                if named or matches == 1 then
+                    selected = entry
+                    level    = tonumber(job.Level)
+                end
+            end
+        end
+    end
+
+    if exact ~= 1 and matches ~= 1 then
+        return nil
+    end
+
+    return { entry = selected, name = selected.Name, job = wanted, banner = selected.BannerIndex }, level
+end
+
+--------------------------------------------------------------------
+
+--- Checks that a selected gearset still belongs to the same job and remains unambiguous
+--- @param gearset table    the selection returned by FindJobGearset
+--- @return boolean         true if the original selection still matches
+function IsGearsetCurrent(gearset)
+    if not gearset or not gearset.entry or not gearset.entry.IsValid then
+        return false
+    end
+
+    local entry = gearset.entry
+    if entry.Name ~= gearset.name or entry.BannerIndex ~= gearset.banner then
+        return false
+    end
+
+    local job = Player.GetJob(entry.ClassJob)
+    if not job or not job.Name or job.Name:lower() ~= gearset.job then
+        return false
+    end
+
+    local current = FindJobGearset(gearset.job)
+    return current ~= nil and current.name == gearset.name and current.banner == gearset.banner
+end
+
+--------------------------------------------------------------------
+
+--- Checks the active gearset and current job against the selected gearset
+--- @param gearset table    the selection returned by FindJobGearset
+--- @return boolean         true if the intended gearset is active
+function IsGearsetActive(gearset)
+    if not gearset or not Player.Job or not Player.Job.Name or Player.Job.Name:lower() ~= gearset.job then
+        return false
+    end
+
+    local active = Player.Gearset
+    if not active or not active.IsValid or active.Name ~= gearset.name or active.BannerIndex ~= gearset.banner then
+        return false
+    end
+
+    local job = Player.GetJob(active.ClassJob)
+    return job ~= nil and job.Name ~= nil and job.Name:lower() == gearset.job and IsGearsetCurrent(gearset)
+end
+
+--------------------------------------------------------------------
+
+--- Equips the selected gearset and waits for the active set and job to match
+--- @param gearset table       the selection returned by FindJobGearset
+--- @param timeout number      maximum wait in seconds
+--- @param onPrompt function?  [optional] handle a gear change prompt
+--- @return boolean            true if the selected gearset is active
+--- @overload fun(gearset: table, timeout: number): boolean
+function EquipGearset(gearset, timeout, onPrompt)
+    if not gearset or not timeout or timeout <= 0 or not WaitForPlayer(timeout) then
+        return false
+    end
+
+    if IsGearsetActive(gearset) then
+        return true
+    end
+
+    local entry = gearset.entry
+    if not IsGearsetCurrent(gearset) or not entry.Equip then
+        return false
+    end
+
+    local deadline = os.time() + timeout
+    entry:Equip()
+    if onPrompt then
+        onPrompt()
+    end
+
+    while not IsGearsetActive(gearset) do
+        if os.time() >= deadline then
+            return false
+        end
+        Wait(0.5)
+    end
+
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Updates the active gearset with the currently equipped items
+--- @param gearset table    the selection returned by FindJobGearset
+--- @return boolean         true if the update was submitted for the intended active set
+function SaveGearset(gearset)
+    if not gearset or not gearset.entry or not gearset.entry.Update or not IsGearsetActive(gearset) then
+        return false
+    end
+
+    gearset.entry:Update()
     return true
 end
 
@@ -2417,9 +2569,7 @@ function TravelWithRetry(destination, arrival, logPrefix, options)
     end
 
     local function ready()
-        return IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting()
-            and not LifestreamIsBusy() and not IsDead() and not IsInCombat()
-            and not IsBoundByDuty() and not IsInDutyQueue()
+        return IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and not LifestreamIsBusy() and not IsDead() and not IsInCombat() and not IsBoundByDuty() and not IsInDutyQueue()
     end
 
     while true do
