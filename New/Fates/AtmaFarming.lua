@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: Atma Farming - Secondary script for FateFarming
 plugin_dependencies:
 - Lifestream
@@ -19,6 +19,11 @@ configs:
     default: 1
     min: 1
     max: 99
+  RunTimeoutMinutes:
+    description: Maximum minutes for one FateFarming run before it is stopped and this script stops. Set to 0 for no limit.
+    default: 60
+    min: 0
+    max: 240
 
 [[End Metadata]]
 --]=====]
@@ -29,9 +34,10 @@ configs:
 --    General    --
 -------------------
 
-FateMacro    = Config.Get("FateMacro")
-NumberToFarm = Config.Get("NumberToFarm")
-LogPrefix    = "[AtmaFarming]"
+FateMacro         = Config.Get("FateMacro")
+NumberToFarm      = Config.Get("NumberToFarm")
+RunTimeoutMinutes = Config.Get("RunTimeoutMinutes")
+LogPrefix         = "[AtmaFarming]"
 
 ----------------------------
 --    State Management    --
@@ -41,9 +47,9 @@ CurrentMacro = nil
 
 --============================ CONSTANT ==========================--
 
----------------
---    Run    --
----------------
+-------------------
+--    Timings    --
+-------------------
 
 LoadTimeout     = 60
 PollSeconds     = 0.5
@@ -98,6 +104,10 @@ function GetNextAtma()
     end
 end
 
+----------------
+--    Move    --
+----------------
+
 function WaitForAtmaZone(zoneId)
     local deadline = os.time() + LoadTimeout
 
@@ -120,7 +130,9 @@ end
 
 function PrepareAtmaZone(atma)
     if not WaitForAtmaZone() then
-        return false, "Timed out waiting for the player to be ready."
+        Echo(string.format("Timed out waiting for the player to be ready..!!"), LogPrefix)
+        LogInfo(string.format("%s Timed out waiting for the player to be ready..!!", LogPrefix))
+        return false
     end
 
     if IsInZone(atma.zoneId) then
@@ -129,14 +141,52 @@ function PrepareAtmaZone(atma)
 
     local aetheryteName = GetAetheryteName(atma.zoneId)
     if not aetheryteName or aetheryteName:match("^%s*$") then
-        return false, string.format("No aetheryte found for %s.", atma.zoneName)
+        Echo(string.format("No aetheryte found for %s..!!", atma.zoneName), LogPrefix)
+        LogInfo(string.format("%s No aetheryte found for %s..!!", LogPrefix, atma.zoneName))
+        return false
     end
 
-    LogInfo(string.format("%s Teleporting to %s.", LogPrefix, atma.zoneName))
+    LogInfo(string.format("%s Teleporting to %s..!!", LogPrefix, atma.zoneName))
     Teleport(aetheryteName)
 
     if not WaitForAtmaZone(atma.zoneId) then
-        return false, string.format("Could not confirm arrival in %s.", atma.zoneName)
+        Echo(string.format("Could not confirm arrival in %s..!!", atma.zoneName), LogPrefix)
+        LogInfo(string.format("%s Could not confirm arrival in %s..!!", LogPrefix, atma.zoneName))
+        return false
+    end
+
+    return true
+end
+
+----------------------
+--    FATE Macro    --
+----------------------
+
+function RunFateMacro(atma)
+    local countBefore = GetItemCount(atma.itemId)
+    if countBefore >= NumberToFarm then
+        return true
+    end
+
+    LogInfo(string.format("%s Starting macro -> %s in %s for %s..!!", LogPrefix, FateMacro, atma.zoneName, atma.itemName))
+    local startTime = os.time()
+    CurrentMacro = FateMacro
+
+    local success, outcome = RunMacroAndWait(FateMacro, { runTimeout = (RunTimeoutMinutes > 0) and RunTimeoutMinutes * 60 or nil })
+    CurrentMacro = nil
+
+    local elapsed = os.time() - startTime
+    LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, FateMacro, outcome or "Unknown"))
+    if not success then
+        Echo(string.format("%s did not complete (%s)..!!", FateMacro, outcome or "Unknown"), LogPrefix)
+        LogInfo(string.format("%s %s did not complete (%s)..!!", LogPrefix, FateMacro, outcome or "Unknown"))
+        return false
+    end
+
+    Wait(RewardSeconds)
+    if elapsed < ShortRunSeconds and GetItemCount(atma.itemId) <= countBefore then
+        LogDebug(string.format("%s No qualifying FATE or no %s drop in %s. Retrying in %d seconds..!!", LogPrefix, atma.itemName, atma.zoneName, RetrySeconds))
+        Wait(RetrySeconds)
     end
 
     return true
@@ -146,34 +196,6 @@ end
 --    Main    --
 ----------------
 
-function RunFateMacro(atma)
-    local countBefore = GetItemCount(atma.itemId)
-    if countBefore >= NumberToFarm then
-        return true
-    end
-
-    LogInfo(string.format("%s Starting macro -> %s in %s for %s.", LogPrefix, FateMacro, atma.zoneName, atma.itemName))
-    local startTime = os.time()
-    CurrentMacro = FateMacro
-
-    local success, outcome = RunMacroAndWait(FateMacro)
-    CurrentMacro = nil
-
-    local elapsed = os.time() - startTime
-    LogInfo(string.format("%s Macro outcome -> %s (%s)", LogPrefix, FateMacro, outcome or "Unknown"))
-    if not success then
-        return false, string.format("%s did not complete (%s).", FateMacro, outcome or "Unknown")
-    end
-
-    Wait(RewardSeconds)
-    if elapsed < ShortRunSeconds and GetItemCount(atma.itemId) <= countBefore then
-        LogDebug(string.format("%s No qualifying FATE or no %s drop in %s. Retrying in %d seconds.", LogPrefix, atma.itemName, atma.zoneName, RetrySeconds))
-        Wait(RetrySeconds)
-    end
-
-    return true
-end
-
 function RunAtmaFarming()
     local atma = GetNextAtma()
     if not atma then
@@ -181,25 +203,29 @@ function RunAtmaFarming()
     end
 
     if not FateMacro or FateMacro:match("^%s*$") or FateMacro:lower():match("^%s*all%s*$") then
-        return false, "Choose a valid FATE macro in the script settings."
+        Echo(string.format("Choose a valid FATE macro in the script settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Choose a valid FATE macro in the script settings..!!", LogPrefix))
+        return false
     end
 
     while atma do
         local state = GetMacroRunState(FateMacro)
         if state == "Unavailable" then
-            return false, "SND macro scheduler unavailable."
+            Echo(string.format("SND macro scheduler unavailable..!!"), LogPrefix)
+            LogInfo(string.format("%s SND macro scheduler unavailable..!!", LogPrefix))
+            return false
         elseif IsActiveMacroState(state) then
-            return false, string.format("%s is already active. Leaving it running.", FateMacro)
+            Echo(string.format("%s is already active. Leaving it running..!!", FateMacro), LogPrefix)
+            LogInfo(string.format("%s %s is already active. Leaving it running..!!", LogPrefix, FateMacro))
+            return false
         end
 
-        local ready, reason = PrepareAtmaZone(atma)
-        if not ready then
-            return false, reason
+        if not PrepareAtmaZone(atma) then
+            return false
         end
 
-        local success, runReason = RunFateMacro(atma)
-        if not success then
-            return false, runReason
+        if not RunFateMacro(atma) then
+            return false
         end
 
         atma = GetNextAtma()
@@ -208,14 +234,12 @@ function RunAtmaFarming()
     return true
 end
 
-function Finish(success, reason)
+function Finish(success)
     if not success then
-        Echo(string.format("Atma Farming stopped: %s", reason), LogPrefix)
-        LogInfo(string.format("%s Atma Farming stopped: %s", LogPrefix, reason))
         return
     end
 
-    Echo("Atma Farming script completed successfully..!!", LogPrefix)
+    Echo(string.format("Atma Farming script completed successfully..!!"), LogPrefix)
     LogInfo(string.format("%s Atma Farming script completed successfully..!!", LogPrefix))
 end
 
