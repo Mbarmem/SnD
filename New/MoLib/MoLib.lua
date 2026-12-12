@@ -831,6 +831,16 @@ end
 --    AutoRetainer    --
 --====================--
 
+--- Checks whether AutoRetainer is processing tasks
+--- @return boolean busy    true while AutoRetainer is busy, false otherwise
+function ARIsBusy()
+    local busy = IPC.AutoRetainer.IsBusy()
+    LogDebug(string.format("[MoLib] ARIsBusy: %s", tostring(busy)))
+    return busy
+end
+
+--------------------------------------------------------------------
+
 --- Checks if there are any AutoRetainers waiting to be processed for the current character
 --- @return boolean hasRetainers    true if any retainers are waiting; false otherwise
 function ARRetainersWaitingToBeProcessed()
@@ -1042,35 +1052,60 @@ end
 --    Lifestream    --
 --==================--
 
---- Executes a Lifestream command and waits for its completion
---- @param command string    the Lifestream command to execute
---- @return nil
-function Lifestream(command)
+--- Executes a Lifestream command and waits for the plugin and player to become idle
+--- @param command string     the Lifestream command to execute
+--- @param timeout number?    [optional] timeout in seconds (default 300)
+--- @return boolean success   true when idle, false if busy, empty or timed out
+--- @overload fun(command: string): boolean
+function Lifestream(command, timeout)
     if not command or command == "" then
-        LogDebug("[MoLib] LifestreamExecuteCommand: no command provided")
-        return
+        LogDebug("[MoLib] Lifestream: no command provided")
+        return false
     end
 
-    LogDebug(string.format("[MoLib] Executing Lifestream command: '%s'", command))
+    if LifestreamIsBusy() then
+        LogDebug("[MoLib] Lifestream: another trip is active")
+        return false
+    end
+
+    LogDebug(string.format("[MoLib] Lifestream: executing %s", command))
     IPC.Lifestream.ExecuteCommand(command)
-    WaitForLifestream()
+    return WaitForLifestream(timeout, true)
 end
 
 --------------------------------------------------------------------
 
---- Executes a Lifestream Aethernet teleport to the specified destination and waits for completion
---- @param destination string    the Aethernet destination to teleport to
---- @return boolean success      true if teleport succeeded, false otherwise
-function LifestreamAethernet(destination)
+--- Cancels the current Lifestream operation
+--- @return nil
+function LifestreamAbort()
+    LogDebug("[MoLib] LifestreamAbort: cancelling the current operation")
+    IPC.Lifestream.Abort()
+end
+
+--------------------------------------------------------------------
+
+--- Executes a Lifestream Aethernet teleport and waits for completion
+--- @param destination string    the Aethernet destination
+--- @param timeout number?       [optional] timeout in seconds (default 300)
+--- @return boolean success      true if accepted and idle before timeout, false otherwise
+--- @overload fun(destination: string): boolean
+function LifestreamAethernet(destination, timeout)
     if not destination or destination == "" then
-        LogDebug("[MoLib] LifestreamAethernetTeleport: no destination provided")
+        LogDebug("[MoLib] LifestreamAethernet: no destination provided")
         return false
     end
 
-    LogDebug(string.format("[MoLib] Executing Lifestream Aethernet teleport to '%s'", destination))
-    local success = IPC.Lifestream.AethernetTeleport(destination)
-    WaitForLifestream()
-    return success
+    if LifestreamIsBusy() then
+        LogDebug("[MoLib] LifestreamAethernet: another trip is active")
+        return false
+    end
+
+    LogDebug(string.format("[MoLib] LifestreamAethernet: teleporting to %s", destination))
+    if not IPC.Lifestream.AethernetTeleport(destination) then
+        return false
+    end
+
+    return WaitForLifestream(timeout, true)
 end
 
 --------------------------------------------------------------------
@@ -1085,16 +1120,31 @@ end
 
 --------------------------------------------------------------------
 
---- Waits until Lifestream is no longer busy and the player is available
---- @return nil
-function WaitForLifestream()
-    LogDebug("[MoLib] Waiting for Lifestream to become not busy and player to be available")
+--- Waits until Lifestream is idle and the player is available
+--- @param timeout number?            [optional] timeout in seconds (default 300)
+--- @param abortOnTimeout boolean?    [optional] cancel only a trip started by the caller (default false)
+--- @return boolean success           true when ready, false if timed out
+--- @overload fun(): boolean
+--- @overload fun(timeout: number): boolean
+function WaitForLifestream(timeout, abortOnTimeout)
+    timeout = timeout or 300
+    local deadline = os.time() + timeout
+    LogDebug(string.format("[MoLib] WaitForLifestream: waiting up to %gs", timeout))
     Wait(0.1)
 
     repeat
         Wait(0.1)
-    until not LifestreamIsBusy() and IsPlayerAvailable()
-    LogDebug("[MoLib] Lifestream is no longer busy and player is available")
+        if not LifestreamIsBusy() and IsPlayerAvailable() then
+            return true
+        end
+    until os.time() >= deadline
+
+    if abortOnTimeout and LifestreamIsBusy() then
+        LifestreamAbort()
+    end
+
+    LogDebug(string.format("[MoLib] WaitForLifestream: timed out after %gs", timeout))
+    return false
 end
 
 --------------------------------------------------------------------
@@ -2324,14 +2374,20 @@ end
 
 --------------------------------------------------------------------
 
---- Initiates teleport to the given location and waits for it to complete
---- @param location string    the destination location name to teleport to
---- @return nil
-function Teleport(location)
-    LogDebug(string.format("[MoLib] Initiating teleport to '%s'", location))
-    Lifestream(location)
+--- Teleports with Lifestream and waits for casting and zoning to finish
+--- @param location string    the destination location name
+--- @param timeout number?    [optional] timeout in seconds (default 300)
+--- @return boolean success   true when travel is idle, false if the command failed or timed out
+--- @overload fun(location: string): boolean
+function Teleport(location, timeout)
+    timeout = timeout or 300
+    local deadline = os.time() + timeout
+    if not Lifestream(location, timeout) then
+        return false
+    end
+
     Wait(0.1)
-    WaitForTeleport()
+    return WaitForTeleport(deadline - os.time())
 end
 
 --------------------------------------------------------------------
