@@ -12,6 +12,9 @@ wins. Reference scripts: `Weeklies/Crucible.lua` (layout), `Weeklies/LoV.lua`
   teleport, collections, Duty Finder, macros, inventory, IPC, logging. Do not
   write a script-local copy of a MoLib helper. If a helper is missing and two
   scripts need it, add it to MoLib.
+- Switch by gearset name using MoLib's `SwitchJob(name, timeout)`, for example
+  `SwitchJob("Fisher", JobTimeout)`. Check its return value and handle failure.
+  Do not pass a numeric gearset slot or verify the switch with a numeric job ID.
 - No `pcall`. Guard each risky step with an explicit nil or false check.
 - No script-level `local`. Script-level names are PascalCase globals and
   functions are plain `function Name()`. Locals inside functions are fine.
@@ -120,6 +123,10 @@ Rules for the layout:
   flags, current macro, counters). Larger groups of settings get their own
   heading after these two, never before `State Management` (`Loop`, `Scrips`,
   or `Timings` when the timings are settings, as in the MacroChainers).
+- Assign optional strings directly, as in `Food = Config.Get("Food")`.
+  Keep defaults in metadata and omit `or ""` from the assignment. Handle
+  `nil`, empty strings and whitespace-only values in the function that uses
+  the setting.
 - **CONSTANT** holds fixed values. `Timings` comes first, then data tables, IDs
   and coordinates in named groups (`Run`, `Items`, `HubCity`...). All fixed
   timeouts and poll intervals live in `Timings`, never as literals inside
@@ -133,6 +140,7 @@ Rules for the layout:
   scripts (CrafterScrips and FishingScrips, Level and Level(FT), the two
   MacroChainers) keep identical banner names and identical shared functions.
 - Align `=` per group, not across the whole block. Align table columns.
+- Keep each condition on one line, including boolean expressions in `return` statements.
 - 4-space indent, no tabs, no trailing spaces, one blank line between steps.
 
 ## 3. Metadata
