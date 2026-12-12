@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.2
+version: 3.1.3
 description: Macro Chainer - Script for running multiple macros in sequence for weekly tasks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -39,19 +39,34 @@ configs:
 --    General    --
 -------------------
 
-MacrosToRun  = Config.Get("MacrosToRun")
-StartTimeout = Config.Get("StartTimeout")
-RunTimeout   = Config.Get("RunTimeout")
-Collection   = "Weeklies"
-LogPrefix    = "[MacroChainer]"
+MacrosToRun = Config.Get("MacrosToRun")
+Collection  = "Weeklies"
+LogPrefix   = "[MacroChainer]"
 
 ----------------------------
 --    State Management    --
 ----------------------------
 
 CurrentMacro = nil
+ChainerName  = nil
+KnownMacros  = nil
+NamesChecked = false
+
+-------------------
+--    Timings    --
+-------------------
+
+StartTimeout = Config.Get("StartTimeout")
+RunTimeout   = Config.Get("RunTimeout")
 
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
+
+PollSeconds     = 1
+MacroGapSeconds = 1
 
 -------------------
 --    Options    --
@@ -60,7 +75,7 @@ CurrentMacro = nil
 MacroOptions = {
     startTimeout = StartTimeout,
     runTimeout   = (RunTimeout > 0) and RunTimeout or nil,
-    pollInterval = 1,
+    pollInterval = PollSeconds,
 }
 
 --=========================== FUNCTIONS ==========================--
@@ -74,29 +89,32 @@ function EnableRunCollection()
     if not success then
         Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
         LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+        return false
     end
 
-    return success
+    return true
 end
 
 function ResumeRunCollection(macroName)
     local success = ResumeCollection()
     if not success then
-        Echo(string.format("Could not resume %s after -> %s", Collection, macroName), LogPrefix)
-        LogInfo(string.format("%s Could not resume %s after -> %s", LogPrefix, Collection, macroName))
+        Echo(string.format("Could not resume %s after -> %s..!!", Collection, macroName), LogPrefix)
+        LogInfo(string.format("%s Could not resume %s after -> %s..!!", LogPrefix, Collection, macroName))
+        return false
     end
 
-    return success
+    return true
 end
 
 function RestoreRunCollection()
     local success = EndCollection()
     if not success then
-        Echo("Could not restore the previous collections..!!", LogPrefix)
+        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
         LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+        return false
     end
 
-    return success
+    return true
 end
 
 -------------------
@@ -120,28 +138,54 @@ function OnCleanup()
     RestoreRunCollection()
 end
 
-----------------
---    Main    --
-----------------
+-------------------
+--    Prepare    --
+-------------------
+
+function PrepareChainer()
+    if not MacrosToRun or MacrosToRun.Count == 0 then
+        Echo(string.format("No macros configured, add them in the script settings..!!"), LogPrefix)
+        LogInfo(string.format("%s No macros configured, add them in the script settings..!!", LogPrefix))
+        return false
+    end
+
+    ChainerName = GetChainerName(MacrosToRun, "MacroChainer(Weeklies)", LogPrefix)
+    if not ChainerName then
+        Echo(string.format("SND macro scheduler unavailable, cannot track macros..!!"), LogPrefix)
+        LogInfo(string.format("%s SND macro scheduler unavailable, cannot track macros..!!", LogPrefix))
+        return false
+    end
+
+    KnownMacros  = GetKnownMacroNames()
+    NamesChecked = next(KnownMacros) ~= nil
+
+    return EnableRunCollection()
+end
+
+------------------
+--    Macros    --
+------------------
 
 function RunWeeklyMacro(macroName)
     -- Empty names and "all" can turn a targeted stop into a global stop.
     if macroName:match("^%s*$") or macroName:lower():match("^%s*all%s*$") then
+        Echo(string.format("Skipping empty or reserved macro name..!!"), LogPrefix)
         LogInfo(string.format("%s Skipping empty or reserved macro name..!!", LogPrefix))
     elseif macroName == ChainerName then
         LogInfo(string.format("%s Skipping the weekly chainer itself..!!", LogPrefix))
     elseif NamesChecked and not KnownMacros[macroName] then
-        LogInfo(string.format("%s Macro not found in SND, check the spelling -> %s", LogPrefix, macroName))
+        Echo(string.format("Macro not found in SND, check the spelling -> %s..!!", macroName), LogPrefix)
+        LogInfo(string.format("%s Macro not found in SND, check the spelling -> %s..!!", LogPrefix, macroName))
     elseif IsMacroRunning(macroName) then
         WaitForExistingMacro(macroName, MacroOptions, LogPrefix)
     else
-        LogInfo(string.format("%s Starting macro -> %s", LogPrefix, macroName))
+        LogInfo(string.format("%s Starting macro -> %s..!!", LogPrefix, macroName))
         CurrentMacro = macroName
 
         local _, outcome = RunMacroAndWait(macroName, MacroOptions)
         CurrentMacro = nil
 
-        LogInfo(string.format("%s Macro outcome -> %s (%s)", LogPrefix, macroName, outcome or "Unknown"))
+        LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, macroName, outcome or "Unknown"))
 
         return ResumeRunCollection(macroName)
     end
@@ -149,42 +193,41 @@ function RunWeeklyMacro(macroName)
     return true
 end
 
---=========================== EXECUTION ==========================--
+----------------
+--    Main    --
+----------------
 
-if not MacrosToRun or MacrosToRun.Count == 0 then
-    LogInfo(string.format("%s No macros configured, add them in the script settings..!!", LogPrefix))
-    return
+function RunWeeklyChainer()
+    if not PrepareChainer() then
+        return false
+    end
+
+    local macros = MacrosToRun:GetEnumerator()
+
+    while macros:MoveNext() do
+        local macroName = tostring(macros.Current)
+
+        if not RunWeeklyMacro(macroName) then
+            return false
+        end
+
+        Wait(MacroGapSeconds)
+    end
+
+    return RestoreRunCollection()
 end
 
-ChainerName = GetChainerName(MacrosToRun, "MacroChainer(Weeklies)", LogPrefix)
-if not ChainerName then
-    return
-end
-
-KnownMacros  = GetKnownMacroNames()
-NamesChecked = next(KnownMacros) ~= nil
-
-if not EnableRunCollection() then
-    return
-end
-
-Macros = MacrosToRun:GetEnumerator()
-
-while Macros:MoveNext() do
-    local macroName = tostring(Macros.Current)
-
-    if not RunWeeklyMacro(macroName) then
+function Finish(success)
+    if not success then
         return
     end
 
-    Wait(1)
+    Echo(string.format("Macro Chainer (Weeklies) script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s Macro Chainer (Weeklies) script completed successfully..!!", LogPrefix))
 end
 
-if not RestoreRunCollection() then
-    return
-end
+--=========================== EXECUTION ==========================--
 
-Echo("Macro Chainer (Weeklies) script finished..!!", LogPrefix)
-LogInfo(string.format("%s Macro Chainer (Weeklies) script finished..!!", LogPrefix))
+Finish(RunWeeklyChainer())
 
 --============================== END =============================--
