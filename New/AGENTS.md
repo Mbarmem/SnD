@@ -218,6 +218,14 @@ end
 ## 7. Waits and timing
 
 - Prefer MoLib waits: `WaitForPlayer`, `WaitForAddon`, `WaitForCaZo` and similar.
+- Check the result of every travel call, including `Teleport`, `Lifestream` and
+  `LifestreamAethernet`. On failure, report the destination and retry
+  after a delay or skip the affected task when safe. Keep farming loops active.
+  Validate configured destinations at startup where possible so a typo
+  cannot trigger endless retries.
+  Check for late arrival before retrying. Confirm the zone or a destination
+  landmark where possible before moving or interacting.
+  The default travel limit is 300 seconds. Pass a shorter limit where needed.
 - A hand-written wait uses a real-time deadline from `os.time()`, never a sum of
   requested sleep times:
 
