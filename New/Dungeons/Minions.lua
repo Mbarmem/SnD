@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Dungeon Farm for Minions  - A barebones script
 plugin_dependencies:
 - AutoDuty
@@ -129,7 +129,7 @@ Dungeons = {
 
 function StopDungeon()
     if Started then
-        if AutoDutyIsRunning() or IPC.AutoDuty.IsNavigating() then
+        if AutoDutyIsRunning() or AutoDutyIsNavigating() then
             AutoDutyStop()
         end
         Started = false
@@ -151,12 +151,12 @@ function StopDungeon()
     end
 
     if PreviousMode then
-        AutoDutyConfig("Meta.DutyModeEnum", PreviousMode)
+        AutoDutySetConfig("Meta.DutyModeEnum", PreviousMode)
         PreviousMode = nil
     end
 
     if PreviousSync then
-        AutoDutyConfig("Meta.Unsynced", PreviousSync)
+        AutoDutySetConfig("Meta.Unsynced", PreviousSync)
         PreviousSync = nil
     end
 end
@@ -171,6 +171,12 @@ end
 -------------------
 
 function PreparePlugins()
+    if not AutoDutyGetConfig or not AutoDutySetConfig or not AutoDutyIsNavigating then
+        Echo(string.format("Refresh the MoLib dependency in SND before farming minions..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before farming minions..!!", LogPrefix))
+        return false
+    end
+
     if not WaitForPlugin("AutoDuty", true, LoadTimeout) or not WaitForIpc(RotationStatus, { "bool" }, LoadTimeout) or (ManageBossAI and not WaitForIpc(BossNavigation, { "bool" }, LoadTimeout)) then
         Echo(string.format("Check AutoDuty, RotationSolver and BossModReborn before farming minions..!!"), LogPrefix)
         LogInfo(string.format("%s Check AutoDuty, RotationSolver and BossModReborn before farming minions..!!", LogPrefix))
@@ -191,7 +197,7 @@ function CanStartDungeon()
         return false
     end
 
-    if AutoDutyIsRunning() or IPC.AutoDuty.IsNavigating() then
+    if AutoDutyIsRunning() or AutoDutyIsNavigating() then
         Echo(string.format("AutoDuty is already active. Leaving it running..!!"), LogPrefix)
         LogInfo(string.format("%s AutoDuty is already active. Leaving it running..!!", LogPrefix))
         return false
@@ -229,8 +235,8 @@ function PrepareDungeon(dungeon)
         return false
     end
 
-    local mode = IPC.AutoDuty.GetConfig("Meta.DutyModeEnum")
-    local sync = IPC.AutoDuty.GetConfig("Meta.Unsynced")
+    local mode = AutoDutyGetConfig("Meta.DutyModeEnum")
+    local sync = AutoDutyGetConfig("Meta.Unsynced")
     if not mode or mode == "" or not sync or (sync:lower() ~= "true" and sync:lower() ~= "false") then
         Echo(string.format("Could not read AutoDuty settings for %s..!!", dungeon.Name), LogPrefix)
         LogInfo(string.format("%s Could not read AutoDuty settings for %s..!!", LogPrefix, dungeon.Name))
@@ -239,16 +245,16 @@ function PrepareDungeon(dungeon)
 
     if sync:lower() ~= dungeon.dutyUnsynced then
         PreviousSync = sync
-        AutoDutyConfig("Meta.Unsynced", dungeon.dutyUnsynced)
+        AutoDutySetConfig("Meta.Unsynced", dungeon.dutyUnsynced)
     end
 
     if mode ~= dungeon.dutyMode then
         PreviousMode = mode
-        AutoDutyConfig("Meta.DutyModeEnum", dungeon.dutyMode)
+        AutoDutySetConfig("Meta.DutyModeEnum", dungeon.dutyMode)
     end
 
-    local appliedSync = IPC.AutoDuty.GetConfig("Meta.Unsynced")
-    if not appliedSync or appliedSync:lower() ~= dungeon.dutyUnsynced or IPC.AutoDuty.GetConfig("Meta.DutyModeEnum") ~= dungeon.dutyMode then
+    local appliedSync = AutoDutyGetConfig("Meta.Unsynced")
+    if not appliedSync or appliedSync:lower() ~= dungeon.dutyUnsynced or AutoDutyGetConfig("Meta.DutyModeEnum") ~= dungeon.dutyMode then
         Echo(string.format("Could not apply AutoDuty settings for %s..!!", dungeon.Name), LogPrefix)
         LogInfo(string.format("%s Could not apply AutoDuty settings for %s..!!", LogPrefix, dungeon.Name))
         return false
@@ -280,7 +286,7 @@ function WaitForExit(dungeon)
     local deadline = os.time() + DutyTimeout
     local exitDeadline
     repeat
-        local active = AutoDutyIsRunning() or IPC.AutoDuty.IsNavigating()
+        local active = AutoDutyIsRunning() or AutoDutyIsNavigating()
         if not active and IsOutsideDuty() and not IsInZone(dungeon.dutyId) then
             Started = false
             return true
