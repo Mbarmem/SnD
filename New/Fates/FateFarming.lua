@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.1
+version: 3.2.2
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones.
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -190,13 +190,16 @@ import("System.Numerics")
 
 EnableCollection    = Config.Get("EnableCollection")
 CompanionScriptMode = Config.Get("CompanionScriptMode")
-EchoLevel           = string.lower(Config.Get("Echo logs"))
+EchoLevel           = Config.Get("Echo logs")
 LogPrefix           = "[FATE]"
 
 ----------------------------
 --    State Management    --
 ----------------------------
 
+MinTimeLeftToIgnoreFate   = nil
+IgnoreForlorns            = false
+IgnoreBigForlornOnly      = false
 StepDeadline              = nil
 StepName                  = nil
 StopScript                = false
@@ -229,19 +232,19 @@ AoesOn                    = false
 --    Rotation    --
 --------------------
 
-ConfigRotationPlugin       = string.lower(Config.Get("Rotation Plugin"))
-DodgeConfig                = string.lower(Config.Get("Dodging Plugin"))
+ConfigRotationPlugin       = Config.Get("Rotation Plugin")
+DodgeConfig                = Config.Get("Dodging Plugin")
 RotationSingleTargetPreset = Config.Get("Single Target Rotation")
 RotationAoePreset          = Config.Get("AoE Rotation")
 RotationHoldBuffPreset     = Config.Get("Hold Buff Preset")
-PercentageToHoldBuff       = tonumber(Config.Get("Hold Buff Rotation"))
+PercentageToHoldBuff       = Config.Get("Hold Buff Rotation")
 
 -----------------------
 --    FATE Combat    --
 -----------------------
 
 CompletionToIgnoreFate           = Config.Get("Ignore FATE if progress is over (%)")
-MinTimeLeftToIgnoreFate          = Config.Get("Ignore FATE if duration is less than (mins)") * 60
+MinFateMinutes                   = Config.Get("Ignore FATE if duration is less than (mins)")
 CompletionToJoinBossFate         = Config.Get("Ignore boss FATEs until progress is at least (%)")
 CompletionToJoinSpecialBossFates = Config.Get("Ignore Special FATEs until progress is at least (%)")
 JoinCollectionsFates             = Config.Get("Do collection FATEs?")
@@ -249,10 +252,8 @@ BonusFatesOnly                   = Config.Get("Do only bonus FATEs?") -- If true
 FatePriority                     = {"DistanceTeleport", "Progress", "Bonus", "TimeLeft", "Distance" }
 MeleeDist                        = Config.Get("Max melee distance")
 RangedDist                       = Config.Get("Max ranged distance")
-Forlorns                         = string.lower(Config.Get("Forlorns"))
-IgnoreForlorns                   = Forlorns == "none"
-IgnoreBigForlornOnly             = Forlorns == "small"
-EnableChangeInstance             = Config.Get("Change instances if no FATEs?") and not CompanionScriptMode
+Forlorns                         = Config.Get("Forlorns")
+EnableChangeInstance             = Config.Get("Change instances if no FATEs?")
 
 --------------------
 --    Supplies    --
@@ -1154,7 +1155,7 @@ function CanStartCombat()
     return true
 end
 
-function PresetName(value)
+function SettingText(value)
     if type(value) ~= "string" then
         return ""
     end
@@ -1191,9 +1192,18 @@ function PrepareFateFarming()
         return false
     end
 
-    RotationSingleTargetPreset = PresetName(RotationSingleTargetPreset)
-    RotationAoePreset          = PresetName(RotationAoePreset)
-    RotationHoldBuffPreset     = PresetName(RotationHoldBuffPreset)
+    EchoLevel                  = SettingText(EchoLevel):lower()
+    ConfigRotationPlugin       = SettingText(ConfigRotationPlugin):lower()
+    DodgeConfig                = SettingText(DodgeConfig):lower()
+    PercentageToHoldBuff       = tonumber(PercentageToHoldBuff)
+    MinTimeLeftToIgnoreFate    = MinFateMinutes * 60
+    Forlorns                   = SettingText(Forlorns):lower()
+    IgnoreForlorns             = Forlorns == "none"
+    IgnoreBigForlornOnly       = Forlorns == "small"
+    EnableChangeInstance       = EnableChangeInstance and not CompanionScriptMode
+    RotationSingleTargetPreset = SettingText(RotationSingleTargetPreset)
+    RotationAoePreset          = SettingText(RotationAoePreset)
+    RotationHoldBuffPreset     = SettingText(RotationHoldBuffPreset)
 
     if not PercentageToHoldBuff or PercentageToHoldBuff < 0 or PercentageToHoldBuff > 100 or PercentageToHoldBuff % 1 ~= 0 then
         Echo(string.format("Set Hold Buff Rotation to a whole percentage from 0 to 100..!!"), LogPrefix)
@@ -3347,11 +3357,13 @@ function AtCompanyOfficer()
     return false
 end
 
+function TravelToCompany()
+    return Lifestream("gc")
+end
+
 function GrandCompanyTurnIn()
     if GetInventoryFreeSlotCount() <= InventorySlotsLeft then
-        if not TravelForFate("Grand Company", AtCompanyOfficer, function()
-            return Lifestream("gc")
-        end) then
+        if not TravelForFate("Grand Company", AtCompanyOfficer, TravelToCompany) then
             return
         end
 
@@ -3536,15 +3548,17 @@ end
 
 function FoodCheck()
     -- food usage
-    if not HasStatusId(48) and Food ~= "" then
-        Execute("/item " .. Food)
+    local name = SettingText(Food)
+    if name ~= "" and not HasStatusId(48) then
+        Execute(string.format("/item %s", name))
     end
 end
 
 function PotionCheck()
     -- pot usage
-    if not HasStatusId(49) and Potion ~= "" then
-        Execute("/item " .. Potion)
+    local name = SettingText(Potion)
+    if name ~= "" and not HasStatusId(49) then
+        Execute(string.format("/item %s", name))
     end
 end
 
