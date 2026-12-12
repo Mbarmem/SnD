@@ -99,6 +99,10 @@ function RestoreRunCollection()
     return success
 end
 
+-------------------
+--    Cleanup    --
+-------------------
+
 -- SND runs this when the chainer finishes, fails or is stopped
 function OnCleanup()
     local macroName = CurrentMacro
@@ -116,62 +120,9 @@ function OnCleanup()
     RestoreRunCollection()
 end
 
--------------------
---    Prepare    --
--------------------
-
-function GetChainerName()
-    local scheduler = GetMacroScheduler()
-    if not scheduler then
-        LogInfo(string.format("%s SND macro scheduler unavailable, cannot track macros. Aborting..!!", LogPrefix))
-        return
-    end
-
-    -- SND returns the same list instance through Config.Get and the owning macro's metadata.
-    local macros = scheduler:GetMacros():GetEnumerator()
-    while macros:MoveNext() do
-        local macro = macros.Current
-        local name  = tostring(macro.Name)
-
-        -- SND's native helper can appear before its parent with the same settings.
-        if name ~= "Temporary Macro" and not tostring(macro.Id):find("_native_", 1, true) then
-            local configs = macro.Metadata and macro.Metadata.Configs
-            if configs and configs:ContainsKey("MacrosToRun") then
-                local setting = configs["MacrosToRun"]
-                if setting and MacrosToRun:Equals(setting.Value) then
-                    LogDebug(string.format("%s Detected chainer name -> %s", LogPrefix, name))
-                    return name
-                end
-            end
-        end
-    end
-
-    LogDebug(string.format("%s Could not detect chainer name, using MacroChainer(Weeklies)", LogPrefix))
-    return "MacroChainer(Weeklies)"
-end
-
 ----------------
 --    Main    --
 ----------------
-
--- RunMacroAndWait starts a new run. This one belongs to someone else.
-function WaitForExistingMacro(macroName)
-    LogInfo(string.format("%s Waiting for macro already running -> %s", LogPrefix, macroName))
-
-    local startTime  = os.time()
-    local runTimeout = MacroOptions.runTimeout
-
-    while IsMacroRunning(macroName) do
-        if runTimeout and (os.time() - startTime) >= runTimeout then
-            LogInfo(string.format("%s Timed out waiting, leaving macro running -> %s", LogPrefix, macroName))
-            return
-        end
-
-        Wait(MacroOptions.pollInterval)
-    end
-
-    LogInfo(string.format("%s Macro stopped running -> %s", LogPrefix, macroName))
-end
 
 function RunWeeklyMacro(macroName)
     -- Empty names and "all" can turn a targeted stop into a global stop.
@@ -182,7 +133,7 @@ function RunWeeklyMacro(macroName)
     elseif NamesChecked and not KnownMacros[macroName] then
         LogInfo(string.format("%s Macro not found in SND, check the spelling -> %s", LogPrefix, macroName))
     elseif IsMacroRunning(macroName) then
-        WaitForExistingMacro(macroName)
+        WaitForExistingMacro(macroName, MacroOptions, LogPrefix)
     else
         LogInfo(string.format("%s Starting macro -> %s", LogPrefix, macroName))
         CurrentMacro = macroName
@@ -209,7 +160,7 @@ if not MacrosToRun or MacrosToRun.Count == 0 then
     return
 end
 
-ChainerName = GetChainerName()
+ChainerName = GetChainerName(MacrosToRun, "MacroChainer(Weeklies)", LogPrefix)
 if not ChainerName then
     return
 end

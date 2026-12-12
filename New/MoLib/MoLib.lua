@@ -3353,6 +3353,74 @@ function StopRunningMacros(macroName)
     end
 end
 
+--------------------------------------------------------------------
+
+--- Identifies the running chainer by its configured list and skips native SND helpers
+--- @param macrosToRun userdata    the MacrosToRun list returned by Config.Get
+--- @param defaultName string      fallback when the owning entry cannot be identified
+--- @param logPrefix string?       log prefix of the caller
+--- @return string? name           nil if the scheduler is unavailable
+--- @overload fun(macrosToRun: userdata, defaultName: string): string?
+function GetChainerName(macrosToRun, defaultName, logPrefix)
+    logPrefix = logPrefix or "[MoLib]"
+    local scheduler = GetMacroScheduler()
+    if not scheduler then
+        LogInfo(string.format("%s SND macro scheduler unavailable, cannot track macros. Aborting..!!", logPrefix))
+        return
+    end
+
+    local macros = scheduler:GetMacros():GetEnumerator()
+    while macros:MoveNext() do
+        local macro = macros.Current
+        local name  = tostring(macro.Name)
+        if name ~= "Temporary Macro" and not tostring(macro.Id):find("_native_", 1, true) then
+            local configs = macro.Metadata and macro.Metadata.Configs
+            if configs and configs:ContainsKey("MacrosToRun") then
+                local setting = configs["MacrosToRun"]
+                if setting and macrosToRun:Equals(setting.Value) then
+                    LogDebug(string.format("%s Detected chainer name -> %s", logPrefix, name))
+                    return name
+                end
+            end
+        end
+    end
+
+    LogDebug(string.format("%s Could not detect chainer name, using %s", logPrefix, defaultName))
+    return defaultName
+end
+
+--------------------------------------------------------------------
+
+--- Waits for an existing macro to finish and leaves it running on timeout
+--- @param macroName string        exact name of the running macro
+--- @param opts? RunMacroOptions   runTimeout and pollInterval in seconds
+--- @param logPrefix string?       log prefix of the caller
+--- @return boolean finished       false if the wait timed out
+--- @overload fun(macroName: string): boolean
+--- @overload fun(macroName: string, opts: RunMacroOptions): boolean
+function WaitForExistingMacro(macroName, opts, logPrefix)
+    opts      = opts or {}
+    logPrefix = logPrefix or "[MoLib]"
+
+    LogInfo(string.format("%s Waiting for macro already running -> %s", logPrefix, macroName))
+
+    local startTime    = os.time()
+    local runTimeout   = opts.runTimeout
+    local pollInterval = opts.pollInterval or 1
+
+    while IsMacroRunning(macroName) do
+        if runTimeout and runTimeout > 0 and (os.time() - startTime) >= runTimeout then
+            LogInfo(string.format("%s Timed out waiting, leaving macro running -> %s", logPrefix, macroName))
+            return false
+        end
+
+        Wait(pollInterval)
+    end
+
+    LogInfo(string.format("%s Macro stopped running -> %s", logPrefix, macroName))
+    return true
+end
+
 --============================ ACTIONS ===========================--
 
 --===============--
