@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.3
 description: Materia Infusion - Script for ARR Relic Materia Infusion
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -12,39 +12,39 @@ configs:
     description: Name of the SphereScroll.
     is_choice: true
     choices:
-        - "Curtana"
-        - "Sphairai"
-        - "Bravura"
-        - "Gae Bolg"
-        - "Artemis Bow"
-        - "Thyrus"
-        - "Stardust Rod"
-        - "The Veil of Wiyu"
-        - "Omnilex"
-        - "Holy Shield"
-        - "Yoshimitsu"
+      - "Curtana"
+      - "Sphairai"
+      - "Bravura"
+      - "Gae Bolg"
+      - "Artemis Bow"
+      - "Thyrus"
+      - "Stardust Rod"
+      - "The Veil of Wiyu"
+      - "Omnilex"
+      - "Holy Shield"
+      - "Yoshimitsu"
   FirstMateriaToUse:
     description: Materia to use as a first option.
     is_choice: true
     choices:
-        - "Heavens' Eye Materia"
-        - "Quickarm Materia"
-        - "Savage Aim Materia"
-        - "Piety Materia"
-        - "Savage Might Materia"
-        - "Quicktongue Materia"
-        - "Battledance Materia"
+      - "Heavens' Eye Materia"
+      - "Quickarm Materia"
+      - "Savage Aim Materia"
+      - "Piety Materia"
+      - "Savage Might Materia"
+      - "Quicktongue Materia"
+      - "Battledance Materia"
   SecondMateriaToUse:
     description: Materia to use as a second option.
     is_choice: true
     choices:
-        - "Heavens' Eye Materia"
-        - "Quickarm Materia"
-        - "Savage Aim Materia"
-        - "Piety Materia"
-        - "Savage Might Materia"
-        - "Quicktongue Materia"
-        - "Battledance Materia"
+      - "Heavens' Eye Materia"
+      - "Quickarm Materia"
+      - "Savage Aim Materia"
+      - "Piety Materia"
+      - "Savage Might Materia"
+      - "Quicktongue Materia"
+      - "Battledance Materia"
 
 [[End Metadata]]
 --]=====]
@@ -55,13 +55,18 @@ configs:
 --    General    --
 -------------------
 
-SphereScroll  = Config.Get("SphereScroll")
-LogPrefix     = "[MateriaInfuse]"
-
-MateriaToUse  = {
+SphereScroll = Config.Get("SphereScroll")
+MateriaToUse = {
     [1] = Config.Get("FirstMateriaToUse"),
-    [2] = Config.Get("SecondMateriaToUse"),
+    [2] = Config.Get("SecondMateriaToUse")
 }
+LogPrefix    = "[MateriaInfuse]"
+
+----------------------------
+--    State Management    --
+----------------------------
+
+ControlHeld = false
 
 --============================ CONSTANT ==========================--
 
@@ -115,104 +120,144 @@ ItemIndex = {
     { itemName = "Battledance Materia I",       itemIndex = 24 },
     { itemName = "Battledance Materia II",      itemIndex = 25 },
     { itemName = "Battledance Materia III",     itemIndex = 26 },
-    { itemName = "Battledance Materia IV",      itemIndex = 27 },
-}
-
--------------------------
---    Materia Range    --
--------------------------
-
-MateriaRange = {
-    { itemName = MateriaToUse[1] .. " I",   minRange = 0,  maxRange = 11 },
-    { itemName = MateriaToUse[1] .. " II",  minRange = 11, maxRange = 22 },
-    { itemName = MateriaToUse[1] .. " III", minRange = 22, maxRange = 33 },
-    { itemName = MateriaToUse[1] .. " IV",  minRange = 33, maxRange = 44 },
-    { itemName = MateriaToUse[2] .. " I",   minRange = 44, maxRange = 55 },
-    { itemName = MateriaToUse[2] .. " II",  minRange = 55, maxRange = 66 },
-    { itemName = MateriaToUse[2] .. " III", minRange = 66, maxRange = 75 }
+    { itemName = "Battledance Materia IV",      itemIndex = 27 }
 }
 
 --=========================== FUNCTIONS ==========================--
 
---- Checks for the selected Sphere Scroll in the ScrollList and validates its presence in the inventory.
---- If not found, it logs an error and stops the script.
-function Checks()
+-------------------
+--    Cleanup    --
+-------------------
+
+function ReleaseControl()
+    if ControlHeld then
+        Execute("/release CONTROL")
+        ControlHeld = false
+    end
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    ReleaseControl()
+end
+
+-------------------------
+--    Sphere Scroll    --
+-------------------------
+
+function GetScrollId()
     for _, scroll in ipairs(ScrollList) do
         if SphereScroll == scroll.itemName then
-            local item = Inventory.GetInventoryItem(scroll.itemId)
-            ScrollId = scroll.itemId
+            return scroll.itemId
+        end
+    end
+end
 
-            -- If the item isn't present in inventory, stop the script
-            if not item or item.ItemId == 0 then
-                Echo(string.format("Sphere Scroll not found in inventory..Stopping Script..!!"), LogPrefix)
-                LogInfo(string.format("%s Sphere Scroll not found in inventory..Stopping Script..!!", LogPrefix))
-                StopRunningMacros()
-            end
+function ReadInfusedCount(scrollId, previousCount)
+    if GetItemCount(scrollId) <= 0 then
+        return nil, "Selected Sphere Scroll is missing from inventory."
+    end
 
-            return ScrollId
+    if not IsAddonReady("RelicSphereScroll") then
+        ControlHeld = true
+        Execute("/hold CONTROL")
+        Execute("/send KEY_1")
+        ReleaseControl()
+
+        if not WaitForAddon("RelicSphereScroll", 10) then
+            return nil, "Timed out opening the Sphere Scroll."
         end
     end
 
-    -- Scroll name was not found in the ScrollList
-    Echo(string.format("Sphere Scroll '%s' is invalid..Stopping Script..!!", SphereScroll), LogPrefix)
-    LogInfo(string.format("%s Sphere Scroll '%s' is invalid..Stopping Script..!!", LogPrefix, SphereScroll))
-    StopRunningMacros()
-end
+    -- The player can become available before the displayed count updates.
+    for attempt = 0, 50 do
+        local count = tonumber(GetNodeText("RelicSphereScroll", 1, 2, 10))
+        if count and count >= 0 and count <= 75 and count % 1 == 0 then
+            if not previousCount or count > previousCount then
+                return count
+            end
+        end
 
--- Opens the Sphere Scroll UI and updates the InfusedCount
-function SphereScroll()
-    if GetItemCount(ScrollId) > 0 and not IsAddonReady("RelicSphereScroll") then
-        Execute("/hold CONTROL")
-        Execute("/send KEY_1")
-        Execute("/release CONTROL")
-        WaitForAddon("RelicSphereScroll")
+        if attempt < 50 then
+            Wait(0.1)
+        end
     end
 
-    local infused = GetNodeText("RelicSphereScroll", 1, 2, 10)
-    InfusedCount = tonumber(infused) or 0
+    if previousCount then
+        return nil, "Could not confirm infusion progress within five seconds. Check the scroll before retrying."
+    end
+    return nil, "Could not read a valid infusion count."
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunInfusion()
+    local scrollId = GetScrollId()
+    if not scrollId then
+        return false, "Choose a valid Sphere Scroll before starting."
+    end
+
+    for i = 1, 2 do
+        local name = MateriaToUse[i]
+        if type(name) ~= "string" or not ItemIndexMap[name .. " I"] then
+            return false, string.format("Choose a valid materia for option %d.", i)
+        end
+    end
+
+    local materiaRange = {
+        { itemName = MateriaToUse[1] .. " I",   minRange = 0,  maxRange = 11 },
+        { itemName = MateriaToUse[1] .. " II",  minRange = 11, maxRange = 22 },
+        { itemName = MateriaToUse[1] .. " III", minRange = 22, maxRange = 33 },
+        { itemName = MateriaToUse[1] .. " IV",  minRange = 33, maxRange = 44 },
+        { itemName = MateriaToUse[2] .. " I",   minRange = 44, maxRange = 55 },
+        { itemName = MateriaToUse[2] .. " II",  minRange = 55, maxRange = 66 },
+        { itemName = MateriaToUse[2] .. " III", minRange = 66, maxRange = 75 }
+    }
+
+    local infusedCount, reason = ReadInfusedCount(scrollId)
+    if not infusedCount then
+        return false, reason
+    end
+
+    for _, materia in ipairs(materiaRange) do
+        local itemIndex = ItemIndexMap[materia.itemName]
+
+        while infusedCount >= materia.minRange and infusedCount < materia.maxRange do
+            LogInfo(string.format("%s Infusing %s (Index %d)...", LogPrefix, materia.itemName, itemIndex))
+
+            Execute(string.format("/callback RelicSphereScroll true 1 %d", itemIndex))
+            Wait(1)
+            Execute("/callback RelicSphereScroll true 2")
+            Wait(1)
+
+            if not WaitForPlayer(10) then
+                return false, "Timed out waiting for infusion to complete."
+            end
+
+            infusedCount, reason = ReadInfusedCount(scrollId, infusedCount)
+            if not infusedCount then
+                return false, reason
+            end
+        end
+    end
+
+    return true
 end
 
 --=========================== EXECUTION ==========================--
 
--- Build fast lookup map for materia indices
 ItemIndexMap = {}
 for _, item in ipairs(ItemIndex) do
     ItemIndexMap[item.itemName] = item.itemIndex
 end
 
-Checks()
-SphereScroll()
-
-for _, materia in ipairs(MateriaRange) do
-    local itemIndex = ItemIndexMap[materia.itemName]
-    if itemIndex then
-        while InfusedCount >= materia.minRange and InfusedCount < materia.maxRange do
-            LogInfo(string.format("%sInfusing %s (Index %d)...", LogPrefix, materia.itemName, itemIndex))
-
-            Execute(string.format("/callback RelicSphereScroll true 1 %d", itemIndex))
-            Wait(1)
-
-            Execute("/callback RelicSphereScroll true 2")
-            Wait(1)
-
-            -- Retry loop to avoid infinite wait
-            local retryCount = 0
-            repeat
-                Wait(0.1)
-                retryCount = retryCount + 1
-            until IsPlayerAvailable() or retryCount > 100
-
-            if retryCount > 100 then
-                LogInfo(string.format("%s Timed out waiting for infusion to complete. Exiting loop.", LogPrefix))
-                break
-            end
-
-            WaitForPlayer()
-            SphereScroll()
-        end
-    else
-        LogInfo(string.format("%s No item index found for '%s'", LogPrefix, tostring(materia.itemName)))
-    end
+Success, Reason = RunInfusion()
+if not Success then
+    Echo(string.format("Materia Infusion failed: %s", Reason), LogPrefix)
+    LogInfo(string.format("%s Materia Infusion failed: %s", LogPrefix, Reason))
+    return
 end
 
 Echo("Materia Infusion script completed successfully..!!", LogPrefix)
