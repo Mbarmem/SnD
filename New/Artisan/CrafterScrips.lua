@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: Artisan - Script for Crafting & Turning In
 plugin_dependencies:
 - Artisan
@@ -552,14 +552,11 @@ end
 function MoveForExchange()
     local shard    = SelectedHubCity.aethernet
     local exchange = SelectedHubCity.scripExchange
-    local distance = IsInZone(shard.aethernetZoneId) and GetDistanceToPoint(shard.x, shard.y, shard.z)
-    if not distance or distance > 100 then
-        Teleport(shard.aethernetName)
+    local function atShard()
+        return IsInZone(shard.aethernetZoneId) and GetDistanceToPoint(shard.x, shard.y, shard.z) <= 100
     end
 
-    if not WaitForPlayer(LoadTimeout) or not IsInZone(shard.aethernetZoneId) then
-        Echo(string.format("Could not reach %s..!!", shard.aethernetName), LogPrefix)
-        LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, shard.aethernetName))
+    if not TravelWithRetry(shard.aethernetName, atShard, LogPrefix) then
         return false
     end
 
@@ -941,10 +938,7 @@ function RunCycle()
         return false
     end
 
-    MoveToInn()
-    if not WaitForPlayer(LoadTimeout) then
-        Echo(string.format("Player unavailable after moving to the inn..!!"), LogPrefix)
-        LogInfo(string.format("%s Player unavailable after moving to the inn..!!", LogPrefix))
+    if not TravelWithRetry("Inn", IsInInn, LogPrefix, { travel = MoveToInn }) then
         return false
     end
 
@@ -1002,6 +996,12 @@ function RunCycle()
 end
 
 function RunCrafterScrips()
+    if not TravelWithRetry then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
     if not PrepareSettings() then
         return false
     end
