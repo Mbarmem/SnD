@@ -44,11 +44,11 @@ configs:
 --    General    --
 -------------------
 
-StopAtLevel      = Config.Get("StopAtLevel")
-MaxRunsPerTier   = Config.Get("MaxRunsPerTier")
-UseFood          = Config.Get("UseFood")
-Food             = Config.Get("Food")
-LogPrefix        = "[LevelFarmer]"
+StopAtLevel    = Config.Get("StopAtLevel")
+MaxRunsPerTier = Config.Get("MaxRunsPerTier")
+UseFood        = Config.Get("UseFood")
+Food           = Config.Get("Food")
+LogPrefix      = "[LevelFarmer]"
 
 ----------------------------
 --    State Management    --
@@ -62,14 +62,19 @@ FoodHq            = false
 
 --============================ CONSTANT ==========================--
 
----------------
---    Run    --
----------------
+-------------------
+--    Timings    --
+-------------------
 
-LoadTimeout  = 90
-EntryTimeout = 300
-DutyTimeout  = 90 * 60
-PollSeconds  = 1
+LoadTimeout        = 90
+EntryTimeout       = 300
+DutyTimeout        = 90 * 60
+PollSeconds        = 1
+ActionDelay        = 1
+PromptTimeout      = 1
+PromptDelay        = 0.5
+GearsetDelay       = 1.5
+FoodRefreshSeconds = 1500
 
 ----------------
 --    Jobs    --
@@ -266,6 +271,20 @@ end
 --    Prepare    --
 -------------------
 
+function PrepareLevelFarmer()
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() then
+        Echo(string.format("Player unavailable or a duty is already active..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable or a duty is already active..!!", LogPrefix))
+        return false
+    end
+
+    return true
+end
+
+----------------
+--    Food    --
+----------------
+
 function PrepareFood()
     if not UseFood or not Food or Food:match("^%s*$") then
         return
@@ -290,22 +309,26 @@ function PrepareFood()
 end
 
 function FoodCheck()
-    if not FoodItemId or (HasStatusId(48) and GetStatusTimeRemaining(48) >= 1500) then
+    if not FoodItemId or (HasStatusId(48) and GetStatusTimeRemaining(48) >= FoodRefreshSeconds) then
         return
     end
 
     local count = FoodHq and Inventory.GetHqItemCount(FoodItemId) or Inventory.GetItemCount(FoodItemId)
     if count > 0 then
-        LogInfo(string.format("%s Using %s.", LogPrefix, Food))
+        LogInfo(string.format("%s Using %s..!!", LogPrefix, Food))
         Execute(string.format("/item %s", Food))
-        Wait(1)
+        Wait(ActionDelay)
     end
 end
 
+--------------------
+--    Gearsets    --
+--------------------
+
 function ConfirmGearPrompt()
-    if WaitForAddon("SelectYesno", 1) then
+    if WaitForAddon("SelectYesno", PromptTimeout) then
         Execute("/callback SelectYesno true 0")
-        Wait(0.5)
+        Wait(PromptDelay)
     end
 end
 
@@ -365,7 +388,7 @@ function UpdateJobGear(job)
 
     Execute(string.format("/gs change %d", job.id))
     ConfirmGearPrompt()
-    Wait(1.5)
+    Wait(GearsetDelay)
 
     if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsJobGearActive(job) then
         return false
@@ -380,9 +403,13 @@ function UpdateJobGear(job)
 
     Execute(string.format("/gs save %d", job.id))
     ConfirmGearPrompt()
-    Wait(1)
+    Wait(ActionDelay)
     return IsJobGearActive(job)
 end
+
+-------------------------
+--    Job Selection    --
+-------------------------
 
 function ScanLevels()
     local levels  = {}
@@ -415,7 +442,7 @@ function GetDungeon(level)
 end
 
 ----------------
---    Main    --
+--    Duty    --
 ----------------
 
 function WaitForDutyState(inDuty, timeout, zoneId)
@@ -434,39 +461,53 @@ end
 
 function RunDungeon(dungeon, job)
     if not UpdateJobGear(job) then
-        return false, string.format("Could not confirm %s gearset %d.", job.name, job.id)
+        Echo(string.format("Could not confirm %s gearset %d..!!", job.name, job.id), LogPrefix)
+        LogInfo(string.format("%s Could not confirm %s gearset %d..!!", LogPrefix, job.name, job.id))
+        return false
     end
 
     Repair(20)
     FoodCheck()
 
     if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsJobGearActive(job) then
-        return false, string.format("Could not confirm readiness for %s.", job.name)
+        Echo(string.format("Could not confirm readiness for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm readiness for %s..!!", LogPrefix, job.name))
+        return false
     end
 
-    LogInfo(string.format("%s Starting %s on %s.", LogPrefix, dungeon.Name, job.name))
+    LogInfo(string.format("%s Starting %s on %s..!!", LogPrefix, dungeon.Name, job.name))
     AutoDutyConfig("Meta.DutyModeEnum", dungeon.dutyMode)
     Started = true
     AutoDutyRun(dungeon.dutyId, 1, true)
 
     if not WaitForDutyState(true, EntryTimeout, dungeon.dutyId) then
-        return false, string.format("Timed out entering %s.", dungeon.Name)
+        Echo(string.format("Timed out entering %s..!!", dungeon.Name), LogPrefix)
+        LogInfo(string.format("%s Timed out entering %s..!!", LogPrefix, dungeon.Name))
+        return false
     end
 
     RotationStarted = true
     Execute("/rotation auto")
 
     if not WaitForDutyState(false, DutyTimeout) then
-        return false, string.format("Timed out leaving %s.", dungeon.Name)
+        Echo(string.format("Timed out leaving %s..!!", dungeon.Name), LogPrefix)
+        LogInfo(string.format("%s Timed out leaving %s..!!", LogPrefix, dungeon.Name))
+        return false
     end
 
     StopDungeon()
     if not WaitForPlayer(LoadTimeout) or not IsJobGearActive(job) then
-        return false, string.format("Could not confirm %s after %s.", job.name, dungeon.Name)
+        Echo(string.format("Could not confirm %s after %s..!!", job.name, dungeon.Name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm %s after %s..!!", LogPrefix, job.name, dungeon.Name))
+        return false
     end
 
     return true
 end
+
+--------------------
+--    Progress    --
+--------------------
 
 function TrackJobProgress(progress, jobName, level, current)
     local record = progress[jobName]
@@ -485,9 +526,13 @@ function TrackJobProgress(progress, jobName, level, current)
     return record.runs
 end
 
+----------------
+--    Main    --
+----------------
+
 function RunLevelFarmer()
-    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() then
-        return false, "Player unavailable or a duty is already active."
+    if not PrepareLevelFarmer() then
+        return false
     end
 
     local progress = {}
@@ -497,9 +542,12 @@ function RunLevelFarmer()
         local levels, minimum, skipped = ScanLevels()
         if minimum >= StopAtLevel then
             if not next(levels) then
-                return false, "No runnable jobs. Check the gearsets and minimum dungeon level."
+                Echo(string.format("No runnable jobs. Check the gearsets and minimum dungeon level..!!"), LogPrefix)
+                LogInfo(string.format("%s No runnable jobs. Check the gearsets and minimum dungeon level..!!", LogPrefix))
+                return false
             end
-            return true, nil, skipped
+
+            return true, skipped
         end
 
         if not next(progress) then
@@ -509,7 +557,7 @@ function RunLevelFarmer()
         if not IsYesAlreadyRunning() then
             RestoreYesAlready = true
             SetYesAlready(true)
-            Wait(1)
+            Wait(ActionDelay)
         end
 
         local _, target = GetDungeon(minimum)
@@ -518,21 +566,24 @@ function RunLevelFarmer()
             local runs  = 0
             while level and level < target and runs < MaxRunsPerTier do
                 local dungeon = GetDungeon(level)
-                local success, reason = RunDungeon(dungeon, job)
-                if not success then
-                    return false, reason
+                if not RunDungeon(dungeon, job) then
+                    return false
                 end
 
                 runs = runs + 1
                 local current = tonumber(Player.Job.Level)
                 if not current then
-                    return false, string.format("Could not read the level for %s.", job.name)
+                    Echo(string.format("Could not read the level for %s..!!", job.name), LogPrefix)
+                    LogInfo(string.format("%s Could not read the level for %s..!!", LogPrefix, job.name))
+                    return false
                 end
 
-                LogInfo(string.format("%s %s run %d/%d completed at level %d.", LogPrefix, job.name, runs, MaxRunsPerTier, current))
+                LogInfo(string.format("%s %s run %d/%d completed at level %d..!!", LogPrefix, job.name, runs, MaxRunsPerTier, current))
                 local stalledRuns = TrackJobProgress(progress, job.name, level, current)
                 if stalledRuns > runLimit then
-                    return false, string.format("%s completed %d runs without gaining a level. Check the duty results.", job.name, stalledRuns)
+                    Echo(string.format("%s completed %d runs without gaining a level. Check the duty results..!!", job.name, stalledRuns), LogPrefix)
+                    LogInfo(string.format("%s %s completed %d runs without gaining a level. Check the duty results..!!", LogPrefix, job.name, stalledRuns))
+                    return false
                 end
 
                 level = current
@@ -541,22 +592,18 @@ function RunLevelFarmer()
     end
 end
 
-function Finish(success, reason, skipped)
-    OnCleanup()
-
+function Finish(success, skipped)
     if not success then
-        Echo(string.format("Level Farmer stopped: %s", reason), LogPrefix)
-        LogInfo(string.format("%s Level Farmer stopped: %s", LogPrefix, reason))
         return
     end
 
-    local message = "Level Farmer script completed successfully..!!"
+    local suffix = ""
     if #skipped > 0 then
-        message = string.format("%s Skipped jobs -> %s", message, table.concat(skipped, ", "))
+        suffix = string.format(" Skipped jobs -> %s..!!", table.concat(skipped, ", "))
     end
 
-    Echo(message, LogPrefix)
-    LogInfo(string.format("%s %s", LogPrefix, message))
+    Echo(string.format("Level Farmer script completed successfully..!!%s", suffix), LogPrefix)
+    LogInfo(string.format("%s Level Farmer script completed successfully..!!%s", LogPrefix, suffix))
 end
 
 --=========================== EXECUTION ==========================--
