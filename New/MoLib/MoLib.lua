@@ -3930,24 +3930,22 @@ end
 
 --------------------------------------------------------------------
 
---- Returns the total count of a specific item in the inventory of the player
---- Checks both regular inventory and collectables
---- @param itemId number    the item ID to query
---- @return number count    the total count of the item
+--- Totals NQ and HQ items plus collectables rated one or higher
+--- Passes encoded and event item IDs directly to SND without querying other qualities
+--- @param itemId number    base item ID for a total or a specific encoded or event item ID
+--- @return number count    total for a base item ID or the SND count for other IDs
 function GetItemCount(itemId)
-    local count = Inventory.GetItemCount(itemId)
-    LogDebug(string.format("[MoLib] GetItemCount: item %d, NQ count = %d", itemId, count))
-
-    if count == 0 then
-        count = Inventory.GetHqItemCount(itemId)
-        LogDebug(string.format("[MoLib] GetItemCount: item %d, HQ count = %d", itemId, count))
-
-        if count == 0 then
-            count = Inventory.GetCollectableItemCount(itemId, 1)
-            LogDebug(string.format("[MoLib] GetItemCount: item %d, collectable count = %d", itemId, count))
-        end
+    local normal = Inventory.GetItemCount(itemId)
+    if itemId >= 500000 then
+        LogDebug(string.format("[MoLib] GetItemCount: item %d, count = %d", itemId, normal))
+        return normal
     end
-    return count
+
+    local hq          = Inventory.GetHqItemCount(itemId)
+    local collectable = Inventory.GetCollectableItemCount(itemId, 1)
+    local total       = normal + hq + collectable
+    LogDebug(string.format("[MoLib] GetItemCount: item %d, NQ = %d, HQ = %d, collectable = %d, total = %d", itemId, normal, hq, collectable, total))
+    return total
 end
 
 --------------------------------------------------------------------
