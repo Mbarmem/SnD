@@ -3762,7 +3762,7 @@ end
 
 --- Starts a macro and waits for an observed terminal state
 --- SND can also report Completed for an externally stopped macro
---- @param macroName string         the exact name of the macro to run
+--- @param macroName string         exact nonblank name excluding double quotes, control characters and the reserved name all
 --- @param opts? RunMacroOptions    [optional] options table
 --- @return boolean success         true only when SND reports Completed for the new run
 --- @return string outcome          observed state, InvalidName, AlreadyRunning, Unavailable, StartTimeout, RunTimeout or Unknown
@@ -3773,7 +3773,7 @@ function RunMacroAndWait(macroName, opts)
     local runTimeout   = opts.runTimeout
     local pollInterval = opts.pollInterval or 1
 
-    if not macroName or macroName:match("^%s*$") or macroName:lower():match("^%s*all%s*$") then
+    if type(macroName) ~= "string" or macroName:find('[%c"]') or not macroName:find("%S") or macroName:lower():match("^%s*all%s*$") then
         return false, "InvalidName"
     end
 
