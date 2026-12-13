@@ -3975,6 +3975,8 @@ end
 --    Inventory    --
 --=================--
 
+TripleTriadCardIds = {}
+
 --- Returns the number of free inventory slots the player currently has
 --- @return number freeSlots    the count of free inventory slots
 function GetInventoryFreeSlotCount()
@@ -4006,37 +4008,40 @@ end
 
 --------------------------------------------------------------------
 
---- Returns the total number of Triple Triad cards currently in the inventory of the player
---- Scans all items in the Item sheet and matches those with category name Triple Triad Card
---- Only counts cards physically present in inventory (unregistered or duplicate cards)
---- @return number total    the total number of Triple Triad card items in inventory
+--- Counts Triple Triad card items currently held in inventory
+--- Caches only item IDs after the first successful scan and reads live counts on every call
+--- @return number total    cards in inventory, or zero if the item sheet is unavailable
 function CountTripleTriadCards()
-    local total     = 0
-    local itemSheet = Excel.GetSheet("Item")
-    LogDebug("[MoLib] CountTripleTriadCards: loaded Item sheet for Triple Triad card scan")
+    if #TripleTriadCardIds == 0 then
+        local itemSheet = Excel.GetSheet("Item")
+        if not itemSheet or not itemSheet.Count or itemSheet.Count <= 0 then
+            LogDebug("[MoLib] CountTripleTriadCards: item sheet unavailable")
+            return 0
+        end
 
-    if not itemSheet then
-        LogDebug("[MoLib] CountTripleTriadCards: failed to get Item sheet")
-        return 0
-    end
+        local ids = {}
+        for index = 0, itemSheet.Count - 1 do
+            local row      = itemSheet:GetRow(index)
+            local category = row and row.ItemUICategory
+            if category and category.Name == "Triple Triad Card" then
+                ids[#ids + 1] = row.RowId
+            end
 
-    local index = 0
-    local row   = itemSheet:GetRow(index)
-    while row do
-        if row.ItemUICategory and row.ItemUICategory.Name == "Triple Triad Card" then
-            local count = Inventory.GetItemCount(row.RowId)
-            LogDebug(string.format("[MoLib] CountTripleTriadCards: %s (ID = %d) -> %d", row.Name, row.RowId, count or 0))
-
-            if count and count > 0 then
-                total = total + count
+            if index % 500 == 499 then
+                Wait(0.01)
             end
         end
 
-        index = index + 1
-        row   = itemSheet:GetRow(index)
+        TripleTriadCardIds = ids
+        LogDebug(string.format("[MoLib] CountTripleTriadCards: cached item IDs -> %d", #ids))
     end
 
-    LogDebug(string.format("[MoLib] CountTripleTriadCards: total Triple Triad cards in inventory: %d", total))
+    local total = 0
+    for _, itemId in ipairs(TripleTriadCardIds) do
+        total = total + (Inventory.GetItemCount(itemId) or 0)
+    end
+
+    LogDebug(string.format("[MoLib] CountTripleTriadCards: inventory total -> %d", total))
     return total
 end
 
