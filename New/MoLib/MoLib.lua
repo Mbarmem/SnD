@@ -4456,7 +4456,7 @@ end
 --- @param sheetName string    the Excel sheet name (e.g. ENpcResident, PlaceName)
 --- @param id number           the row ID to fetch
 --- @param property string     the property/column name to read from the row
---- @return any|nil value      the property value if found, otherwise nil
+--- @return any|nil value      the property value including false, or nil if unavailable
 function GetAttribute(sheetName, id, property)
     local sheet = Excel and Excel.GetSheet and Excel.GetSheet(sheetName)
     if not sheet then
@@ -4473,7 +4473,7 @@ function GetAttribute(sheetName, id, property)
     local value = row:GetProperty(property)
     LogDebug(string.format("[MoLib] GetAttribute: %s[%s].%s = %s", tostring(sheetName), tostring(id), tostring(property), tostring(value)))
 
-    return value or nil
+    return value
 end
 
 --------------------------------------------------------------------
