@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.3
-description: Forager - BigFish - Automates catching newly-tracked Dawntrail/Endwalker Big Fish
+version: 1.3.6
+description: BigFish - Fish Dawntrail and Endwalker windows using AutoHook presets.
 plugin_dependencies:
 - AutoHook
 - Lifestream
@@ -77,324 +77,80 @@ configs:
 [[End Metadata]]
 --]=====]
 
---------------------------------------------------------------------
--- BACKGROUND / DATA PROVENANCE
---------------------------------------------------------------------
--- This script automates catching the Big Fish that were missing from Mo's
--- "Big Fish Sorted" Google Sheet (tabs: "Read Me", "Sorted by Bait",
--- "Sorted by Location"; sheet id 1WP7ZRuXrEm68yNS_mug7k1wTp4rahI1QLsGnaAWo_24).
---
--- How the missing-fish list (FishData below) was built, step by step:
---   1. Exported the Google Sheet as .xlsx (export?format=xlsx) and parsed it with
---      openpyxl to get every fish name currently listed in "Sorted by Bait".
---   2. Pulled the FULL list of Big Fish from the data source that actually
---      powers https://ff14fish.carbuncleplushy.com/ (that site itself is a JS app
---      with no scrapable API). The data lives in the app's GitHub repo:
---          https://github.com/icykoneko/ff14-fish-tracker-app
---      specifically js/app/data.js (FISH / FISHING_SPOTS / ITEMS / ZONES /
---      REGIONS / WEATHER_RATES / WEATHER_TYPES tables). That file is a JS object
---      literal (not strict JSON) - it was downloaded raw and the handful of
---      unquoted top-level keys were quoted before json.loads'ing it.
---   3. Filtered FISH entries where bigFish == true (329 total at the time this
---      was built) and diffed their names (case/whitespace-normalized) against
---      the sheet's existing list. Result: 34 fish were completely absent from
---      the sheet - 32 Dawntrail (7.1-7.5) + 2 Endwalker stragglers (Sidereal
---      Whale, Snowy Parexus) that had apparently just been overlooked.
---   4. For each missing fish, resolved via the same dataset:
---        - name            <- ITEMS[fishId].name_en
---        - zone / zoneId   <- FISH.location -> FISHING_SPOTS[location].territory_id
---                             (zoneId here IS the Territory ID, i.e. what
---                             GetAetheryteName()/IsInZone() in MoLib expect)
---        - x, y            <- FISHING_SPOTS[location].map_coords (normal in-game
---                             map-coordinate units, kept for reference/display)
---        - worldX, worldZ  <- x/y converted to raw world coordinates via FFXIV's
---                             standard map<->world formula (using each zone's map
---                             scale, e.g. Tuliyollal = 180, everything else here =
---                             100), since SetMapFlag turned out not to exist as a
---                             real global in this SnD build despite being listed
---                             in .stubs/snd-stubs.lua (discovered at runtime: see
---                             "Known gaps" below). worldX/worldZ are what actually
---                             get used for movement, via PathfindAndMoveTo.
---        - time             <- FISH.startHour/endHour (Eorzea hours; "Always" if
---                             0-24 with no weather restriction at all)
---        - weather/previousWeather <- FISH.weatherSet/previousWeatherSet, resolved
---                             to names via WEATHER_TYPES
---        - bait             <- FISH.bestCatchPath item chain, resolved via
---                             ITEMS (first item only; mooch or intermediate fish are not stored here)
---      Two spots (Cabinkeep Permit, Purse of Riches - both in Tuliyollal) had a
---      corrupted Y value in the *upstream* data.js itself (~47 million instead of
---      a normal map coordinate) - confirmed by grepping the raw file, not a
---      parsing bug on our end. Both have since been fixed by hand:
---        - Cabinkeep Permit: recovered by standing at the spot in-game and
---          converting the reported world position (X=-152.01, Z=259.63) to map
---          coordinates using FFXIV's standard formula with Tuliyollal's map scale
---          (180): x = 10.7, y = 15.3 (x lines up almost exactly with the value
---          that was already there, confirming the conversion was correct).
---        - Purse of Riches: x = 16.9, y = 15.2, read directly off an in-game
---          gathering-helper overlay (already in map-coordinate units, no
---          conversion needed).
---   5. Cross-checked against the user's actual AutoHook preset list (screenshot
---      of the "(Big Fish) 7.x Dawntrail" preset folder) and confirmed preset
---      names match fish names exactly 1:1. The script originally relied only on
---      that and selected named presets directly; it now also supports an
---      optional per-fish exported preset string (autoHookPreset) for anonymous
---      IPC-based preset selection when provided.
---   6. The Google Sheet itself was then updated (rows added to "Sorted by Bait",
---      grouped under bait headers; some pre-existing duplicate/cross-listed rows
---      for multi-bait fish were cleaned up; the TOTAL/CAUGHT header formulas were
---      rewritten to be self-maintaining COUNTA-based formulas instead of
---      hand-maintained cell ranges). None of that sheet bookkeeping matters to
---      this script - FishData below is the final, already-resolved result.
---
--- Weather/time prediction (no plugin reads needed):
---   FFXIV's Eorzea clock and per-zone weather are both deterministic functions of
---   the real-world Unix clock - no game-memory access or external polling is
---   required to know them in advance. This is implemented in MoLib.lua under the
---   "WEATHER" section - none of it existed in MoLib before this script; the
---   whole section (WeatherName, EorzeaWeatherRates, and every function below)
---   was written from scratch specifically to support BigFish.lua. If MoLib gets
---   refactored later and this script's still around, double-check these weren't
---   accidentally dropped as "unused":
---     - GetEorzeaTime(unixSeconds?)           -> current Eorzea hour/minute
---     - GetWeatherForecastTarget(unixSeconds)  -> 0-99 forecast roll for the
---                                                 current 8-Eorzea-hour weather
---                                                 period (same algorithm the game
---                                                 client itself uses)
---     - EorzeaWeatherRates[territoryId]        -> cumulative weather-rate table
---                                                 per zone, sourced from the same
---                                                 ff14-fish-tracker-app data.js
---                                                 (WEATHER_RATES). Currently only
---                                                 has entries for the 9 zones the
---                                                 34 fish above live in - extend
---                                                 this table (see MoLib.lua) if
---                                                 you add fish from other zones.
---     - GetCurrentWeatherId / GetCurrentWeatherName / GetPreviousWeatherName
---                                               -> wrap the above into a usable
---                                                  weather name lookup, including
---                                                  the *previous* 8-hour period
---                                                  (needed for fish that require a
---                                                  weather transition, e.g. "Rain
---                                                  after Clear Skies").
---   IsFishUp(fish, unixSeconds?) below combines all of this into a single
---   true/false check per fish entry.
---
--- Runtime validation / fail-closed behavior:
---   FishData is treated as source data, not trusted runtime input. Before a fish
---   can be selected, the script validates the fields its logic depends on:
---     - name must be a non-empty string
---     - worldX/worldY/worldZ must exist
---     - time must be "Always" or parse as H:MM-H:MM with in-range bounds
---     - weather/previousWeather must be strings when present
---   Any fish that fails one of those checks is logged once and skipped until
---   fixed. This is intentionally fail-closed: malformed data should never widen
---   a fish's availability or silently turn into unrestricted behavior.
---
--- Script architecture (mirrors FishingScrips.lua in this same folder):
---   CharacterState.selectFish    - scans FishData top-to-bottom for the first
---                                  entry where IsFishUp() is true, the primary
---                                  bait is available (if bait checks are active),
---                                  and the fish is allowed (IsFishAllowed: when
---                                  EnabledFish is non-empty it's an allowlist that
---                                  overrides DisabledFish entirely; otherwise
---                                  DisabledFish is a blocklist) and not on cooldown
---                                  (lastAttempt table, see
---                                  RetryCooldownSeconds). Sets SelectedFish and
---                                  advances to teleportToZone. If nothing is up,
---                                  logs once (loggedIdle), optionally uses
---                                  Teleport("auto") once to return to the
---                                  Lifestream idle spot unless a fish/prep
---                                  window is within the idle teleport holdoff,
---                                  then keeps re-evaluating from idle.
---                                  If nothing is open right now, it does a second
---                                  pass for fish marked swimBait = true whose
---                                  real window opens within SwimBaitPrepSeconds,
---                                  so travel/fishing can start early for bait prep.
---                                  Fish entries that fail runtime validation are
---                                  excluded here automatically and logged once.
---   CharacterState.teleportToZone - re-checks IsFishReady() rather than only
---                                  IsFishUp(), so early-selected swimBait fish
---                                  are not cancelled mid-travel just because the
---                                  actual fish window has not opened yet.
---                                  while still travelling) before teleporting via
---                                  SelectedFish.aetheryte if set, otherwise
---                                  GetAetheryteName(zoneId) + Teleport(). Falls
---                                  back to selectFish if the window closed. An
---                                  explicit per-fish aetheryte matters most for
---                                  CanMount()-false zones (no mounting at all,
---                                  e.g. Tuliyollal), where vnavmesh failed to
---                                  path there ground-walking
---                                  from an arbitrary spot 280y away (confirmed:
---                                  PathfindAndMoveTo starts but never reaches
---                                  "Running" state) - but it also shortens
---                                  flights to fish far from the zone's default
---                                  aetheryte.
---   CharacterState.travelToSpot   - WaitForNavMesh() -> uses SelectedFish.worldY
---                                  if set, otherwise QueryMeshPointOnFloor(worldX,
---                                  500, worldZ, ...) to guess a landable Y (the
---                                  guess can pick the wrong level in multi-level
---                                  zones, e.g. Living Memory - see worldY/fishY in
---                                  the FishData doc comment above) - then either
---                                  Mount() -> MoveTo(worldX, Y, worldZ, 0, CanFly())
---                                  -> Dismount() (rides if mountable but CanFly()
---                                  is false), or for CanMount()-false zones just
---                                  MoveTo(worldX, Y, worldZ) on foot. worldX/worldZ
---                                  is a landing spot, not
---                                  necessarily the cast spot itself (some are
---                                  in/over water). If the fish entry also has
---                                  fishX/fishZ (the actual casting position,
---                                  facing the water - see
---                                  BigFishCoordCapture.lua), it then walks there
---                                  on foot via MoveTo() before fishing (using
---                                  fishY if set, same fallback as worldY);
---                                  entries without fishX/fishZ skip that walk.
---                                  Same pattern FishingScrips.lua uses in this
---                                  same folder. (Originally tried SetMapFlag +
---                                  "/vnav flyflag" like QoL/Alexandrite.lua, but
---                                  SetMapFlag turned out not to exist as a real
---                                  global at runtime - see "Known gaps" below.)
---                                  Also uses IsFishReady(), so swimBait prep
---                                  travel survives until the early-prep window
---                                  actually expires.
---   CharacterState.fishing        - on first entry (fishingStarted == false):
---                                  SelectAutoHookPreset(SelectedFish) ->
---                                  SetAutoHookState(true) -> Execute("/ahstart").
---                                  SelectAutoHookPreset uses the named preset
---                                  path when UseNamedAutoHookPreset is enabled;
---                                  otherwise it uses exported anonymous presets
---                                  when present and falls back to fish.name.
---                                  For fish marked swimBait = true, reaching the
---                                  spot during the SwimBaitPrepSeconds early
---                                  window does NOT wait for the real fish window
---                                  to open - it starts fishing immediately so
---                                  AutoHook can catch swim bait during prep.
---                                  Once IsFishing() goes true, fishingStarted
---                                  flips on and the state just waits each tick
---                                  while IsFishing() or IsGathering(). In practice,
---                                  AutoHook keeps the character in the gathering
---                                  state until the target fish is actually caught
---                                  (or something external interrupts fishing), so
---                                  this script does NOT naturally advance on a miss.
---                                  It only cools the fish down and returns to
---                                  selectFish once gathering ends.
---
--- Known gaps / things to revisit:
---   - First live test (2026-06-18) found that TravelToSpot's original approach -
---     SetMapFlag(x, y, true), listed in .stubs/snd-stubs.lua - does NOT actually
---     exist as a global function in this SnD build at runtime ("attempt to call
---     a nil value (global 'SetMapFlag')"). The stub file is apparently not a
---     reliable guarantee of what's actually registered - verify against real
---     behavior, not just the stub, before trusting an unfamiliar global again.
---     Fixed by switching to worldX/worldZ + stored worldY/fishY + MoveTo()
---     (FishingScrips.lua's proven pattern) instead. Movement is now confirmed
---     working end-to-end on live runs across CanMount()-false (Cabinkeep
---     Permit: walked, cast, caught) and flying (Hwittayoanaan Cichlid) entries
---     alike.
---   - Catch detection is implemented via OnChatMessage matching the fish name in
---     chat, same as FishingScrips.lua's pattern - confirmed live: caught the
---     "Caught limit reached (Cabinkeep Permit: 1). Stopping fishing." message,
---     set catchDetected/catchMessage, and CharacterState.fishing correctly logged
---     "Confirmed catch" and advanced back to selectFish.
---   - AutoHook's own stop-on-catch behavior is also confirmed live (it ended
---     gathering by itself once the catch limit message fired, no forced quit
---     needed).
---   - The weather/time math had a real bug: GetWeatherForecastTarget's bitwise
---     steps need to be masked to 32 bits (uint32_t semantics) because Lua's
---     integers are 64-bit and << / ~ don't auto-truncate - without the mask, the
---     forecast silently diverged from the real game once calcBase grew past 32
---     bits (confirmed live: predicted "Gales" for Azure Diver when the real
---     weather, and every third-party tracker, said "Clouds"). Fixed in MoLib.lua;
---     reverified against a live tracker snapshot after the fix and the predicted
---     up/not-up status matched exactly.
---   - DisabledFish/EnabledFish edits made through the SnD config UI while the
---     script is already running used to be silently ignored, because the sets
---     were only built once at script start from a snapshot of Config.Get().
---     Fixed: BuildDisabledFishSet/BuildEnabledFishSet now re-read Config.Get()
---     and are rebuilt every CharacterState.selectFish tick, so edits apply live.
---   - If you add fish in a zone not already in MoLib's EorzeaWeatherRates, weather
---     gating will silently fail (GetCurrentWeatherName returns nil) - add the
---     zone's territory ID + cumulative rate table there first.
---   - A confirmed catch used to get the same short RetryCooldownSeconds as a
---     failed attempt, so a fish could be reselected and refished minutes after
---     being caught while its window was still open (confirmed live: Thunderswift
---     Trout was refished ~60s after a confirmed catch, then had to be force-quit
---     when the window closed mid-attempt). Fixed: confirmed catches now use the
---     longer CaughtCooldownSeconds instead.
---   - Forcing a quit used to fire the instant a fish's window closed, even if a
---     bite/catch was already in progress. Fixed: ForceQuitDelaySeconds now keeps
---     fishing/gathering for a grace period after the window closes before
---     actually quitting, so an in-progress catch isn't cut off.
---   - Deep Canopy (Iq Br'aax Reservoir, Yak T'el) failed to reach its spot by
---     flight almost instantly on live runs (~1.5s, too fast to be a real
---     pathing timeout) because worldX/Y/Z was too close to its aetheryte to
---     fly to. Fixed by pointing worldX/Y/Z directly at the real casting spot
---     (previously a separate fishX/Y/Z leg) so the flight covers a real
---     distance, same single-leg pattern as Hwittayoanaan Cichlid/Moongripper/
---     Shin Snuffler/Sprouting Perch.
---   - swimBait fish (e.g. Muttering Matamata) got stuck in a force-quit loop
---     on live runs: CharacterState.fishing's window-closed check used
---     IsFishUp directly, so starting to fish during legitimate swim-bait
---     prep (before the real window opens) was immediately read as "window
---     closed," triggering ForceQuitDelaySeconds and reselecting the same
---     fish to repeat the cycle. Fixed with an explicit windowOpenedAt flag:
---     it's only set once IsFishUp actually goes true, and the force-quit
---     countdown only starts after that - so prep fishing is never penalized
---     for the real window not being open yet, only for it closing again
---     after having been open.
---   - Despite the windowOpenedAt fix above, Muttering Matamata kept cycling
---     on live runs anyway. The actual cause was unrelated to the state
---     machine: its exported autoHookPreset string was stale/wrong, so
---     AutoHook never actually engaged and fishing never progressed past
---     the cast - read by the script as the window closing over and over.
---     Re-exported and replaced the preset; confirmed working live.
---------------------------------------------------------------------
-
 --=========================== VARIABLES ==========================--
 
 -------------------
 --    General    --
 -------------------
 
-RetryCooldownSeconds        = Config.Get("RetryCooldownSeconds")
-CaughtCooldownSeconds       = Config.Get("CaughtCooldownSeconds")
-SkipFishWithoutPreset       = Config.Get("SkipFishWithoutPreset")
-UseNamedAutoHookPreset      = Config.Get("UseNamedAutoHookPreset")
-UseIdleTeleport             = Config.Get("UseIdleTeleport")
-ForceQuitDelaySeconds       = Config.Get("ForceQuitDelaySeconds")
-SwimBaitPrepSeconds         = Config.Get("SwimBaitPrepSeconds")
-LogPrefix                   = "[BigFish]"
-
-IdleHoldoff           = 60
-
-LastAttempt           = {}
-DisabledFish          = {}
-EnabledFish           = {}
-BaitItemIdCache       = {}
-MissingBaitLog        = {}
-UnknownFishLog        = {}
-InvalidTimeLog        = {}
-InvalidNameLog        = {}
-InvalidWeatherLog     = {}
-InvalidCoordinateLog  = {}
-FishDataNames         = nil
-
-LoggedIdle            = false
-IdleTeleported        = false
-LoggedIdleBusy        = false
-FishingStarted        = false
-CatchDetected         = false
-CatchMessage          = nil
-ForcedQuit            = false
-WindowClosedAt        = nil
-WindowOpenedAt        = false
-BaitChecksReady       = false
-
---============================ CONSTANT ==========================--
+RetryCooldownSeconds   = Config.Get("RetryCooldownSeconds")
+CaughtCooldownSeconds  = Config.Get("CaughtCooldownSeconds")
+SkipFishWithoutPreset  = Config.Get("SkipFishWithoutPreset")
+UseNamedAutoHookPreset = Config.Get("UseNamedAutoHookPreset")
+UseIdleTeleport        = Config.Get("UseIdleTeleport")
+ForceQuitDelaySeconds  = Config.Get("ForceQuitDelaySeconds")
+SwimBaitPrepSeconds    = Config.Get("SwimBaitPrepSeconds")
+LogPrefix              = "[BigFish]"
 
 ----------------------------
 --    State Management    --
 ----------------------------
 
-CharacterState = {}
+CharacterState       = {}
+State                = nil
+SelectedFish         = nil
+LastAttempt          = {}
+DisabledFish         = {}
+EnabledFish          = {}
+MissingBaitLog       = {}
+MissingPresetLog     = {}
+UnknownFishLog       = {}
+InvalidTimeLog       = {}
+InvalidNameLog       = {}
+InvalidWeatherLog    = {}
+InvalidCoordinateLog = {}
+FishDataNames        = nil
+LoggedIdle           = false
+IdleTeleported       = false
+IdleRetryAt          = nil
+Moving               = false
+TravelStarted        = false
+HookStarted          = false
+FishingStarted       = false
+CatchDetected        = false
+WindowClosedAt       = nil
+WindowSeen           = false
+PreviousPreset       = nil ---@type string?
+NamedPresets         = {}
+PresetChanged        = false
+AnonymousPreset      = false
+
+--============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
+
+LoadTimeout      = 90
+JobTimeout       = 10
+MoveTimeout      = 120
+PathStartTimeout = 5
+DismountTimeout  = 10
+StartTimeout     = 10
+QuitTimeout      = 15
+StartInterval    = 4
+ActionDelay      = 1
+PollSeconds      = 0.2
+LoopDelay        = 1
+IdleHoldoff      = 60
+TravelRetryDelay = 15
+
+---------------
+--    Run    --
+---------------
+
+HookStatus   = "AutoHook.GetPluginState"
+ArrivalRange = 1.0
 
 -----------------
 --    Baits    --
@@ -415,41 +171,6 @@ BaitItemIds = {
 --    Big Fish    --
 --------------------
 
---- One entry per newly-tracked Big Fish (Dawntrail 7.x + the Endwalker stragglers).
---- x/y are map coordinates (same numbers you'd see in-game), kept for reference.
---- worldX/worldZ are the converted raw world coordinates used as the flight/landing
---- target. worldX/worldY/worldZ are the required movement coordinates; if any are
---- missing, the fish is logged once and skipped until fixed. worldY/fishY are optional
---- human-verified heights from BigFishCoordCapture.lua
---- (logged as worldY/fishY there) - when present, travelToSpot passes them straight to
---- MoveTo() instead of guessing a height via QueryMeshPointOnFloor, which can pick the
---- wrong level in multi-level zones (confirmed on Esperance Carp: guessed Y landed the
---- flight ~13y below the real casting-spot height). fishX/fishZ are optional - when
---- present, they're the actual human-verified casting spot (on land, facing the water)
---- walked to on foot after dismounting; see BigFishCoordCapture.lua. Entries without
---- fishX/fishZ skip that walk and fish right where they land. Whether travelToSpot
---- walks, rides, or flies to worldX/worldZ is decided live via CanMount()/CanFly() -
---- CanMount() is false in zones with no mounting at all (e.g. Tuliyollal), and
---- CanFly() false rides a mount on the ground instead of flying; no per-fish flag
---- needed for either. aetheryte is optional (works regardless of mount/fly state)
---- - when set, teleportToZone
---- uses it instead of the zone's default aetheryte for the shortest/most reliable
---- approach to that specific spot; leave blank to use the zone's default aetheryte.
---- time is an Eorzea hour window ("HH:00-HH:00") or "Always". Missing, malformed,
---- out-of-range, or zero-width time windows are logged once and cause the fish to be
---- skipped until fixed. weather/previousWeather are comma-separated lists of acceptable
---- weather names, or "" if unrestricted. Non-string weather fields are logged once and
---- cause the fish to be skipped until fixed.
---- expansion is the source expansion for the fish ("Dawntrail", "Endwalker", etc.).
---- swimBait is optional - set it true for fish that should start early during the
---- SwimBaitPrepSeconds prep window. When enabled, the script may select the fish
---- before the real window opens, travel there early, and begin fishing immediately
---- so AutoHook can work the swim-bait setup automatically.
---- autoHookPreset is an optional exported AutoHook preset string for anonymous IPC preset
---- selection; leave it blank to use the named preset path with fish.name instead - unless
---- the SkipFishWithoutPreset config option is enabled, in which case fish left blank are
---- skipped during selection rather than falling back to the named preset path. If
---- UseNamedAutoHookPreset is enabled, named presets are always used instead.
 FishData = {
     {
         name            = "Autarch's Supper",
@@ -1233,29 +954,154 @@ FishData = {
 --=========================== FUNCTIONS ==========================--
 
 -------------------
---    Utility    --
+--    Cleanup    --
 -------------------
 
-function OnChatMessage()
-    local message = TriggerData and TriggerData.message
-
-    if type(message) ~= "string" or not SelectedFish or not FishingStarted then
-        return
-    end
-
-    local selectedFishName = GetFishName(SelectedFish)
-    if selectedFishName and message:find(selectedFishName, 1, true) then
-        CatchDetected = true
-        CatchMessage = message
-        LogInfo(string.format("%s Detected chat match for %s: %s", LogPrefix, selectedFishName, message))
+function StopMoving()
+    if Moving then
+        Moving = false
+        if PathfindInProgress() or PathIsRunning() then
+            PathStop()
+        end
     end
 end
 
---- List-type configs (DisabledFish, EnabledFish) come back from Config.Get()
---- as a .NET-backed collection, not a plain Lua table - it exposes .Count
---- and is indexed like a C# list (see Tokens.lua's JobsConfig for the same
---- pattern), so a plain ipairs()/type()=="table" check silently finds
---- nothing and leaves the set empty.
+function StopFishing()
+    if HookStarted then
+        HookStarted = false
+        SetAutoHookState(false)
+    end
+
+    if FishingStarted then
+        FishingStarted = false
+        if IsFishing() or IsGathering() then
+            ExecuteAction(CharacterAction.Actions.quitFishing)
+        end
+    end
+
+    if AnonymousPreset then
+        AnonymousPreset = false
+        ClearAutoHookAnonymousPresets()
+    end
+
+    -- AutoHook 6.1 clears SelectedGuid when the empty name matches no preset.
+    if PresetChanged and PreviousPreset ~= nil then
+        PresetChanged = false
+        SetAutoHookPreset(PreviousPreset)
+    end
+end
+
+function OnCleanup()
+    StopMoving()
+    if TravelStarted then
+        TravelStarted = false
+        if LifestreamIsBusy() then
+            LifestreamAbort()
+        end
+    end
+
+    StopFishing()
+end
+
+-------------------
+--    Prepare    --
+-------------------
+
+function ReadHookPreset()
+    local directory = Svc.PluginInterface.ConfigDirectory
+    if not directory or not directory.Parent or not io or not io.open then
+        return nil
+    end
+
+    local file = io.open(tostring(directory.Parent.FullName) .. "/AutoHook.json", "r")
+    if not file then
+        return nil
+    end
+
+    local presets = {}
+    local name, selected
+    for line in file:lines() do
+        local preset = line:match('"PresetName"%s*:%s*"([^"]*)"')
+        if preset then
+            name = preset
+        end
+
+        local id = line:match('"UniqueId"%s*:%s*"([^"]+)"')
+        if name and id then
+            presets[id] = name
+            NamedPresets[name] = true
+            name = nil
+        end
+
+        selected = line:match('"SelectedGuid"%s*:%s*"([^"]*)"')
+        if selected then
+            break
+        end
+    end
+    file:close()
+
+    if selected == "" then
+        return ""
+    end
+    return presets[selected]
+end
+
+function CanPrepareFishing()
+    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and not IsPlayerCasting() and not IsGathering() and not IsFishing() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning()
+end
+
+function PrepareBigFish()
+    if not TravelWithRetry or not LifestreamAbort or not CallIpc then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareFishing() then
+        Echo(string.format("Finish any duty, queue, gathering or travel before starting BigFish..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish any duty, queue, gathering or travel before starting BigFish..!!", LogPrefix))
+        return false
+    end
+
+    if CallIpc(HookStatus, { "bool" }) ~= false then
+        Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that AutoHook is available and switched off..!!", LogPrefix))
+        return false
+    end
+
+    PreviousPreset = ReadHookPreset()
+    if not PreviousPreset then
+        Echo(string.format("Could not read the current AutoHook preset..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not read the current AutoHook preset..!!", LogPrefix))
+        return false
+    end
+
+    if not UseNamedAutoHookPreset then
+        for name in pairs(NamedPresets) do
+            if name:match("^anon_") then
+                Echo(string.format("Finish the existing anonymous AutoHook session or enable UseNamedAutoHookPreset..!!"), LogPrefix)
+                LogInfo(string.format("%s Finish the existing anonymous AutoHook session or enable UseNamedAutoHookPreset..!!", LogPrefix))
+                return false
+            end
+        end
+    end
+
+    if not SwitchJob("Fisher", JobTimeout) then
+        Echo(string.format("Could not switch to Fisher. Check your gearset..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not switch to Fisher. Check your gearset..!!", LogPrefix))
+        return false
+    end
+
+    for _, fish in ipairs(FishData) do
+        IsFishRuntimeValid(fish)
+    end
+    return true
+end
+
+-------------------
+--    Filters    --
+-------------------
+
 function ConfigListAt(list, index)
     if not list then
         return nil
@@ -1273,14 +1119,14 @@ function BuildFishNameSet(configKey)
     if config and config.Count then
         for i = 0, config.Count - 1 do
             local fishName = ConfigListAt(config, i)
-            if fishName and fishName ~= "" then
-                set[fishName] = true
+            if type(fishName) == "string" and fishName:match("%S") then
+                set[fishName:match("^%s*(.-)%s*$")] = true
             end
         end
     elseif type(config) == "table" then
         for _, fishName in ipairs(config) do
-            if fishName and fishName ~= "" then
-                set[fishName] = true
+            if type(fishName) == "string" and fishName:match("%S") then
+                set[fishName:match("^%s*(.-)%s*$")] = true
             end
         end
     elseif type(config) == "string" and config ~= "" then
@@ -1305,7 +1151,7 @@ function GetFishDataNames()
             else
                 local logKey = GetFishLogKey(fish, "missing-name")
                 if not InvalidNameLog[logKey] then
-                    LogInfo(string.format("%s WARNING: encountered a FishData entry without a valid string name - config name validation will skip it until fixed.", LogPrefix))
+                    LogInfo(string.format("%s encountered a FishData entry without a valid string name - config name validation will skip it until fixed..!!", LogPrefix))
                     InvalidNameLog[logKey] = true
                 end
             end
@@ -1320,7 +1166,7 @@ function ValidateFishNameSet(configKey, set)
         if not validNames[fishName] then
             local logKey = configKey .. ":" .. fishName
             if not UnknownFishLog[logKey] then
-                LogInfo(string.format("%s WARNING: '%s' in %s does not match any DT Big Fish. Check spelling.", LogPrefix, fishName, configKey))
+                LogInfo(string.format("%s '%s' in %s does not match a BigFish entry. Check spelling..!!", LogPrefix, fishName, configKey))
                 UnknownFishLog[logKey] = true
             end
         end
@@ -1337,27 +1183,17 @@ function BuildEnabledFishSet()
     ValidateFishNameSet("EnabledFish", EnabledFish)
 end
 
-function BuildBaitItemIdMap()
-    BaitItemIdCache = BaitItemIds
-    BaitChecksReady = true
-    LogInfo(string.format("%s Loaded static bait item ID map.", LogPrefix))
-end
-
 function HasRequiredBait(fish)
-    if not BaitChecksReady then
-        return true
-    end
-
     if not fish.bait or fish.bait == "" then
         return true
     end
 
-    local baitItemId = BaitItemIdCache[fish.bait]
+    local baitItemId = BaitItemIds[fish.bait]
     local fishKey = GetFishStateKey(fish)
     local fishLabel = GetFishLogLabel(fish)
     if not baitItemId then
         if not MissingBaitLog[fishKey] then
-            LogInfo(string.format("%s Skipping %s: could not resolve bait item ID for '%s'.", LogPrefix, fishLabel, fish.bait))
+            LogInfo(string.format("%s Skipping %s: could not resolve bait item ID for '%s'..!!", LogPrefix, fishLabel, fish.bait))
             MissingBaitLog[fishKey] = true
         end
         return false
@@ -1365,7 +1201,7 @@ function HasRequiredBait(fish)
 
     if GetItemCount(baitItemId) <= 0 then
         if not MissingBaitLog[fishKey] then
-            LogInfo(string.format("%s Skipping %s: no bait '%s' in inventory.", LogPrefix, fishLabel, fish.bait))
+            LogInfo(string.format("%s Skipping %s: no bait '%s' in inventory..!!", LogPrefix, fishLabel, fish.bait))
             MissingBaitLog[fishKey] = true
         end
         return false
@@ -1379,47 +1215,30 @@ function HasExportedAutoHookPreset(fish)
     return fish and fish.autoHookPreset and fish.autoHookPreset ~= ""
 end
 
-function FishCanUseAutoHookPreset(fish)
-    if UseNamedAutoHookPreset then
-        return GetFishName(fish) ~= nil
-    end
-
-    if HasExportedAutoHookPreset(fish) then
-        return true
-    end
-
-    return not SkipFishWithoutPreset and GetFishName(fish) ~= nil
-end
-
 function UseAnonymousAutoHookPreset(fish)
     return fish and not UseNamedAutoHookPreset and HasExportedAutoHookPreset(fish)
 end
 
-function SelectAutoHookPreset(fish)
+function FishCanUseAutoHookPreset(fish)
     if UseAnonymousAutoHookPreset(fish) then
-        SetAutoHookAnonymousPreset(fish.autoHookPreset)
-        LogInfo(string.format("%s Selected anonymous AutoHook preset for %s.", LogPrefix, GetFishLogLabel(fish)))
-    else
-        local fishName = GetFishName(fish)
-        if not fishName then
-            LogInfo(string.format("%s WARNING: %s has no valid preset name for the named AutoHook path - skipping preset selection.", LogPrefix, GetFishLogLabel(fish)))
-            return
-        end
-        ClearAutoHookAnonymousPresets()
-        SetAutoHookPreset(fishName)
-        LogInfo(string.format("%s Selected named AutoHook preset for %s.", LogPrefix, fishName))
+        return true
     end
+
+    if not UseNamedAutoHookPreset and SkipFishWithoutPreset then
+        return false
+    end
+
+    if not NamedPresets[fish.name] and not MissingPresetLog[fish.name] then
+        LogInfo(string.format("%s Skipping %s. No matching named AutoHook preset..!!", LogPrefix, fish.name))
+        MissingPresetLog[fish.name] = true
+    end
+    return NamedPresets[fish.name] == true
 end
 
-function CleanupAutoHookPreset(fish)
-    if HasExportedAutoHookPreset(fish) then
-        ClearAutoHookAnonymousPresets()
-    end
-end
+----------------------
+--    Validation    --
+----------------------
 
---- Parses a fish time string into start/end Eorzea minutes.
---- Missing, invalid, or zero-width windows are warned once per fish and cause the
---- fish to be skipped until fixed.
 function GetFishName(fish)
     if fish and type(fish.name) == "string" and fish.name ~= "" then
         return fish.name
@@ -1454,7 +1273,7 @@ function HasValidFishName(fish)
 
     local logKey = GetFishLogKey(fish, "missing-name")
     if not InvalidNameLog[logKey] then
-        LogInfo(string.format("%s WARNING: %s has no valid string name - skipping this fish until fixed.", LogPrefix, GetFishLogLabel(fish)))
+        LogInfo(string.format("%s %s has no valid string name - skipping this fish until fixed..!!", LogPrefix, GetFishLogLabel(fish)))
         InvalidNameLog[logKey] = true
     end
     return false
@@ -1470,13 +1289,13 @@ function GetMissingRequiredCoordinateFields(fish)
         return missing
     end
 
-    if fish.worldX == nil then
+    if type(fish.worldX) ~= "number" then
         table.insert(missing, "worldX")
     end
-    if fish.worldY == nil then
+    if type(fish.worldY) ~= "number" then
         table.insert(missing, "worldY")
     end
-    if fish.worldZ == nil then
+    if type(fish.worldZ) ~= "number" then
         table.insert(missing, "worldZ")
     end
 
@@ -1496,7 +1315,7 @@ function WarnInvalidCoordinatesOnce(fish)
 
     local logKey = GetFishLogKey(fish, "missing-coordinates")
     if not InvalidCoordinateLog[logKey] then
-        LogInfo(string.format("%s WARNING: %s is missing required coordinates (%s) - skipping until fixed.", LogPrefix, GetFishLogLabel(fish), table.concat(missing, ", ")))
+        LogInfo(string.format("%s %s is missing required coordinates (%s) - skipping until fixed..!!", LogPrefix, GetFishLogLabel(fish), table.concat(missing, ", ")))
         InvalidCoordinateLog[logKey] = true
     end
 end
@@ -1515,7 +1334,7 @@ function GetWeatherRequirement(fish, fieldName)
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, fieldName .. "-non-string")
         if not InvalidWeatherLog[logKey] then
-            LogInfo(string.format("%s WARNING: %s has a non-string %s requirement (%s) - skipping this fish until fixed.", LogPrefix, fishLabel, fieldName, type(value)))
+            LogInfo(string.format("%s %s has a non-string %s requirement (%s) - skipping this fish until fixed..!!", LogPrefix, fishLabel, fieldName, type(value)))
             InvalidWeatherLog[logKey] = true
         end
         return false, nil
@@ -1533,7 +1352,7 @@ function ParseFishTimeWindow(fish)
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "missing")
         if not InvalidTimeLog[logKey] then
-            LogInfo(string.format("%s WARNING: %s is missing a time window - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'.", LogPrefix, fishLabel))
+            LogInfo(string.format("%s %s is missing a time window - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'..!!", LogPrefix, fishLabel))
             InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
@@ -1547,7 +1366,7 @@ function ParseFishTimeWindow(fish)
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "non-string")
         if not InvalidTimeLog[logKey] then
-            LogInfo(string.format("%s WARNING: %s has a non-string time window (%s) - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'.", LogPrefix, fishLabel, type(fish.time)))
+            LogInfo(string.format("%s %s has a non-string time window (%s) - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'..!!", LogPrefix, fishLabel, type(fish.time)))
             InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
@@ -1558,7 +1377,7 @@ function ParseFishTimeWindow(fish)
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "malformed")
         if not InvalidTimeLog[logKey] then
-            LogInfo(string.format("%s WARNING: %s has an unparseable time window '%s' - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'.", LogPrefix, fishLabel, fish.time))
+            LogInfo(string.format("%s %s has an unparseable time window '%s' - skipping this fish until fixed. Expected 'H:MM-H:MM' or 'Always'..!!", LogPrefix, fishLabel, fish.time))
             InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
@@ -1569,18 +1388,13 @@ function ParseFishTimeWindow(fish)
     endHour = tonumber(endHour)
     endMinute = tonumber(endMinute)
 
-    local startValid = startHour and startMinute
-        and startHour >= 0 and startHour < 24
-        and startMinute >= 0 and startMinute < 60
-    local endValid = endHour and endMinute
-        and endHour >= 0 and endHour <= 24
-        and endMinute >= 0 and endMinute < 60
-        and (endHour < 24 or endMinute == 0)
+    local startValid = startHour and startMinute and startHour >= 0 and startHour < 24 and startMinute >= 0 and startMinute < 60
+    local endValid = endHour and endMinute and endHour >= 0 and endHour <= 24 and endMinute >= 0 and endMinute < 60 and (endHour < 24 or endMinute == 0)
     if not startValid or not endValid then
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "out-of-range")
         if not InvalidTimeLog[logKey] then
-            LogInfo(string.format("%s WARNING: %s has an out-of-range time window '%s' - skipping this fish until fixed. Expected 0:00-23:59, with 24:00 only allowed as an end time.", LogPrefix, fishLabel, fish.time))
+            LogInfo(string.format("%s %s has an out-of-range time window '%s' - skipping this fish until fixed. Expected 0:00-23:59, with 24:00 only allowed as an end time..!!", LogPrefix, fishLabel, fish.time))
             InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
@@ -1592,7 +1406,7 @@ function ParseFishTimeWindow(fish)
         local fishLabel = GetFishLogLabel(fish)
         local logKey = GetFishLogKey(fish, "zero-width")
         if not InvalidTimeLog[logKey] then
-            LogInfo(string.format("%s WARNING: %s has a zero-width time window '%s' - skipping this fish until fixed.", LogPrefix, fishLabel, fish.time))
+            LogInfo(string.format("%s %s has a zero-width time window '%s' - skipping this fish until fixed..!!", LogPrefix, fishLabel, fish.time))
             InvalidTimeLog[logKey] = true
         end
         return false, nil, nil
@@ -1629,6 +1443,23 @@ function IsFishRuntimeValid(fish)
     return true
 end
 
+-------------------
+--    Windows    --
+-------------------
+
+function MatchesWeather(requirement, weather)
+    if not weather then
+        return false
+    end
+
+    for name in requirement:gmatch("[^,]+") do
+        if name:match("^%s*(.-)%s*$") == weather then
+            return true
+        end
+    end
+    return false
+end
+
 function IsFishUp(fish, unixSeconds)
     unixSeconds = unixSeconds or os.time()
 
@@ -1656,7 +1487,7 @@ function IsFishUp(fish, unixSeconds)
     local _, weatherRequirement = GetWeatherRequirement(fish, "weather")
     if weatherRequirement then
         local currentWeather = GetCurrentWeatherName(fish.zoneId, unixSeconds)
-        if not currentWeather or not string.find(weatherRequirement, currentWeather, 1, true) then
+        if not MatchesWeather(weatherRequirement, currentWeather) then
             return false
         end
     end
@@ -1664,7 +1495,7 @@ function IsFishUp(fish, unixSeconds)
     local _, previousWeatherRequirement = GetWeatherRequirement(fish, "previousWeather")
     if previousWeatherRequirement then
         local priorWeather = GetPreviousWeatherName(fish.zoneId, unixSeconds)
-        if not priorWeather or not string.find(previousWeatherRequirement, priorWeather, 1, true) then
+        if not MatchesWeather(previousWeatherRequirement, priorWeather) then
             return false
         end
     end
@@ -1725,9 +1556,9 @@ function IsFishReady(fish, unixSeconds)
     return false
 end
 
--------------------
---    Fishing    --
--------------------
+---------------------
+--    Selection    --
+---------------------
 
 function IsFishAllowed(fish)
     if next(EnabledFish) ~= nil then
@@ -1742,10 +1573,7 @@ function IsFishSelectable(fish)
     end
 
     local cooldownUntil = LastAttempt[GetFishStateKey(fish)]
-    return IsFishAllowed(fish)
-        and HasRequiredBait(fish)
-        and FishCanUseAutoHookPreset(fish)
-        and (not cooldownUntil or os.time() >= cooldownUntil)
+    return IsFishAllowed(fish) and HasRequiredBait(fish) and FishCanUseAutoHookPreset(fish) and (not cooldownUntil or os.time() >= cooldownUntil)
 end
 
 function HasUpcomingSelectableFish(secondsAhead)
@@ -1780,270 +1608,363 @@ function SelectNextFish()
     return nil
 end
 
-function TeleportToIdleOnce()
-    if not UseIdleTeleport then
-        return
-    end
+----------------
+--    Move    --
+----------------
 
-    if IdleTeleported then
-        return
-    end
-
-    if HasUpcomingSelectableFish(IdleHoldoff) then
-        if not LoggedIdleBusy then
-            LogInfo(string.format("%s Idle teleport skipped: fish window or swim-bait prep is close.", LogPrefix))
-            LoggedIdleBusy = true
-        end
-        return
-    end
-
-    if not IsPlayerAvailable() or IsFishing() or IsGathering() or LifestreamIsBusy() then
-        if not LoggedIdleBusy then
-            LogInfo(string.format("%s Idle teleport postponed: player is busy or unavailable.", LogPrefix))
-            LoggedIdleBusy = true
-        end
-        return
-    end
-
-    IdleTeleported = true
-    LoggedIdleBusy = false
-    LogInfo(string.format("%s Returning to Lifestream auto idle spot.", LogPrefix))
-    Teleport("auto")
+function TravelToFish(destination)
+    TravelStarted = true
+    local arrived = Teleport(destination)
+    TravelStarted = false
+    return arrived
 end
+
+function CanContinueTravel()
+    return IsFishReady(SelectedFish) and not IsDead() and not IsInCombat() and not IsBoundByDuty() and not IsInDutyQueue()
+end
+
+function TeleportToIdleOnce()
+    if not UseIdleTeleport or IdleTeleported or (IdleRetryAt and os.time() < IdleRetryAt) then
+        return
+    end
+
+    if not CanPrepareFishing() or HasUpcomingSelectableFish(IdleHoldoff) then
+        return
+    end
+
+    if TravelToFish("auto") then
+        IdleTeleported = true
+    else
+        if not IdleRetryAt then
+            LogInfo(string.format("%s Could not confirm Lifestream auto travel. Retrying while idle..!!", LogPrefix))
+        end
+        IdleRetryAt = os.time() + TravelRetryDelay
+    end
+end
+
+function AtFishingZone()
+    return SelectedFish ~= nil and IsInZone(SelectedFish.zoneId) and not IsBetweenAreas() and CanContinueTravel()
+end
+
+function MoveToPoint(x, y, z, fly)
+    if not WaitForPlayer(LoadTimeout) or not AtFishingZone() or not CanPrepareFishing() then
+        return false
+    end
+
+    if GetDistanceToPoint(x, y, z) <= ArrivalRange then
+        return true
+    end
+
+    local started  = os.time()
+    local deadline = started + MoveTimeout
+    Moving = true
+    PathfindAndMoveTo(x, y, z, fly)
+    while os.time() < deadline and AtFishingZone() do
+        Wait(PollSeconds)
+        if GetDistanceToPoint(x, y, z) <= ArrivalRange then
+            break
+        end
+
+        if os.time() >= started + PathStartTimeout and not PathfindInProgress() and not PathIsRunning() then
+            break
+        end
+    end
+
+    StopMoving()
+    return AtFishingZone() and GetDistanceToPoint(x, y, z) <= ArrivalRange
+end
+
+function MoveToFishingSpot(fish)
+    local deadline = os.time() + LoadTimeout
+    while not IPC.vnavmesh.IsReady() do
+        if os.time() >= deadline or not AtFishingZone() then
+            return false
+        end
+        Wait(PollSeconds)
+    end
+
+    if not CanPrepareFishing() then
+        return false
+    end
+
+    if CanMount() and not IsMounted() then
+        Mount()
+        if not IsMounted() then
+            return false
+        end
+    end
+
+    local arrived = MoveToPoint(fish.worldX, fish.worldY, fish.worldZ, IsMounted() and CanFly())
+    deadline = os.time() + DismountTimeout
+    while IsMounted() do
+        if os.time() >= deadline or IsBetweenAreas() or not IsInZone(fish.zoneId) then
+            return false
+        end
+        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
+        Wait(ActionDelay)
+    end
+
+    if not arrived or not WaitForPlayer(LoadTimeout) or not AtFishingZone() then
+        return false
+    end
+
+    if GetDistanceToPoint(fish.worldX, fish.worldY, fish.worldZ) > ArrivalRange then
+        return false
+    end
+
+    if fish.fishX or fish.fishZ then
+        return MoveToPoint(fish.fishX or fish.worldX, fish.fishY or fish.worldY, fish.fishZ or fish.worldZ, false)
+    end
+
+    return true
+end
+
+-------------------
+--    Fishing    --
+-------------------
+
+function OnChatMessage()
+    local message = TriggerData and TriggerData.message
+    if type(message) ~= "string" or not FishingStarted or not SelectedFish or CatchDetected then
+        return
+    end
+
+    local sender = TriggerData.sender
+    if sender and sender ~= "" and sender ~= "AutoHook" and sender ~= "[AutoHook]" then
+        return
+    end
+
+    message = message:gsub("^%[AutoHook%]%s*", "")
+    local fishName, count = message:match("^Caught limit reached %((.+): (%d+)%)%. Stopping fishing%.$")
+    if fishName then
+        CatchDetected = fishName == SelectedFish.name and tonumber(count) > 0
+        return
+    end
+
+    message = message:lower()
+    local landed = message:match("^you land (.+)$") or message:match("^you catch (.+)$")
+    if not landed then
+        return
+    end
+
+    landed = landed:gsub("\2.-\3", ""):gsub("</?link>", ""):gsub("\238[\128-\191][\128-\191]", "")
+    landed = landed:gsub("^an? ", ""):gsub("^%d+ ", "")
+    landed = landed:gsub(" measuring %d+%.?%d* ilms[!%.]?$", ""):gsub(" %([%d%.]+ ilms%)%.?$", ""):gsub("[%.!]$", "")
+    CatchDetected = landed:match("^%s*(.-)%s*$") == SelectedFish.name:lower()
+end
+
+function SelectAutoHookPreset(fish)
+    if UseAnonymousAutoHookPreset(fish) then
+        PresetChanged   = true
+        AnonymousPreset = true
+        SetAutoHookAnonymousPreset(fish.autoHookPreset)
+    elseif PreviousPreset ~= fish.name then
+        PresetChanged = true
+        SetAutoHookPreset(fish.name)
+    end
+end
+
+function StartFishing()
+    if not AtFishingZone() or not CanPrepareFishing() or IsMounted() or CallIpc(HookStatus, { "bool" }) ~= false then
+        return false
+    end
+
+    CatchDetected  = false
+    WindowClosedAt = nil
+    WindowSeen     = IsFishUp(SelectedFish)
+    SelectAutoHookPreset(SelectedFish)
+    HookStarted = true
+    SetAutoHookState(true)
+    Wait(ActionDelay)
+    if CallIpc(HookStatus, { "bool" }) ~= true then
+        return false
+    end
+
+    local deadline = os.time() + StartTimeout
+    local nextCast = os.time()
+    while not IsFishing() and not CatchDetected do
+        if os.time() >= deadline or not AtFishingZone() then
+            return false
+        end
+        if os.time() >= nextCast and IsPlayerAvailable() and not IsGathering() then
+            FishingStarted = true
+            Execute("/ahstart")
+            nextCast = os.time() + StartInterval
+        end
+        Wait(PollSeconds)
+    end
+
+    FishingStarted = true
+    return true
+end
+
+function FinishAttempt()
+    local fish = SelectedFish
+    if not fish then
+        State = CharacterState.selectFish
+        return
+    end
+
+    local cooldown = CatchDetected and CaughtCooldownSeconds or RetryCooldownSeconds
+    LastAttempt[GetFishStateKey(fish)] = os.time() + cooldown
+    if CatchDetected then
+        LogInfo(string.format("%s Confirmed catch for %s..!!", LogPrefix, fish.name))
+    else
+        LogInfo(string.format("%s Cooling down %s for %d seconds..!!", LogPrefix, fish.name, cooldown))
+    end
+
+    local quitting = FishingStarted and (IsFishing() or IsGathering())
+    StopFishing()
+    if quitting then
+        local deadline = os.time() + QuitTimeout
+        while (IsFishing() or IsGathering()) and os.time() < deadline do
+            Wait(ActionDelay)
+            if IsFishing() then
+                ExecuteAction(CharacterAction.Actions.quitFishing)
+            end
+        end
+
+        if IsFishing() or IsGathering() then
+            Echo(string.format("Could not quit fishing. Check AutoHook before restarting..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not quit fishing. Check AutoHook before restarting..!!", LogPrefix))
+            State = nil
+            return
+        end
+    end
+
+    SelectedFish   = nil
+    CatchDetected  = false
+    WindowClosedAt = nil
+    WindowSeen     = false
+    State          = CharacterState.selectFish
+end
+
+------------------
+--    States    --
+------------------
 
 function CharacterState.selectFish()
     BuildDisabledFishSet()
     BuildEnabledFishSet()
-
     local fish = SelectNextFish()
-
     if not fish then
         if not LoggedIdle then
-            LogInfo(string.format("%s No fish window currently open. Waiting...", LogPrefix))
+            LogInfo(string.format("%s No fish window currently open. Waiting..!!", LogPrefix))
             LoggedIdle = true
         end
         TeleportToIdleOnce()
         return
     end
 
-    LoggedIdle = false
+    if not CanPrepareFishing() then
+        return
+    end
+
+    LoggedIdle     = false
     IdleTeleported = false
-    LoggedIdleBusy = false
-    SelectedFish = fish
-    LogInfo(string.format("%s Selected fish: %s (%s, bait: %s)", LogPrefix, GetFishLogLabel(SelectedFish), tostring(SelectedFish.spotName), tostring(SelectedFish.bait)))
-    State = CharacterState.teleportToZone
-    LogInfo(string.format("%s State Changed -> TeleportToZone", LogPrefix))
-    Wait(0.3)
+    IdleRetryAt    = nil
+    SelectedFish   = fish
+    State          = CharacterState.teleportToZone
+    LogInfo(string.format("%s Selected %s at %s with %s..!!", LogPrefix, fish.name, tostring(fish.spotName), tostring(fish.bait)))
 end
 
 function CharacterState.teleportToZone()
-    if not IsFishReady(SelectedFish) then
-        LogInfo(string.format("%s %s's window closed before arrival.", LogPrefix, GetFishLogLabel(SelectedFish)))
+    if not SelectedFish then
         State = CharacterState.selectFish
-        LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
+        return
+    end
+
+    if not CanContinueTravel() then
+        FinishAttempt()
         return
     end
 
     if not IsInZone(SelectedFish.zoneId) then
-        local aetheryteName = SelectedFish.aetheryte
-        if not aetheryteName or aetheryteName == "" then
-            aetheryteName = GetAetheryteName(SelectedFish.zoneId)
+        local destination = SelectedFish.aetheryte
+        if not destination or destination == "" then
+            destination = GetAetheryteName(SelectedFish.zoneId)
         end
-        if aetheryteName then
-            Teleport(aetheryteName)
-            Wait(0.3)
-        end
-        return
-    end
 
-    if not IsPlayerAvailable() then
-        return
+        if not destination or destination == "" then
+            LogInfo(string.format("%s No aetheryte found for %s..!!", LogPrefix, SelectedFish.name))
+            FinishAttempt()
+            return
+        end
+
+        if not TravelWithRetry(destination, SelectedFish.zoneId, LogPrefix, { travel = TravelToFish, canContinue = CanContinueTravel, attempts = 3, readyTimeout = LoadTimeout }) then
+            LogInfo(string.format("%s Could not reach %s during the fishing window..!!", LogPrefix, destination))
+            FinishAttempt()
+            return
+        end
     end
 
     State = CharacterState.travelToSpot
-    LogInfo(string.format("%s State Changed -> TravelToSpot", LogPrefix))
-    Wait(0.3)
 end
 
 function CharacterState.travelToSpot()
-    if not IsFishReady(SelectedFish) then
-        LogInfo(string.format("%s %s's window closed before arrival.", LogPrefix, GetFishLogLabel(SelectedFish)))
+    if not SelectedFish then
         State = CharacterState.selectFish
-        LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
         return
     end
 
-    if not IsInZone(SelectedFish.zoneId) then
-        State = CharacterState.teleportToZone
-        LogInfo(string.format("%s State Changed -> TeleportToZone", LogPrefix))
+    if not AtFishingZone() or not MoveToFishingSpot(SelectedFish) then
+        LogInfo(string.format("%s Could not reach the casting spot for %s..!!", LogPrefix, SelectedFish.name))
+        FinishAttempt()
         return
-    end
-
-    WaitForNavMesh()
-
-    local arrived
-
-    if not CanMount() then
-        LogInfo(string.format("%s Walking to %s (%.1f, %.1f)", LogPrefix, SelectedFish.spotName, SelectedFish.worldX, SelectedFish.worldZ))
-        arrived = MoveTo(SelectedFish.worldX, SelectedFish.worldY, SelectedFish.worldZ)
-        Wait(0.3)
-    else
-        Mount()
-        Wait(0.3)
-        local fly = CanFly()
-        LogInfo(string.format("%s %s to %s (%.1f, %.1f)", LogPrefix, fly and "Flying" or "Riding", SelectedFish.spotName, SelectedFish.worldX, SelectedFish.worldZ))
-        MoveTo(SelectedFish.worldX, SelectedFish.worldY, SelectedFish.worldZ, 0, fly)
-        while IsMounted() do
-            Dismount()
-            Wait(1)
-        end
-
-        local landedPos = GetPlayerPosition()
-        arrived = landedPos and GetDistance(landedPos, Vector3(SelectedFish.worldX, SelectedFish.worldY, SelectedFish.worldZ)) <= 1.0
-        Wait(0.3)
-    end
-
-    if not arrived then
-        LogInfo(string.format("%s Failed to reach %s's spot. Cooling down and retrying later.", LogPrefix, GetFishLogLabel(SelectedFish)))
-        LastAttempt[GetFishStateKey(SelectedFish)] = os.time() + RetryCooldownSeconds
-        State = CharacterState.selectFish
-        LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
-        return
-    end
-
-    local fishX = SelectedFish.fishX or SelectedFish.worldX
-    local fishY = SelectedFish.fishY or SelectedFish.worldY
-    local fishZ = SelectedFish.fishZ or SelectedFish.worldZ
-    if fishX ~= SelectedFish.worldX or fishZ ~= SelectedFish.worldZ then
-        LogInfo(string.format("%s Walking to casting spot (%.1f, %.1f)", LogPrefix, fishX, fishZ))
-        local fishArrived = MoveTo(fishX, fishY, fishZ)
-        Wait(0.3)
-
-        if not fishArrived then
-            LogInfo(string.format("%s Failed to reach %s's casting spot. Cooling down and retrying later.", LogPrefix, GetFishLogLabel(SelectedFish)))
-            LastAttempt[GetFishStateKey(SelectedFish)] = os.time() + RetryCooldownSeconds
-            State = CharacterState.selectFish
-            LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
-            return
-        end
     end
 
     State = CharacterState.fishing
-    LogInfo(string.format("%s State Changed -> Fishing", LogPrefix))
-    Wait(0.3)
 end
 
 function CharacterState.fishing()
+    if not SelectedFish then
+        State = CharacterState.selectFish
+        return
+    end
+
     if not FishingStarted then
-        if not IsFishReady(SelectedFish) then
-            LogInfo(string.format("%s %s's window closed before fishing started.", LogPrefix, GetFishLogLabel(SelectedFish)))
-            CleanupAutoHookPreset(SelectedFish)
-            State = CharacterState.selectFish
-            LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
-            return
+        if not StartFishing() then
+            LogInfo(string.format("%s AutoHook could not start fishing for %s..!!", LogPrefix, SelectedFish.name))
+            FinishAttempt()
         end
+        return
+    end
 
-        if not IsPlayerAvailable() then
-            return
-        end
-
-        LogInfo(string.format("%s Starting AutoHook preset: %s", LogPrefix, GetFishLogLabel(SelectedFish)))
-        CatchDetected = false
-        CatchMessage = nil
-        ForcedQuit = false
-        WindowClosedAt = nil
-        WindowOpenedAt = IsFishUp(SelectedFish)
-        SelectAutoHookPreset(SelectedFish)
-        SetAutoHookState(true)
-        Wait(1)
-        local ahStartedAt = os.time()
-        while not IsFishing() and (os.time() - ahStartedAt) < 10 do
-            Execute("/ahstart")
-            Wait(4)
-        end
-
-        if IsFishing() then
-            FishingStarted = true
-        else
-            LogInfo(string.format("%s AutoHook failed to start fishing for %s. Forcing quit to recover.", LogPrefix, GetFishLogLabel(SelectedFish)))
-            CleanupAutoHookPreset(SelectedFish)
-            ExecuteAction(CharacterAction.Actions.quitFishing)
-            Wait(0.3)
-        end
+    if CatchDetected or (not IsFishing() and not IsGathering()) then
+        FinishAttempt()
         return
     end
 
     if IsFishUp(SelectedFish) then
-        WindowOpenedAt = true
+        WindowSeen     = true
         WindowClosedAt = nil
-    elseif WindowOpenedAt then
-        if IsFishing() or IsGathering() then
-            if not WindowClosedAt then
-                WindowClosedAt = os.time()
-                LogInfo(string.format("%s %s's window closed while fishing. Forcing quit in %.0f seconds.", LogPrefix, GetFishLogLabel(SelectedFish), ForceQuitDelaySeconds))
-            end
-
-            if os.time() - WindowClosedAt >= ForceQuitDelaySeconds then
-                ForcedQuit = true
-                ExecuteAction(CharacterAction.Actions.quitFishing)
-                Wait(0.3)
-            end
-            return
+    elseif WindowSeen or not IsFishReady(SelectedFish) then
+        WindowClosedAt = WindowClosedAt or os.time()
+        if os.time() - WindowClosedAt >= ForceQuitDelaySeconds then
+            LogInfo(string.format("%s Fishing window closed for %s..!!", LogPrefix, SelectedFish.name))
+            FinishAttempt()
         end
     end
+end
 
-    if IsFishing() or IsGathering() then
-        Wait(1)
-        return
+----------------
+--    Main    --
+----------------
+
+function RunBigFish()
+    if not PrepareBigFish() then
+        return false
     end
 
-    -- Gathering ended: either we saw a catch message, forced a quit when the
-    -- window closed, or something external interrupted the attempt.
-    if CatchDetected then
-        LogInfo(string.format("%s Confirmed catch for %s.", LogPrefix, GetFishLogLabel(SelectedFish)))
-        if CatchMessage then
-            LogInfo(string.format("%s Catch message: %s", LogPrefix, CatchMessage))
-        end
-    elseif ForcedQuit then
-        LogInfo(string.format("%s Ended attempt on %s after the window closed.", LogPrefix, GetFishLogLabel(SelectedFish)))
-    else
-        LogInfo(string.format("%s Finished attempt on %s without a confirmed catch.", LogPrefix, GetFishLogLabel(SelectedFish)))
-    end
-
-    local cooldownSeconds = CatchDetected and CaughtCooldownSeconds or RetryCooldownSeconds
-    LastAttempt[GetFishStateKey(SelectedFish)] = os.time() + cooldownSeconds
-    CleanupAutoHookPreset(SelectedFish)
-    FishingStarted = false
-    CatchDetected = false
-    CatchMessage = nil
-    ForcedQuit = false
-    WindowClosedAt = nil
-    WindowOpenedAt = false
     State = CharacterState.selectFish
-    LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
-    Wait(0.3)
+    while State do
+        State()
+        Wait(LoopDelay)
+    end
 end
 
 --=========================== EXECUTION ==========================--
 
-for _, fish in ipairs(FishData) do
-    IsFishRuntimeValid(fish)
-end
-
-BuildBaitItemIdMap()
-
-if not GetClassJobId(18) then
-    LogInfo(string.format("%s Switching to Fisher.", LogPrefix))
-    Execute("/gs change Fisher")
-    Wait(1)
-end
-
-State = CharacterState.selectFish
-LogInfo(string.format("%s State Changed -> SelectFish", LogPrefix))
-
-while true do
-    State()
-    Wait(1)
-end
+RunBigFish()
 
 --============================== END =============================--
