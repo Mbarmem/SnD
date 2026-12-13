@@ -91,7 +91,7 @@ CharacterCondition = {
 
 --- Wrapper for Player.Available
 --- Checks if the player is currently available and not busy
---- @return boolean isAvailable    true if the player is available; false otherwise
+--- @return boolean isAvailable    true if the player is available, false otherwise
 function IsPlayerAvailable()
     local isAvailable = Player and Player.Available and not Player.IsBusy
     LogDebug(string.format("[MoLib] IsPlayerAvailable: %s", tostring(isAvailable)))
@@ -101,7 +101,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently dead
---- @return boolean isDead    true if player is dead; false otherwise
+--- @return boolean isDead    true if player is dead, false otherwise
 function IsDead()
     local isDead = Svc.Condition[CharacterCondition.dead]
     LogDebug(string.format("[MoLib] IsDead: %s", tostring(isDead)))
@@ -111,7 +111,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently mounted
---- @return boolean isMounted    true if player is mounted; false otherwise
+--- @return boolean isMounted    true if player is mounted, false otherwise
 function IsMounted()
     local isMounted = Svc.Condition[CharacterCondition.mounted]
     LogDebug(string.format("[MoLib] IsMounted: %s", tostring(isMounted)))
@@ -131,7 +131,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently gathering
---- @return boolean isGathering    true if player is gathering; false otherwise
+--- @return boolean isGathering    true if player is gathering, false otherwise
 function IsGathering()
     local isGathering = Svc.Condition[CharacterCondition.gathering]
     LogDebug(string.format("[MoLib] IsGathering: %s", tostring(isGathering)))
@@ -141,7 +141,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently occupied in a mini-game
---- @return boolean isMiniGame    true if player is playing a mini-game; false otherwise
+--- @return boolean isMiniGame    true if player is playing a mini-game, false otherwise
 function IsPlayingMiniGame()
     local isMiniGame = Svc.Condition[CharacterCondition.playingMiniGame]
     LogDebug(string.format("[MoLib] IsPlayingMiniGame: %s", tostring(isMiniGame)))
@@ -151,7 +151,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently playing Lord of Verminion
---- @return boolean isPlaying    true if player is playing Lord of Verminion; false otherwise
+--- @return boolean isPlaying    true if player is playing Lord of Verminion, false otherwise
 function IsPlayingLordOfVerminion()
     local isPlaying = Svc.Condition[CharacterCondition.playingLordOfVerminion]
     LogDebug(string.format("[MoLib] IsPlayingLordOfVerminion: %s", tostring(isPlaying)))
@@ -161,7 +161,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently in an occupied state
---- @return boolean isOccupied    true if player is occupied; false otherwise
+--- @return boolean isOccupied    true if player is occupied, false otherwise
 function IsOccupied()
     local isOccupied = Svc.Condition[CharacterCondition.occupied] or Svc.Condition[CharacterCondition.occupied39]
     LogDebug(string.format("[MoLib] IsOccupied: %s", tostring(isOccupied)))
@@ -171,7 +171,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently in combat
---- @return boolean isInCombat    true if player is in combat; false otherwise
+--- @return boolean isInCombat    true if player is in combat, false otherwise
 function IsInCombat()
     local isInCombat = Player and Player.Entity and Player.Entity.IsInCombat or false
     LogDebug(string.format("[MoLib] IsInCombat: %s", tostring(isInCombat)))
@@ -180,7 +180,7 @@ end
 
 --------------------------------------------------------------------
 
---- Wrapper for Player.Entity.IsCasting
+--- Checks whether the player is casting
 --- @return boolean isCasting    true if player is casting, false otherwise
 function IsPlayerCasting()
     local isCasting = Player.Entity and Player.Entity.IsCasting
@@ -191,7 +191,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently occupied in a quest event (e.g. cutscene or interactive scene)
---- @return boolean inQuestEvent    true if player is occupied in a quest event; false otherwise
+--- @return boolean inQuestEvent    true if player is occupied in a quest event, false otherwise
 function IsOccupiedInQuestEvent()
     local inQuestEvent = Svc.Condition[CharacterCondition.occupiedInQuestEvent]
     LogDebug(string.format("[MoLib] IsOccupiedInQuestEvent: %s", tostring(inQuestEvent)))
@@ -201,7 +201,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently bound by duty
---- @return boolean isBoundByDuty    true if player is bound by duty; false otherwise
+--- @return boolean isBoundByDuty    true if player is bound by duty, false otherwise
 function IsBoundByDuty()
     local isBoundByDuty = Svc.Condition[CharacterCondition.boundByDuty] or Svc.Condition[CharacterCondition.boundByDuty56]
     LogDebug(string.format("[MoLib] IsBoundByDuty: %s", tostring(isBoundByDuty)))
@@ -210,8 +210,8 @@ end
 
 --------------------------------------------------------------------
 
---- Checks if the player is currently registered / waiting in the duty queue
---- @return boolean inDutyQueue    true if in the duty queue; false otherwise
+--- Checks if the player is currently queued for a duty
+--- @return boolean inDutyQueue    true if in the duty queue, false otherwise
 function IsInDutyQueue()
     local inDutyQueue = Svc.Condition[CharacterCondition.inDutyQueue]
     LogDebug(string.format("[MoLib] IsInDutyQueue: %s", tostring(inDutyQueue)))
@@ -221,7 +221,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently occupied in a cutscene
---- @return boolean inCutscene    true if player is occupied in a cutscene; false otherwise
+--- @return boolean inCutscene    true if player is occupied in a cutscene, false otherwise
 function IsOccupiedInCutScene()
     local inCutscene = Svc.Condition[CharacterCondition.occupiedInCutscene]
     LogDebug(string.format("[MoLib] IsOccupiedInCutScene: %s", tostring(inCutscene)))
@@ -231,7 +231,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently fishing
---- @return boolean isFishing    true if player is fishing; false otherwise
+--- @return boolean isFishing    true if player is fishing, false otherwise
 function IsFishing()
     local isFishing = Svc.Condition[CharacterCondition.fishing]
     LogDebug(string.format("[MoLib] IsFishing: %s", tostring(isFishing)))
@@ -241,7 +241,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently between areas
---- @return boolean isBetweenAreas    true if player is between areas; false otherwise
+--- @return boolean isBetweenAreas    true if player is between areas, false otherwise
 function IsBetweenAreas()
     local isBetweenAreas = Svc.Condition[CharacterCondition.betweenAreas]
     LogDebug(string.format("[MoLib] IsBetweenAreas: %s", tostring(isBetweenAreas)))
@@ -251,7 +251,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently jumping (e.g. launched by an aetherial lift)
---- @return boolean isJumping    true if player is jumping; false otherwise
+--- @return boolean isJumping    true if player is jumping, false otherwise
 function IsJumping()
     local isJumping = Svc.Condition[CharacterCondition.jumping]
     LogDebug(string.format("[MoLib] IsJumping: %s", tostring(isJumping)))
@@ -261,7 +261,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player is currently occupied with the summoning bell
---- @return boolean isSummoningBell    true if player is occupied with the summoning bell; false otherwise
+--- @return boolean isSummoningBell    true if player is occupied with the summoning bell, false otherwise
 function IsOccupiedSummoningBell()
     local isSummoningBell = Svc.Condition[CharacterCondition.occupiedSummoningBell]
     LogDebug(string.format("[MoLib] IsOccupiedSummoningBell: %s", tostring(isSummoningBell)))
@@ -275,7 +275,7 @@ end
 --- @return boolean success    true when available, false if timed out
 --- @overload fun(): boolean
 function WaitForPlayer(timeout)
-    LogDebug(string.format("[MoLib] WaitForPlayer: Waiting for player..."))
+    LogDebug(string.format("[MoLib] WaitForPlayer: waiting for player"))
 
     local deadline = timeout and os.time() + timeout
     repeat
@@ -284,7 +284,7 @@ function WaitForPlayer(timeout)
             return IsPlayerAvailable()
         end
     until IsPlayerAvailable()
-    LogDebug(string.format("[MoLib] WaitForPlayer: Player is now available"))
+    LogDebug(string.format("[MoLib] WaitForPlayer: player is now available"))
     Wait(0.1)
     return true
 end
@@ -321,7 +321,7 @@ end
 
 --------------------------------------------------------------------
 
---- Returns the class/job ID of the current player, or compares it with a given ID
+--- Returns the current class or job ID, or compares it with a given ID
 --- @param id number?                    [optional] job ID to compare against
 --- @return number|boolean|nil result    job ID if no compare ID is provided, boolean if comparing, or nil if unavailable
 --- @overload fun(): number|nil
@@ -542,13 +542,13 @@ end
 --- Checks if the player has a target, optionally matching a given name
 --- @param targetName string?    [optional] target name to match
 --- @return boolean hasTarget    true if a target exists and matches (if provided), false otherwise
---- @overload fun(targetName?: string): boolean
+--- @overload fun(): boolean
 function HasTarget(targetName)
     local currentTarget = Entity and Entity.Player and Entity.Player.Target
 
     if targetName then
         local hasTarget = currentTarget and currentTarget.Name == targetName
-        LogDebug(string.format("[MoLib] HasTarget '%s': %s", targetName, tostring(hasTarget)))
+        LogDebug(string.format("[MoLib] HasTarget: '%s' -> %s", targetName, tostring(hasTarget)))
         return hasTarget
     end
     local hasTarget = currentTarget ~= nil
@@ -559,14 +559,14 @@ end
 --------------------------------------------------------------------
 
 --- Checks if the player currently has a status with the specified StatusId
---- @param targetId number     the status ID to check for
---- @return boolean success    true if the status is found, false otherwise
+--- @param targetId number       the status ID to check for
+--- @return boolean hasStatus    true if the status is found, false otherwise
 function HasStatusId(targetId)
     local statusList = Player.Status
-    LogDebug(string.format("[MoLib] Checking for StatusId = %d", targetId))
+    LogDebug(string.format("[MoLib] HasStatusId: checking for StatusId = %d", targetId))
 
     if not statusList then
-        LogDebug("[MoLib] Player.Status is nil")
+        LogDebug("[MoLib] HasStatusId: Player.Status is nil")
         return false
     end
 
@@ -574,11 +574,11 @@ function HasStatusId(targetId)
         local status = statusList:get_Item(i)
 
         if status and status.StatusId == targetId then
-            LogDebug(string.format("[MoLib] Found matching StatusId at index %d", i))
+            LogDebug(string.format("[MoLib] HasStatusId: found matching StatusId at index %d", i))
             return true
         end
     end
-    LogDebug(string.format("[MoLib] StatusId %d not found in Player.Status list", targetId))
+    LogDebug(string.format("[MoLib] HasStatusId: StatusId %d not found in Player.Status list", targetId))
     return false
 end
 
@@ -589,10 +589,10 @@ end
 --- @return number? remainingTime    remaining time in seconds if the status is found, nil otherwise
 function GetStatusTimeRemaining(targetId)
     local statusList = Player.Status
-    LogDebug(string.format("[MoLib] Checking remaining time for StatusId = %d", targetId))
+    LogDebug(string.format("[MoLib] GetStatusTimeRemaining: checking remaining time for StatusId = %d", targetId))
 
     if not statusList then
-        LogDebug("[MoLib] Player.Status is nil")
+        LogDebug("[MoLib] GetStatusTimeRemaining: Player.Status is nil")
         return nil
     end
 
@@ -600,18 +600,18 @@ function GetStatusTimeRemaining(targetId)
         local status = statusList:get_Item(i)
 
         if status and status.StatusId == targetId then
-            LogDebug(string.format("[MoLib] Found StatusId %d at index %d with remaining time %.2f seconds", targetId, i, status.RemainingTime))
+            LogDebug(string.format("[MoLib] GetStatusTimeRemaining: found StatusId %d at index %d with remaining time %.2f seconds", targetId, i, status.RemainingTime))
             return status.RemainingTime
         end
     end
-    LogDebug(string.format("[MoLib] StatusId %d not found in Player.Status list", targetId))
+    LogDebug(string.format("[MoLib] GetStatusTimeRemaining: StatusId %d not found in Player.Status list", targetId))
     return nil
 end
 
 --------------------------------------------------------------------
 
 --- Checks if the player is currently allowed to mount (false in zones with no mounting at all)
---- @return boolean canMount    true if mounting is currently permitted; false otherwise
+--- @return boolean canMount    true if mounting is currently permitted, false otherwise
 function CanMount()
     local canMount = Player and Player.CanMount
     LogDebug(string.format("[MoLib] CanMount: %s", tostring(canMount)))
@@ -620,12 +620,8 @@ end
 
 --------------------------------------------------------------------
 
---- Checks if the player is currently allowed to fly (false in zones/areas with no flying)
---- Player.CanFly reflects the flight capability of the currently summoned mount, not just zone
---- unlocks - always call Mount() and let it land before checking this, or it reports false
---- even in flying zones. Short-circuits via CanMount() since flying is impossible wherever
---- mounting itself is disallowed
---- @return boolean canFly    true if flying is currently permitted; false otherwise
+--- Checks whether the current mount can fly in the current area
+--- @return boolean canFly    true if flying is currently permitted, false otherwise
 function CanFly()
     if not CanMount() then
         LogDebug("[MoLib] CanFly: false (CanMount is false)")
@@ -734,7 +730,7 @@ end
 function IsIpcReady(name, typeNames)
     local subscriber = GetIpcSubscriber(name, typeNames)
     local isReady    = subscriber ~= nil and subscriber.HasFunction == true
-    LogDebug(string.format("[MoLib] IsIpcReady('%s'): %s", name, tostring(isReady)))
+    LogDebug(string.format("[MoLib] IsIpcReady: '%s' -> %s", name, tostring(isReady)))
     return isReady
 end
 
@@ -753,7 +749,7 @@ function CallIpc(name, typeNames, ...)
     end
 
     local result = subscriber:InvokeFunc(...)
-    LogDebug(string.format("[MoLib] CallIpc('%s'): %s", name, tostring(result)))
+    LogDebug(string.format("[MoLib] CallIpc: '%s' -> %s", name, tostring(result)))
     return result
 end
 
@@ -768,17 +764,17 @@ end
 function WaitForIpc(name, typeNames, timeout)
     timeout = timeout or 60
     local startTime = os.time()
-    LogDebug(string.format("[MoLib] Waiting for IPC '%s' to be registered...", name))
+    LogDebug(string.format("[MoLib] WaitForIpc: waiting for IPC '%s' to be registered", name))
 
     while not IsIpcReady(name, typeNames) do
         if (os.time() - startTime) >= timeout then
-            LogDebug(string.format("[MoLib] WaitForIpc('%s') timed out after %.0f seconds", name, timeout))
+            LogDebug(string.format("[MoLib] WaitForIpc: '%s' timed out after %.0f seconds", name, timeout))
             return false
         end
         Wait(1)
     end
 
-    LogDebug(string.format("[MoLib] IPC '%s' is registered", name))
+    LogDebug(string.format("[MoLib] WaitForIpc: IPC '%s' is registered", name))
     return true
 end
 
@@ -792,7 +788,7 @@ end
 --- @return boolean isRunning    true if Artisan crafting list is running, false otherwise
 function ArtisanIsListRunning()
     local isRunning = IPC.Artisan.IsListRunning()
-    LogDebug(string.format("[MoLib] Artisan list running: %s", tostring(isRunning)))
+    LogDebug(string.format("[MoLib] ArtisanIsListRunning: %s", tostring(isRunning)))
     return isRunning
 end
 
@@ -802,7 +798,7 @@ end
 --- @return boolean isPaused    true if Artisan crafting list is paused, false otherwise
 function ArtisanIsListPaused()
     local isPaused = IPC.Artisan.IsListPaused()
-    LogDebug(string.format("[MoLib] Artisan list paused: %s", tostring(isPaused)))
+    LogDebug(string.format("[MoLib] ArtisanIsListPaused: %s", tostring(isPaused)))
     return isPaused
 end
 
@@ -812,7 +808,7 @@ end
 --- @return boolean status    true if endurance is enabled, false otherwise
 function ArtisanGetEnduranceStatus()
     local status = IPC.Artisan.GetEnduranceStatus()
-    LogDebug(string.format("[MoLib] Artisan endurance status retrieved: %s", tostring(status)))
+    LogDebug(string.format("[MoLib] ArtisanGetEnduranceStatus: %s", tostring(status)))
     return status
 end
 
@@ -822,7 +818,7 @@ end
 --- @param status boolean    the endurance status value to set (true to enable, false to disable)
 --- @return nil
 function ArtisanSetEnduranceStatus(status)
-    LogDebug(string.format("[MoLib] Artisan endurance status set to: %s", tostring(status)))
+    LogDebug(string.format("[MoLib] ArtisanSetEnduranceStatus: %s", tostring(status)))
     IPC.Artisan.SetEnduranceStatus(status)
 end
 
@@ -845,7 +841,7 @@ function ArtisanCraftItem(itemId, quantity)
         LogDebug("[MoLib] ArtisanCraftItem: quantity <= 0, ignoring craft request")
         return
     end
-    LogDebug(string.format("[MoLib] Queuing Artisan craft: itemId = %d, quantity = %d", id, qty))
+    LogDebug(string.format("[MoLib] ArtisanCraftItem: itemId = %d, quantity = %d", id, qty))
     IPC.Artisan.CraftItem(id, qty)
 end
 
@@ -883,7 +879,7 @@ end
 --- @param bareMode boolean        whether to run in bare mode
 --- @return nil
 function AutoDutyRun(territoryType, loops, bareMode)
-    LogDebug(string.format("[MoLib] Running duty: territoryType = %s, loops = %s, bareMode = %s", tostring(territoryType), tostring(loops), tostring(bareMode)))
+    LogDebug(string.format("[MoLib] AutoDutyRun: territoryType = %s, loops = %s, bareMode = %s", tostring(territoryType), tostring(loops), tostring(bareMode)))
     IPC.AutoDuty.Run(territoryType, loops, bareMode)
 end
 
@@ -893,7 +889,7 @@ end
 --- @param startFromZero boolean    whether to start from zero
 --- @return nil
 function AutoDutyStart(startFromZero)
-    LogDebug(string.format("[MoLib] Starting AutoDuty with startFromZero: %s", tostring(startFromZero)))
+    LogDebug(string.format("[MoLib] AutoDutyStart: startFromZero = %s", tostring(startFromZero)))
     IPC.AutoDuty.Start(startFromZero)
 end
 
@@ -902,7 +898,7 @@ end
 --- Stops the AutoDuty run
 --- @return nil
 function AutoDutyStop()
-    LogDebug(string.format("[MoLib] AutoDuty stopped"))
+    LogDebug(string.format("[MoLib] AutoDutyStop: stopped"))
     IPC.AutoDuty.Stop()
 end
 
@@ -912,7 +908,7 @@ end
 --- @return boolean isRunning    true if AutoDuty is running, false otherwise
 function AutoDutyIsRunning()
     local isRunning = IPC.AutoDuty.IsLooping() or false
-    LogDebug(string.format("[MoLib] AutoDuty is running: %s", tostring(isRunning)))
+    LogDebug(string.format("[MoLib] AutoDutyIsRunning: %s", tostring(isRunning)))
     return isRunning
 end
 
@@ -932,7 +928,7 @@ end
 --- @return boolean isStopped    true if AutoDuty is stopped, false otherwise
 function AutoDutyIsStopped()
     local isStopped = IPC.AutoDuty.IsStopped() or false
-    LogDebug(string.format("[MoLib] AutoDuty is stopped: %s", tostring(isStopped)))
+    LogDebug(string.format("[MoLib] AutoDutyIsStopped: %s", tostring(isStopped)))
     return isStopped
 end
 
@@ -946,7 +942,7 @@ end
 --- @param presetName string    the name of the preset to set
 --- @return nil
 function SetAutoHookPreset(presetName)
-    LogDebug(string.format("[MoLib] AutoHook preset set to: %s", tostring(presetName)))
+    LogDebug(string.format("[MoLib] SetAutoHookPreset: %s", tostring(presetName)))
     IPC.AutoHook.SetPreset(presetName)
 end
 
@@ -956,16 +952,16 @@ end
 --- @param preset string    the exported AutoHook preset string
 --- @return nil
 function SetAutoHookAnonymousPreset(preset)
-    LogDebug(string.format("[MoLib] AutoHook anonymous preset created and selected: %s", tostring(preset)))
+    LogDebug(string.format("[MoLib] SetAutoHookAnonymousPreset: selected %s", tostring(preset)))
     IPC.AutoHook.CreateAndSelectAnonymousPreset(preset)
 end
 
 --------------------------------------------------------------------
 
---- Deletes all currently-created anonymous AutoHook presets
+--- Deletes all anonymous AutoHook presets
 --- @return nil
 function ClearAutoHookAnonymousPresets()
-    LogDebug("[MoLib] Cleared AutoHook anonymous presets")
+    LogDebug("[MoLib] ClearAutoHookAnonymousPresets: cleared AutoHook anonymous presets")
     IPC.AutoHook.DeleteAllAnonymousPresets()
 end
 
@@ -975,7 +971,7 @@ end
 --- @param state boolean    the desired plugin state (true to enable, false to disable)
 --- @return nil
 function SetAutoHookState(state)
-    LogDebug(string.format("[MoLib] AutoHook state set to: %s", tostring(state)))
+    LogDebug(string.format("[MoLib] SetAutoHookState: %s", tostring(state)))
     IPC.AutoHook.SetPluginState(state)
 end
 
@@ -995,11 +991,11 @@ end
 
 --------------------------------------------------------------------
 
---- Checks if there are any AutoRetainers waiting to be processed for the current character
---- @return boolean hasRetainers    true if any retainers are waiting; false otherwise
+--- Checks whether any retainers are waiting for processing on the current character
+--- @return boolean hasRetainers    true if any retainers are waiting, false otherwise
 function ARRetainersWaitingToBeProcessed()
     local hasRetainers = IPC.AutoRetainer.AreAnyRetainersAvailableForCurrentChara()
-    LogDebug(string.format("[MoLib] Retainers waiting to be processed: %s", tostring(hasRetainers)))
+    LogDebug(string.format("[MoLib] ARRetainersWaitingToBeProcessed: retainers waiting to be processed: %s", tostring(hasRetainers)))
     return hasRetainers
 end
 
@@ -1026,7 +1022,7 @@ end
 function CaZoConfig(key, value)
     local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or tostring(value)
     local success = CallIpc("CaZo.SetConfig", { "string", "string", "bool" }, key, text) == true
-    LogDebug(string.format("[MoLib] CaZo config: %s = %s -> %s", tostring(key), text, tostring(success)))
+    LogDebug(string.format("[MoLib] CaZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
     return success
 end
 
@@ -1037,7 +1033,7 @@ end
 --- @return string value    the configuration value, or an empty string for an unknown key
 function CaZoGetConfig(key)
     local value = CallIpc("CaZo.GetConfig", { "string", "string" }, key) or ""
-    LogDebug(string.format("[MoLib] CaZo config %s: %s", tostring(key), value))
+    LogDebug(string.format("[MoLib] CaZoGetConfig: %s = %s", tostring(key), value))
     return value
 end
 
@@ -1047,7 +1043,7 @@ end
 --- @return boolean success    true if the run started, false if refused (see CaZoStatus)
 function CaZoStart()
     local success = CallIpc("CaZo.Start", { "bool" }) == true
-    LogDebug(string.format("[MoLib] CaZo start: %s", tostring(success)))
+    LogDebug(string.format("[MoLib] CaZoStart: %s", tostring(success)))
     return success
 end
 
@@ -1057,7 +1053,7 @@ end
 --- @return boolean success    true if a run was stopped, false if nothing was running
 function CaZoStop()
     local success = CallIpc("CaZo.Stop", { "bool" }) == true
-    LogDebug(string.format("[MoLib] CaZo stop: %s", tostring(success)))
+    LogDebug(string.format("[MoLib] CaZoStop: %s", tostring(success)))
     return success
 end
 
@@ -1067,7 +1063,7 @@ end
 --- @return boolean isRunning    true if a run is going, false otherwise
 function CaZoIsRunning()
     local isRunning = CallIpc("CaZo.IsRunning", { "bool" }) == true
-    LogDebug(string.format("[MoLib] CaZo running: %s", tostring(isRunning)))
+    LogDebug(string.format("[MoLib] CaZoIsRunning: %s", tostring(isRunning)))
     return isRunning
 end
 
@@ -1077,7 +1073,7 @@ end
 --- @return string status    the status line, or an empty string when CaZo is not loaded
 function CaZoStatus()
     local status = CallIpc("CaZo.Status", { "string" }) or ""
-    LogDebug(string.format("[MoLib] CaZo status: %s", status))
+    LogDebug(string.format("[MoLib] CaZoStatus: %s", status))
     return status
 end
 
@@ -1087,7 +1083,7 @@ end
 --- @return boolean completed    true if the run completed, false if it failed or was stopped
 function CaZoCompleted()
     local completed = CallIpc("CaZo.Completed", { "bool" }) == true
-    LogDebug(string.format("[MoLib] CaZo completed: %s", tostring(completed)))
+    LogDebug(string.format("[MoLib] CaZoCompleted: %s", tostring(completed)))
     return completed
 end
 
@@ -1097,7 +1093,7 @@ end
 --- @return number count    the number of boards, or 0 when CaZo is not loaded
 function CaZoBoardCount()
     local count = CallIpc("CaZo.BoardCount", { "int" }) or 0
-    LogDebug(string.format("[MoLib] CaZo board count: %d", count))
+    LogDebug(string.format("[MoLib] CaZoBoardCount: %d", count))
     return count
 end
 
@@ -1108,7 +1104,7 @@ end
 --- @return string name       the name of the board, or an empty string past the end
 function CaZoBoardName(position)
     local name = CallIpc("CaZo.BoardName", { "int", "string" }, position) or ""
-    LogDebug(string.format("[MoLib] CaZo board %s: %s", tostring(position), name))
+    LogDebug(string.format("[MoLib] CaZoBoardName: %s -> %s", tostring(position), name))
     return name
 end
 
@@ -1135,7 +1131,7 @@ end
 function DeDoConfig(key, value)
     local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or tostring(value)
     local success = CallIpc("DeDo.SetConfig", { "string", "string", "bool" }, key, text) == true
-    LogDebug(string.format("[MoLib] DeDo config: %s = %s -> %s", tostring(key), text, tostring(success)))
+    LogDebug(string.format("[MoLib] DeDoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
     return success
 end
 
@@ -1146,7 +1142,7 @@ end
 --- @return string value    the configuration value, or an empty string for an unknown key
 function DeDoGetConfig(key)
     local value = CallIpc("DeDo.GetConfig", { "string", "string" }, key) or ""
-    LogDebug(string.format("[MoLib] DeDo config %s: %s", tostring(key), value))
+    LogDebug(string.format("[MoLib] DeDoGetConfig: %s = %s", tostring(key), value))
     return value
 end
 
@@ -1156,7 +1152,7 @@ end
 --- @return boolean success    true if the run started, false if refused (see DeDoStopReason)
 function DeDoStart()
     local success = CallIpc("DeDo.Start", { "bool" }) == true
-    LogDebug(string.format("[MoLib] DeDo start: %s", tostring(success)))
+    LogDebug(string.format("[MoLib] DeDoStart: %s", tostring(success)))
     return success
 end
 
@@ -1166,7 +1162,7 @@ end
 --- @return boolean success    true if a run was stopped, false if nothing was running
 function DeDoStop()
     local success = CallIpc("DeDo.Stop", { "bool" }) == true
-    LogDebug(string.format("[MoLib] DeDo stop: %s", tostring(success)))
+    LogDebug(string.format("[MoLib] DeDoStop: %s", tostring(success)))
     return success
 end
 
@@ -1176,7 +1172,7 @@ end
 --- @return boolean isRunning    true if a run is going, false otherwise
 function DeDoIsRunning()
     local isRunning = CallIpc("DeDo.IsRunning", { "bool" }) == true
-    LogDebug(string.format("[MoLib] DeDo running: %s", tostring(isRunning)))
+    LogDebug(string.format("[MoLib] DeDoIsRunning: %s", tostring(isRunning)))
     return isRunning
 end
 
@@ -1186,7 +1182,7 @@ end
 --- @return string reason    the reason, or an empty string while running and before any run
 function DeDoStopReason()
     local reason = CallIpc("DeDo.StopReason", { "string" }) or ""
-    LogDebug(string.format("[MoLib] DeDo stop reason: %s", reason))
+    LogDebug(string.format("[MoLib] DeDoStopReason: %s", reason))
     return reason
 end
 
@@ -1196,7 +1192,7 @@ end
 --- @return boolean completed    true if the run completed, false if it failed or was stopped
 function DeDoCompleted()
     local completed = CallIpc("DeDo.Completed", { "bool" }) == true
-    LogDebug(string.format("[MoLib] DeDo completed: %s", tostring(completed)))
+    LogDebug(string.format("[MoLib] DeDoCompleted: %s", tostring(completed)))
     return completed
 end
 
@@ -1439,7 +1435,7 @@ end
 --- @return boolean running    true if the Visland route is running, false otherwise
 function IsVislandRouteRunning()
     local running = IPC.visland.IsRouteRunning()
-    LogDebug(string.format("[MoLib] Visland route running: %s", tostring(running)))
+    LogDebug(string.format("[MoLib] IsVislandRouteRunning: %s", tostring(running)))
     return running
 end
 
@@ -1449,7 +1445,7 @@ end
 --- @return boolean paused    true if the Visland route is paused, false otherwise
 function IsVislandRoutePaused()
     local paused = IPC.visland.IsRoutePaused()
-    LogDebug(string.format("[MoLib] Visland route paused: %s", tostring(paused)))
+    LogDebug(string.format("[MoLib] IsVislandRoutePaused: %s", tostring(paused)))
     return paused
 end
 
@@ -1459,10 +1455,10 @@ end
 --- @param routeName string    the name of the route to start
 --- @param loop boolean?       [optional] whether to loop the route (default false)
 --- @return nil
---- @overload fun(routeName: string, loop?: boolean): nil
+--- @overload fun(routeName: string): nil
 function VislandRouteStart(routeName, loop)
     loop = loop or false
-    LogDebug(string.format("[MoLib] Starting Visland route: %s (loop = %s)", routeName, tostring(loop)))
+    LogDebug(string.format("[MoLib] VislandRouteStart: starting Visland route: %s (loop = %s)", routeName, tostring(loop)))
     IPC.visland.StartRoute(routeName, loop)
 end
 
@@ -1472,10 +1468,10 @@ end
 --- @return nil
 function VislandRouteStop()
     if IsVislandRouteRunning() then
-        LogDebug("[MoLib] Stopping Visland route")
+        LogDebug("[MoLib] VislandRouteStop: stopping Visland route")
         IPC.visland.StopRoute()
     else
-        LogDebug("[MoLib] Visland route not running, nothing to stop")
+        LogDebug("[MoLib] VislandRouteStop: Visland route not running, nothing to stop")
     end
 end
 
@@ -1485,7 +1481,7 @@ end
 --- @param paused boolean    true to pause the route, false to resume
 --- @return nil
 function VislandSetRoutePaused(paused)
-    LogDebug(string.format("[MoLib] Setting Visland route paused: %s", tostring(paused)))
+    LogDebug(string.format("[MoLib] VislandSetRoutePaused: setting Visland route paused: %s", tostring(paused)))
     IPC.visland.SetRoutePaused(paused)
 end
 
@@ -1496,7 +1492,7 @@ end
 --================--
 
 --- Checks whether a vnavmesh pathfinding operation is currently in progress
---- @return boolean inProgress    true if pathfinding is in progress; false otherwise
+--- @return boolean inProgress    true if pathfinding is in progress, false otherwise
 function PathfindInProgress()
     local inProgress = IPC.vnavmesh.PathfindInProgress()
     LogDebug(string.format("[MoLib] PathfindInProgress: %s", tostring(inProgress)))
@@ -1506,7 +1502,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks whether the vnavmesh path is currently running
---- @return boolean isRunning    true if the path is running; false otherwise
+--- @return boolean isRunning    true if the path is running, false otherwise
 function PathIsRunning()
     local isRunning = IPC.vnavmesh.IsRunning()
     LogDebug(string.format("[MoLib] PathIsRunning: %s", tostring(isRunning)))
@@ -1526,7 +1522,7 @@ end
 function PathfindAndMoveTo(x, y, z, fly)
     fly = fly or false
     local destination = Vector3(x, y, z)
-    LogDebug(string.format("[MoLib] PathfindAndMoveTo: Destination = %s, Fly = %s", tostring(destination), tostring(fly)))
+    LogDebug(string.format("[MoLib] PathfindAndMoveTo: destination = %s, Fly = %s", tostring(destination), tostring(fly)))
     IPC.vnavmesh.PathfindAndMoveTo(destination, fly)
 end
 
@@ -1537,8 +1533,7 @@ end
 --- @param coordinates table    a single waypoint {x,y,z} or a list of waypoints
 --- @param fly boolean?         [optional] whether to enable flying movement (default false)
 --- @return nil
---- @overload fun(coordinates: number[], fly?: boolean): nil
---- @overload fun(coordinates: table,    fly?: boolean): nil
+--- @overload fun(coordinates: table): nil
 function PathMoveTo(coordinates, fly)
     fly = fly or false
 
@@ -1576,34 +1571,34 @@ end
 --- Waits until the navigation mesh system is ready before continuing
 --- @return nil
 function WaitForNavMesh()
-    LogDebug(string.format("[MoLib] Waiting for navmesh to become ready..."))
+    LogDebug(string.format("[MoLib] WaitForNavMesh: waiting for navmesh to become ready"))
 
     while not IPC.vnavmesh.IsReady() do
         Wait(0.1)
     end
-    LogDebug(string.format("[MoLib] Navmesh is ready"))
+    LogDebug(string.format("[MoLib] WaitForNavMesh: navmesh is ready"))
 end
 
 --------------------------------------------------------------------
 
 --- Waits for the Navmesh pathing process to complete
 --- @param timeout number?     [optional] timeout in seconds (default 300)
---- @return boolean success    true if pathing completed before timeout; false if timed out
---- @overload fun(timeout?: number): boolean
+--- @return boolean success    true if pathing completed before timeout, false if timed out
+--- @overload fun(): boolean
 function WaitForPathRunning(timeout)
     timeout = timeout or 300
-    LogDebug(string.format("[MoLib] Waiting for navmesh pathing to complete..."))
+    LogDebug(string.format("[MoLib] WaitForPathRunning: waiting for navmesh pathing to complete"))
 
     local startTime = os.time()
     while IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() do
         if (os.time() - startTime) >= timeout then
-            LogDebug(string.format("[MoLib] WaitForPathRunning: Timeout reached waiting for pathing to complete"))
+            LogDebug(string.format("[MoLib] WaitForPathRunning: timeout reached waiting for pathing to complete"))
             return false
         end
         Wait(0.1)
     end
 
-    LogDebug(string.format("[MoLib] Pathing complete"))
+    LogDebug(string.format("[MoLib] WaitForPathRunning: pathing complete"))
     return true
 end
 
@@ -1612,7 +1607,7 @@ end
 --- Stops the current vnavmesh pathfinding movement, if any is active
 --- @return nil
 function PathStop()
-    LogDebug(string.format("[MoLib] PathStop: Attempting to stop pathfinding"))
+    LogDebug(string.format("[MoLib] PathStop: attempting to stop pathfinding"))
     IPC.vnavmesh.Stop()
 end
 
@@ -1622,32 +1617,35 @@ end
 --- Supports overloads for either a Vector3 position or x/y/z coordinates
 --- @param positionOrX userdata|number    either a Vector3 position or the X coordinate
 --- @param y number|boolean               Y coordinate if positionOrX is number, or allowUnlandable if positionOrX is Vector3
---- @param z number|number                Z coordinate if positionOrX is number, or halfExtentXZ if positionOrX is Vector3
+--- @param z number                       Z coordinate if positionOrX is number, or halfExtentXZ if positionOrX is Vector3
 --- @param allowUnlandable boolean?       [optional] whether to allow unlandable positions
 --- @param halfExtentXZ number?           [optional] horizontal search radius
 --- @return Vector3 result                the nearest point on the navmesh floor
---- @overload fun(position: userdata, allowUnlandable?: boolean, halfExtentXZ?: number): Vector3
---- @overload fun(x: number, y: number, z: number, allowUnlandable?: boolean, halfExtentXZ?: number): Vector3
+--- @overload fun(position: userdata): Vector3
+--- @overload fun(position: userdata, allowUnlandable: boolean): Vector3
+--- @overload fun(position: userdata, allowUnlandable: boolean, halfExtentXZ: number): Vector3
+--- @overload fun(x: number, y: number, z: number): Vector3
+--- @overload fun(x: number, y: number, z: number, allowUnlandable: boolean): Vector3
 function QueryMeshPointOnFloor(positionOrX, y, z, allowUnlandable, halfExtentXZ)
     local position
     local allowUnlandableBool = false
-    local halfExtentSafe = 0
+    local halfExtentSafe      = 0
 
     if type(positionOrX) == "userdata" then
-        position = positionOrX
+        position            = positionOrX
         allowUnlandableBool = (type(y) == "boolean") and y or false
-        halfExtentSafe = (type(z) == "number") and math.floor(z) or 0
+        halfExtentSafe      = (type(z) == "number") and math.floor(z) or 0
     else
-        local xNum = positionOrX
-        local yNum = (type(y) == "number") and y or 0
-        local zNum = (type(z) == "number") and z or 0
-        position = Vector3(xNum, yNum, zNum)
+        local xNum          = positionOrX
+        local yNum          = (type(y) == "number") and y or 0
+        local zNum          = (type(z) == "number") and z or 0
+        position            = Vector3(xNum, yNum, zNum)
         allowUnlandableBool = (allowUnlandable == true)
-        halfExtentSafe = (type(halfExtentXZ) == "number") and math.floor(halfExtentXZ) or 0
+        halfExtentSafe      = (type(halfExtentXZ) == "number") and math.floor(halfExtentXZ) or 0
     end
-    LogDebug(string.format("[MoLib] QueryMeshPointOnFloor called with position: %s, allowUnlandable: %s, halfExtentXZ: %d", tostring(position), tostring(allowUnlandableBool), halfExtentSafe))
+    LogDebug(string.format("[MoLib] QueryMeshPointOnFloor: called with position: %s, allowUnlandable: %s, halfExtentXZ: %d", tostring(position), tostring(allowUnlandableBool), halfExtentSafe))
     local result = IPC.vnavmesh.PointOnFloor(position, allowUnlandableBool, halfExtentSafe)
-    LogDebug(string.format("[MoLib] PointOnFloor result: %s", tostring(result)))
+    LogDebug(string.format("[MoLib] QueryMeshPointOnFloor: result = %s", tostring(result)))
     return result
 end
 
@@ -1661,7 +1659,7 @@ end
 --- @return boolean enabled    true if the plugin is enabled, false otherwise
 function IsYesAlreadyRunning()
     local enabled = IPC.YesAlready.IsPluginEnabled()
-    LogDebug(string.format("[MoLib] YesAlready plugin enabled: %s", tostring(enabled)))
+    LogDebug(string.format("[MoLib] IsYesAlreadyRunning: %s", tostring(enabled)))
     return enabled
 end
 
@@ -1671,7 +1669,7 @@ end
 --- @param state boolean    true to enable the plugin, false to disable it
 --- @return nil
 function SetYesAlready(state)
-    LogDebug(string.format("[MoLib] Setting YesAlready plugin enabled state to: %s", tostring(state)))
+    LogDebug(string.format("[MoLib] SetYesAlready: setting YesAlready plugin enabled state to: %s", tostring(state)))
     IPC.YesAlready.SetPluginEnabled(state)
 end
 
@@ -1683,7 +1681,7 @@ end
 --- @overload fun(): nil
 function PauseYesAlready(sleepTime)
     sleepTime = sleepTime or 300000
-    LogDebug(string.format("[MoLib] YesAlready plugin paused for: %d milliseconds", sleepTime))
+    LogDebug(string.format("[MoLib] PauseYesAlready: YesAlready plugin paused for: %d milliseconds", sleepTime))
     IPC.YesAlready.PausePlugin(sleepTime)
 end
 
@@ -1749,28 +1747,28 @@ end
 --- @overload fun(): boolean
 function WaitForTeleport(timeout)
     timeout = timeout or 300
-    LogDebug(string.format("[MoLib] Waiting for teleport to begin (timeout: %.0fs)...", timeout))
+    LogDebug(string.format("[MoLib] WaitForTeleport: waiting for teleport to begin (timeout: %.0fs)", timeout))
 
     local startTime = os.time()
     repeat
         if (os.time() - startTime) >= timeout then
-            LogDebug("[MoLib] Timeout reached while waiting for teleport to begin")
+            LogDebug("[MoLib] WaitForTeleport: timeout reached while waiting for teleport to begin")
             return false
         end
         Wait(0.1)
     until not IsPlayerCasting()
     Wait(0.1)
-    LogDebug("[MoLib] Teleport started, waiting for zoning to complete...")
+    LogDebug("[MoLib] WaitForTeleport: teleport started, waiting for zoning to complete")
 
     repeat
         if (os.time() - startTime) >= timeout then
-            LogDebug("[MoLib] Timeout reached while waiting for teleport zoning to complete")
+            LogDebug("[MoLib] WaitForTeleport: timeout reached while waiting for teleport zoning to complete")
             return false
         end
         Wait(0.1)
     until not IsBetweenAreas() and IsPlayerAvailable()
     Wait(0.1)
-    LogDebug("[MoLib] Teleport complete")
+    LogDebug("[MoLib] WaitForTeleport: teleport complete")
     return true
 end
 
@@ -1783,26 +1781,26 @@ end
 --- @overload fun(): boolean
 function WaitForZoneChange(timeout)
     timeout = timeout or 300
-    LogDebug(string.format("[MoLib] Waiting for zoning to start (timeout: %.0fs)...", timeout))
+    LogDebug(string.format("[MoLib] WaitForZoneChange: waiting for zoning to start (timeout: %.0fs)", timeout))
 
     local startTime = os.time()
     repeat
         if (os.time() - startTime) >= timeout then
-            LogDebug("[MoLib] Timeout reached while waiting for zoning to start")
+            LogDebug("[MoLib] WaitForZoneChange: timeout reached while waiting for zoning to start")
             return false
         end
         Wait(0.1)
     until IsBetweenAreas()
-    LogDebug("[MoLib] Zoning detected, waiting for zoning to complete...")
+    LogDebug("[MoLib] WaitForZoneChange: zoning detected, waiting for zoning to complete")
 
     repeat
         if (os.time() - startTime) >= timeout then
-            LogDebug("[MoLib] Timeout reached while waiting for zoning to complete")
+            LogDebug("[MoLib] WaitForZoneChange: timeout reached while waiting for zoning to complete")
             return false
         end
         Wait(0.1)
     until not IsBetweenAreas() and IsPlayerAvailable()
-    LogDebug("[MoLib] Zoning complete, player is available")
+    LogDebug("[MoLib] WaitForZoneChange: zoning complete, player is available")
     return true
 end
 
@@ -1824,20 +1822,20 @@ end
 --- @overload fun(x: number, y: number, z: number): boolean
 --- @overload fun(x: number, y: number, z: number, stopDistance: number): boolean
 function MoveTo(x, y, z, stopDistance, fly)
-    fly = fly or false
-    stopDistance = stopDistance or 0.0
-    local destination = Vector3(x, y, z)
+    fly                    = fly or false
+    stopDistance           = stopDistance or 0.0
+    local destination      = Vector3(x, y, z)
     local arrivalTolerance = 1.0
 
     local playerPos = GetPlayerPosition()
     if not playerPos then
-        LogDebug("[MoLib] MoveTo: Player position unavailable.")
+        LogDebug("[MoLib] MoveTo: player position unavailable")
         return false
     end
 
     local initialDist = GetDistance(playerPos, destination)
     if initialDist <= math.max(stopDistance, arrivalTolerance) then
-        LogDebug("[MoLib] MoveTo: Already at destination.")
+        LogDebug("[MoLib] MoveTo: already at destination")
         return true
     end
 
@@ -1852,47 +1850,47 @@ function MoveTo(x, y, z, stopDistance, fly)
 
     local success = IPC.vnavmesh.PathfindAndMoveTo(destination, fly)
     if not success then
-        LogDebug("[MoLib] Navmesh's PathfindAndMoveTo() failed to start pathing")
+        LogDebug("[MoLib] MoveTo: navmesh's PathfindAndMoveTo() failed to start pathing")
         return false
     end
 
-    local t0 = os.time()
+    local t0          = os.time()
     local pathStarted = false
     while (os.time() - t0) < 5 do
         if PathfindInProgress() or PathIsRunning() then
             pathStarted = true
-            LogDebug(string.format("[MoLib] Navmesh pathing issued -> (%.3f, %.3f, %.3f)", x, y, z))
+            LogDebug(string.format("[MoLib] MoveTo: navmesh pathing issued -> (%.3f, %.3f, %.3f)", x, y, z))
             break
         end
         Wait(0.1)
     end
 
     if not pathStarted then
-        LogDebug("[MoLib] Navmesh failed to acknowledge the pathing request")
+        LogDebug("[MoLib] MoveTo: navmesh failed to acknowledge the pathing request")
         return false
     end
 
     local lastLogTime = 0
     while PathfindInProgress() do
         if os.time() - lastLogTime >= 5 then
-            LogDebug("[MoLib] MoveTo: Still calculating best path...")
+            LogDebug("[MoLib] MoveTo: still calculating best path")
             lastLogTime = os.time()
         end
         Wait(0.1)
     end
 
     if not PathIsRunning() then
-        LogDebug("[MoLib] Navmesh failed to transition to 'Running' state")
+        LogDebug("[MoLib] MoveTo: navmesh failed to transition to 'Running' state")
         return false
     end
 
-    local startTime = os.time()
-    local maxSeconds = 120
+    local startTime    = os.time()
+    local maxSeconds   = 120
     local stuckSeconds = 6.0
-    local moveEpsilon = 0.05
+    local moveEpsilon  = 0.05
     local lastMoveTime = os.time()
-    local lastPos = playerPos
-    local didRebuild = false
+    local lastPos      = playerPos
+    local didRebuild   = false
 
     while PathIsRunning() do
         Wait(0.1)
@@ -1901,14 +1899,14 @@ function MoveTo(x, y, z, stopDistance, fly)
             local currentPos = GetPlayerPosition()
             if not currentPos then
                 PathStop()
-                LogDebug("[MoLib] MoveTo: Player position became unavailable while pathing.")
+                LogDebug("[MoLib] MoveTo: player position became unavailable while pathing")
                 return false
             end
 
             local dist = GetDistance(currentPos, destination)
             if dist <= stopDistance then
                 PathStop()
-                LogDebug(string.format("[MoLib] Navmesh has been stopped early at distance -> %.2f", dist))
+                LogDebug(string.format("[MoLib] MoveTo: navmesh has been stopped early at distance -> %.2f", dist))
                 break
             end
         end
@@ -1917,25 +1915,25 @@ function MoveTo(x, y, z, stopDistance, fly)
             local currentPos = GetPlayerPosition()
             if not currentPos then
                 PathStop()
-                LogDebug("[MoLib] MoveTo: Player position became unavailable while tracking movement.")
+                LogDebug("[MoLib] MoveTo: player position became unavailable while tracking movement")
                 return false
             end
 
-            local dx = currentPos.X - lastPos.X
-            local dy = currentPos.Y - lastPos.Y
-            local dz = currentPos.Z - lastPos.Z
+            local dx    = currentPos.X - lastPos.X
+            local dy    = currentPos.Y - lastPos.Y
+            local dz    = currentPos.Z - lastPos.Z
             local moved = math.sqrt(dx * dx + dy * dy + dz * dz)
 
             if moved >= moveEpsilon then
                 lastMoveTime = os.time()
-                lastPos = currentPos
+                lastPos      = currentPos
             end
         end
 
         if (os.time() - lastMoveTime) >= stuckSeconds then
             if not didRebuild then
                 didRebuild = true
-                LogDebug("[MoLib] MoveTo: Stuck detected -> Rebuilding navmesh and retrying path.")
+                LogDebug("[MoLib] MoveTo: stuck detected -> rebuilding navmesh and retrying path")
                 PathStop()
 
                 local clearRetries = 0
@@ -1949,23 +1947,23 @@ function MoveTo(x, y, z, stopDistance, fly)
 
                 local ok = IPC.vnavmesh.PathfindAndMoveTo(destination, fly)
                 if not ok then
-                    LogDebug("[MoLib] MoveTo: PathfindAndMoveTo failed after Rebuild().")
+                    LogDebug("[MoLib] MoveTo: PathfindAndMoveTo failed after Rebuild()")
                     return false
                 end
 
-                local rt0 = os.time()
+                local rt0          = os.time()
                 local retryStarted = false
                 while (os.time() - rt0) < 5 do
                     if PathfindInProgress() or PathIsRunning() then
                         retryStarted = true
-                        LogDebug("[MoLib] MoveTo: Retry pathing acknowledged after Rebuild().")
+                        LogDebug("[MoLib] MoveTo: retry pathing acknowledged after Rebuild()")
                         break
                     end
                     Wait(0.1)
                 end
 
                 if not retryStarted then
-                    LogDebug("[MoLib] MoveTo: Retry pathing not acknowledged after Rebuild().")
+                    LogDebug("[MoLib] MoveTo: retry pathing not acknowledged after Rebuild()")
                     return false
                 end
 
@@ -1974,15 +1972,15 @@ function MoveTo(x, y, z, stopDistance, fly)
                 end
 
                 if not PathIsRunning() then
-                    LogDebug("[MoLib] MoveTo: Retry failed to transition to 'Running' after Rebuild().")
+                    LogDebug("[MoLib] MoveTo: retry failed to transition to 'Running' after Rebuild()")
                     return false
                 end
 
-                startTime = os.time()
+                startTime    = os.time()
                 lastMoveTime = os.time()
-                lastPos = GetPlayerPosition() or lastPos
+                lastPos      = GetPlayerPosition() or lastPos
             else
-                LogDebug("[MoLib] MoveTo: Still stuck after Rebuild() -> giving up.")
+                LogDebug("[MoLib] MoveTo: still stuck after Rebuild() -> giving up")
                 PathStop()
                 return false
             end
@@ -1990,26 +1988,26 @@ function MoveTo(x, y, z, stopDistance, fly)
 
         if (os.time() - startTime) > maxSeconds then
             PathStop()
-            LogDebug("[MoLib] MoveTo: Timed out, stopping path.")
+            LogDebug("[MoLib] MoveTo: timed out, stopping path")
             return false
         end
     end
 
     local finalPos = GetPlayerPosition()
     if not finalPos then
-        LogDebug("[MoLib] MoveTo: Player position unavailable after pathing.")
+        LogDebug("[MoLib] MoveTo: player position unavailable after pathing")
         return false
     end
 
     local finalDist = GetDistance(finalPos, destination)
-    local okDist = (stopDistance > 0) and stopDistance or arrivalTolerance
+    local okDist    = (stopDistance > 0) and stopDistance or arrivalTolerance
 
     if finalDist <= okDist then
-        LogDebug("[MoLib] Navmesh is done pathing (arrived).")
+        LogDebug("[MoLib] MoveTo: navmesh is done pathing (arrived)")
         return true
     end
 
-    LogDebug(string.format("[MoLib] Navmesh ended but not close enough (dist=%.2f).", finalDist))
+    LogDebug(string.format("[MoLib] MoveTo: navmesh ended but not close enough (dist=%.2f)", finalDist))
     return false
 end
 
@@ -2023,11 +2021,11 @@ function FindNearestObjectByName(targetName)
     local playerPos = GetPlayerPosition()
 
     if not playerPos then
-        LogDebug("[MoLib] FindNearestObjectByName: Player position unavailable")
+        LogDebug("[MoLib] FindNearestObjectByName: player position unavailable")
         return nil, math.huge
     end
 
-    local closestObject = nil
+    local closestObject   = nil
     local closestDistance = math.huge
 
     for i = 0, Svc.Objects.Length - 1 do
@@ -2041,7 +2039,7 @@ function FindNearestObjectByName(targetName)
 
                 if distance < closestDistance then
                     closestDistance = distance
-                    closestObject = obj
+                    closestObject   = obj
                 end
             end
         end
@@ -2049,11 +2047,11 @@ function FindNearestObjectByName(targetName)
 
     if closestObject then
         local name = closestObject.Name.TextValue
-        local pos = closestObject.Position
+        local pos  = closestObject.Position
 
-        LogDebug(string.format("[MoLib] Found nearest '%s': %s (%.2f units) | X: %.3f, Y: %.3f, Z: %.3f", targetName, name, closestDistance, pos.X, pos.Y, pos.Z))
+        LogDebug(string.format("[MoLib] FindNearestObjectByName: found nearest '%s': %s (%.2f units) | X: %.3f, Y: %.3f, Z: %.3f", targetName, name, closestDistance, pos.X, pos.Y, pos.Z))
     else
-        LogDebug(string.format("[MoLib] No object matching '%s' found nearby", targetName))
+        LogDebug(string.format("[MoLib] FindNearestObjectByName: no object matching '%s' found nearby", targetName))
     end
 
     return closestObject, closestDistance
@@ -2077,10 +2075,10 @@ function PathToObject(targetName, stopDistance, fly)
     if obj then
         local name = obj.Name.TextValue
         local pos = obj.Position
-        LogDebug(string.format("[MoLib] Pathing to nearest '%s': %s (%.2f units) at X: %.3f, Y: %.3f, Z: %.3f", targetName, name, dist, pos.X, pos.Y, pos.Z))
+        LogDebug(string.format("[MoLib] PathToObject: pathing to nearest '%s': %s (%.2f units) at X: %.3f, Y: %.3f, Z: %.3f", targetName, name, dist, pos.X, pos.Y, pos.Z))
         return MoveTo(pos.X, pos.Y, pos.Z, stopDistance, fly)
     end
-    LogDebug(string.format("[MoLib] Could not find '%s' nearby", targetName))
+    LogDebug(string.format("[MoLib] PathToObject: could not find '%s' nearby", targetName))
     return false
 end
 
@@ -2092,15 +2090,15 @@ end
 --- @return number distance    the distance between the two points, or math.huge if either position is nil
 function GetDistance(pos1, pos2)
     if not pos1 or not pos2 then
-        LogDebug("[MoLib] [GetDistance] One or both positions are nil, returning math.huge")
+        LogDebug("[MoLib] GetDistance: one or both positions are nil, returning math.huge")
         return math.huge
     end
 
-    local dx = pos1.X - pos2.X
-    local dy = pos1.Y - pos2.Y
-    local dz = pos1.Z - pos2.Z
+    local dx       = pos1.X - pos2.X
+    local dy       = pos1.Y - pos2.Y
+    local dz       = pos1.Z - pos2.Z
     local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-    LogDebug(string.format("[MoLib] [GetDistance] Pos1: (%.2f, %.2f, %.2f), Pos2: (%.2f, %.2f, %.2f), Distance: %.2f", pos1.X, pos1.Y, pos1.Z, pos2.X, pos2.Y, pos2.Z, distance))
+    LogDebug(string.format("[MoLib] GetDistance: pos1: (%.2f, %.2f, %.2f), pos2: (%.2f, %.2f, %.2f), distance: %.2f", pos1.X, pos1.Y, pos1.Z, pos2.X, pos2.Y, pos2.Z, distance))
     return distance
 end
 
@@ -2120,7 +2118,7 @@ function DistanceBetween(px1, py1, pz1, px2, py2, pz2)
     local dz = pz2 - pz1
 
     local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-    LogDebug(string.format("[MoLib] [DistanceBetween] Pos1: (%.2f, %.2f, %.2f), Pos2: (%.2f, %.2f, %.2f), Distance: %.2f", px1, py1, pz1, px2, py2, pz2, distance))
+    LogDebug(string.format("[MoLib] DistanceBetween: pos1: (%.2f, %.2f, %.2f), pos2: (%.2f, %.2f, %.2f), distance: %.2f", px1, py1, pz1, px2, py2, pz2, distance))
     return distance
 end
 
@@ -2135,7 +2133,7 @@ function GetDistanceToPoint(dX, dY, dZ)
     local playerPos = GetPlayerPosition()
 
     if not playerPos then
-        LogDebug("[MoLib] GetDistanceToPoint: Player position unavailable")
+        LogDebug("[MoLib] GetDistanceToPoint: player position unavailable")
         return math.huge
     end
 
@@ -2148,7 +2146,7 @@ function GetDistanceToPoint(dX, dY, dZ)
     local dz = dZ - pz
 
     local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-    LogDebug(string.format("[MoLib] [GetDistanceToPoint] from (%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f) -> %.2f", px, py, pz, dX, dY, dZ, distance))
+    LogDebug(string.format("[MoLib] GetDistanceToPoint: from (%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f) -> %.2f", px, py, pz, dX, dY, dZ, distance))
     return distance
 end
 
@@ -2179,17 +2177,17 @@ end
 --- Useful for partial name matching like in-game /target behavior
 --- @param fullString string       the full string to check
 --- @param partialString string    the prefix to compare against
---- @return boolean success        true if fullString starts with partialString (case-insensitive), false otherwise
+--- @return boolean matches        true if fullString starts with partialString (case-insensitive), false otherwise
 function StringStartsWithIgnoreCase(fullString, partialString)
     if not fullString or not partialString then
-        LogDebug("[MoLib] [StringStartsWithIgnoreCase] One or both input strings are nil")
+        LogDebug("[MoLib] StringStartsWithIgnoreCase: one or both input strings are nil")
         return false
     end
 
     local fullLower    = string.lower(fullString)
     local partialLower = string.lower(partialString)
     local result       = string.sub(fullLower, 1, #partialLower) == partialLower
-    LogDebug(string.format("[MoLib] [StringStartsWithIgnoreCase] Comparing '%s' with '%s' -> %s", fullString, partialString, tostring(result)))
+    LogDebug(string.format("[MoLib] StringStartsWithIgnoreCase: comparing '%s' with '%s' -> %s", fullString, partialString, tostring(result)))
     return result
 end
 
@@ -2209,11 +2207,11 @@ function Target(name, maxRetries, sleepTime)
     sleepTime  = sleepTime or 0.1
 
     if not name then
-        LogDebug("[MoLib] [Target] name is nil/empty")
+        LogDebug("[MoLib] Target: name is nil")
         return false
     end
 
-    local retries = 0
+    local retries      = 0
     local targetEntity = nil
 
     while retries < maxRetries do
@@ -2227,11 +2225,11 @@ function Target(name, maxRetries, sleepTime)
     end
 
     if not targetEntity then
-        LogDebug(string.format("[MoLib] No entity found with name matching [%s] after %d retries", name, retries))
+        LogDebug(string.format("[MoLib] Target: no entity found with name matching [%s] after %d retries", name, retries))
         return false
     end
 
-    retries = 0
+    retries          = 0
     local didAttempt = false
     while retries < maxRetries do
         if not didAttempt and targetEntity.SetAsTarget then
@@ -2245,12 +2243,12 @@ function Target(name, maxRetries, sleepTime)
         end
 
         if Entity.Target and StringStartsWithIgnoreCase(Entity.Target.Name, name) then
-            LogDebug(string.format("[MoLib] Target acquired -> %s [word: %s]", Entity.Target.Name, name))
+            LogDebug(string.format("[MoLib] Target: acquired -> %s [word: %s]", Entity.Target.Name, name))
             return true
         end
         retries = retries + 1
     end
-    LogDebug(string.format("[MoLib] Failed to acquire target [%s] after %d retries", name, retries))
+    LogDebug(string.format("[MoLib] Target: failed to acquire target [%s] after %d retries", name, retries))
     return false
 end
 
@@ -2260,7 +2258,7 @@ end
 --- @return string? name    the name of the current target, or nil if no target exists
 function GetTargetName()
     local name = Entity.Target and Entity.Target.Name or nil
-    LogDebug(string.format("[MoLib] Current target name -> %s", name or "None"))
+    LogDebug(string.format("[MoLib] GetTargetName: current target name -> %s", name or "None"))
     return name
 end
 
@@ -2270,10 +2268,10 @@ end
 --- @return nil
 function ClearTarget()
     if Entity.Target then
-        LogDebug(string.format("[MoLib] Clearing target -> %s", Entity.Target.Name))
+        LogDebug(string.format("[MoLib] ClearTarget: clearing target -> %s", Entity.Target.Name))
         Entity.Target:ClearTarget()
     else
-        LogDebug(string.format("[MoLib] ClearTarget called, but no valid target was selected"))
+        LogDebug(string.format("[MoLib] ClearTarget: called, but no valid target was selected"))
     end
 end
 
@@ -2287,28 +2285,27 @@ end
 --- @param fly boolean?                 [optional] whether to enable flying movement (default false)
 --- @return boolean success             true if move command was issued successfully, false otherwise
 --- @overload fun(targetName: string): boolean
---- @overload fun(targetName: string, fly: boolean): boolean
 --- @overload fun(targetName: string, distanceThreshold: number): boolean
 --- @overload fun(targetName: string, distanceThreshold: number, maxRetries: number): boolean
 --- @overload fun(targetName: string, distanceThreshold: number, maxRetries: number, sleepTime: number): boolean
 function MoveToTarget(targetName, distanceThreshold, maxRetries, sleepTime, fly)
     distanceThreshold = distanceThreshold or 2.0
-    maxRetries = maxRetries or 20
-    sleepTime = sleepTime or 0.1
-    fly = fly or false
+    maxRetries        = maxRetries or 20
+    sleepTime         = sleepTime or 0.1
+    fly               = fly or false
 
     local success = Target(targetName, maxRetries, sleepTime)
     if not success then
-        LogDebug(string.format("[MoLib] MoveToTarget() failed: Unable to target [%s]", targetName))
+        LogDebug(string.format("[MoLib] MoveToTarget: unable to target [%s]", targetName))
         return false
     end
 
     local target = Entity.Target
     if not target or not target.Position.X or not target.Position.Y or not target.Position.Z then
-        LogDebug(string.format("[MoLib] MoveToTarget() failed: Target entity position is nil"))
+        LogDebug(string.format("[MoLib] MoveToTarget: target entity position is nil"))
         return false
     end
-    LogDebug(string.format("[MoLib] Moving to target [%s] at (%.2f, %.2f, %.2f) with stop distance -> %.2f", target.Name, target.Position.X, target.Position.Y, target.Position.Z, distanceThreshold))
+    LogDebug(string.format("[MoLib] MoveToTarget: moving to target [%s] at (%.2f, %.2f, %.2f) with stop distance -> %.2f", target.Name, target.Position.X, target.Position.Y, target.Position.Z, distanceThreshold))
     return MoveTo(target.Position.X, target.Position.Y, target.Position.Z, distanceThreshold, fly)
 end
 
@@ -2330,11 +2327,11 @@ function Interact(name, maxRetries, sleepTime)
     local target = Entity.Target
     if success and target then
         target:Interact()
-        LogDebug(string.format("[MoLib] Interacted with -> %s", target.Name))
+        LogDebug(string.format("[MoLib] Interact: interacted with -> %s", target.Name))
         Wait(sleepTime)
         return true
     end
-    LogDebug(string.format("[MoLib] Interact() failed to acquire target [%s]", name))
+    LogDebug(string.format("[MoLib] Interact: failed to acquire target [%s]", name))
     return false
 end
 
@@ -2345,12 +2342,12 @@ end
 function GetDistanceToTarget()
     local playerPos = GetPlayerPosition()
     if not playerPos then
-        LogDebug(string.format("[MoLib] Player position is not available"))
+        LogDebug(string.format("[MoLib] GetDistanceToTarget: player position is not available"))
         return nil
     end
 
     if not Entity.Target then
-        LogDebug(string.format("[MoLib] No valid target selected"))
+        LogDebug(string.format("[MoLib] GetDistanceToTarget: no valid target selected"))
         return nil
     end
 
@@ -2361,7 +2358,7 @@ function GetDistanceToTarget()
     local dz = playerPos.Z - targetPos.Z
 
     local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-    LogDebug(string.format("[MoLib] Distance to target -> %.2f", distance))
+    LogDebug(string.format("[MoLib] GetDistanceToTarget: distance to target -> %.2f", distance))
     return distance
 end
 
@@ -2378,7 +2375,7 @@ function IsAddonReady(name)
     local addon = Addons.GetAddon(name)
 
     local ready = addon and addon.Exists and addon.Ready
-    LogDebug(string.format("[MoLib] IsAddonReady('%s') -> %s", name, tostring(ready)))
+    LogDebug(string.format("[MoLib] IsAddonReady: '%s' -> %s", name, tostring(ready)))
     return ready
 end
 
@@ -2389,7 +2386,7 @@ end
 --- @return boolean visible    true if the addon is visible (ready), false otherwise
 function IsAddonVisible(name)
     local visible = IsAddonReady(name)
-    LogDebug(string.format("[MoLib] IsAddonVisible('%s') -> %s", name, tostring(visible)))
+    LogDebug(string.format("[MoLib] IsAddonVisible: '%s' -> %s", name, tostring(visible)))
     return visible
 end
 
@@ -2401,14 +2398,14 @@ end
 --- @return boolean visible    true if the node exists and is visible, false otherwise
 function IsNodeVisible(addonName, ...)
     if not IsAddonReady(addonName) then
-        LogDebug(string.format("[MoLib] IsNodeVisible('%s', ...): Addon not ready", addonName))
+        LogDebug(string.format("[MoLib] IsNodeVisible: addon '%s' is not ready", addonName))
         return false
     end
 
     local addon = Addons.GetAddon(addonName)
     local node = addon and addon:GetNode(...)
     local visible = node and node.IsVisible or false
-    LogDebug(string.format("[MoLib] IsNodeVisible('%s', ...): %s", addonName, tostring(visible)))
+    LogDebug(string.format("[MoLib] IsNodeVisible: '%s' -> %s", addonName, tostring(visible)))
     return visible
 end
 
@@ -2420,14 +2417,14 @@ end
 --- @return string text        the text of the node as a string, or an empty string if the addon or node is not ready
 function GetNodeText(addonName, ...)
     if not IsAddonReady(addonName) then
-        LogDebug(string.format("[MoLib] GetNodeText('%s', ...): Addon not ready", addonName))
+        LogDebug(string.format("[MoLib] GetNodeText: addon '%s' is not ready", addonName))
         return ""
     end
 
     local addon = Addons.GetAddon(addonName)
     local node = addon and addon:GetNode(...)
     local text = node and tostring(node.Text) or ""
-    LogDebug(string.format("[MoLib] GetNodeText('%s', ...): '%s'", addonName, text))
+    LogDebug(string.format("[MoLib] GetNodeText: '%s' -> '%s'", addonName, text))
     return text
 end
 
@@ -2441,16 +2438,16 @@ end
 function WaitForAddon(name, timeout)
     timeout = timeout or 60
     local startTime = os.time()
-    LogDebug(string.format("[MoLib] Waiting for addon '%s' to become ready...", name))
+    LogDebug(string.format("[MoLib] WaitForAddon: waiting for addon '%s' to become ready", name))
 
     while not IsAddonReady(name) do
         if os.time() - startTime >= timeout then
-            LogDebug(string.format("[MoLib] WaitForAddon('%s') timed out after %.1f seconds", name, timeout))
+            LogDebug(string.format("[MoLib] WaitForAddon: '%s' timed out after %.1f seconds", name, timeout))
             return false
         end
         Wait(0.1)
     end
-    LogDebug(string.format("[MoLib] Addon '%s' is ready", name))
+    LogDebug(string.format("[MoLib] WaitForAddon: addon '%s' is ready", name))
     return true
 end
 
@@ -2474,13 +2471,13 @@ function CloseAddons()
         "InventoryRetainer"
     }
 
-    LogDebug(string.format("[MoLib] CloseAddons() started, waiting for player..."))
+    LogDebug(string.format("[MoLib] CloseAddons: started, waiting for player"))
     repeat
         Wait(0.1)
 
         for _, addon in ipairs(closableAddons) do
             if IsAddonReady(addon) then
-                LogDebug(string.format("[MoLib] Closing addon: %s", addon))
+                LogDebug(string.format("[MoLib] CloseAddons: closing addon: %s", addon))
                 if addon == "Talk" then
                     Execute(string.format("/callback %s true 0", addon))
                 else
@@ -2489,7 +2486,7 @@ function CloseAddons()
             end
         end
     until IsPlayerAvailable()
-    LogDebug(string.format("[MoLib] Player is now available, CloseAddons() complete"))
+    LogDebug(string.format("[MoLib] CloseAddons: player is now available"))
 end
 
 --============================= ZONE =============================--
@@ -2502,29 +2499,29 @@ end
 --- @return number zoneId    the current territory (zone) ID
 function GetZoneID()
     local zoneId = Svc.ClientState.TerritoryType
-    LogDebug(string.format("[MoLib] Current zone ID -> %d", zoneId))
+    LogDebug(string.format("[MoLib] GetZoneID: current zone ID -> %d", zoneId))
     return zoneId
 end
 
 --------------------------------------------------------------------
 
 --- Checks if the player is currently in the specified zone
---- @param zoneId number       the zone ID to check
---- @return boolean success    true if the current zone matches ZoneID, false otherwise
+--- @param zoneId number      the zone ID to check
+--- @return boolean inZone    true if the current zone matches zoneId, false otherwise
 function IsInZone(zoneId)
     local currentZone = GetZoneID()
     local result = currentZone == zoneId
-    LogDebug(string.format("[MoLib] IsInZone(%d) -> %s (current: %d)", zoneId, tostring(result), currentZone))
+    LogDebug(string.format("[MoLib] IsInZone: %d -> %s (current: %d)", zoneId, tostring(result), currentZone))
     return result
 end
 
 --------------------------------------------------------------------
 
 --- Retrieves the Territory ID of the currently flagged map
---- @return integer TerritoryId    the ID of the zone where the current map flag is set
+--- @return integer territoryId    the ID of the zone where the current map flag is set
 function FlagZoneID()
     local territoryId = Instances.Map.Flag.TerritoryId
-    LogDebug(string.format("[MoLib] FlagZoneID() -> %d", territoryId))
+    LogDebug(string.format("[MoLib] FlagZoneID: %d", territoryId))
     return territoryId
 end
 
@@ -2557,12 +2554,12 @@ end
 --- @return boolean success              true on arrival, false on a limit or when the caller defers travel
 --- @overload fun(destination: string, arrival: number|fun():boolean, logPrefix: string): boolean
 function TravelWithRetry(destination, arrival, logPrefix, options)
-    options = options or {}
-    local travel = options.travel or Teleport
-    local retryDelay = 15
-    local attempts = 0
+    options            = options or {}
+    local travel       = options.travel or Teleport
+    local retryDelay   = 15
+    local attempts     = 0
     local readyTimeout = options.readyTimeout or 90
-    local notified = false
+    local notified     = false
 
     local function arrived()
         if type(arrival) == "number" then
@@ -2634,19 +2631,19 @@ function TeleportFlagZone()
 
         if territoryData and territoryData.Aetheryte and territoryData.Aetheryte.PlaceName then
             local flagAetheryte = tostring(territoryData.Aetheryte.PlaceName.Name)
-            LogDebug(string.format("[MoLib] Teleporting to map zone: '%s'", flagAetheryte))
+            LogDebug(string.format("[MoLib] TeleportFlagZone: teleporting to map zone: '%s'", flagAetheryte))
             Teleport(flagAetheryte)
         else
-            LogDebug("[MoLib] Failed to retrieve Aetheryte information for teleportation")
+            LogDebug("[MoLib] TeleportFlagZone: failed to retrieve Aetheryte information for teleportation")
         end
     else
-        LogDebug("[MoLib] Already in the correct zone. No teleport needed")
+        LogDebug("[MoLib] TeleportFlagZone: already in the correct zone")
     end
 end
 
 --------------------------------------------------------------------
 
---- Returns the aetheryte name for a given ZoneID
+--- Returns the aetheryte name for a given zone ID
 --- @param zoneId number    the ID of the zone
 --- @return string? name    the name of the aetheryte, or nil if not found
 function GetAetheryteName(zoneId)
@@ -2655,7 +2652,7 @@ function GetAetheryteName(zoneId)
     if territoryData and territoryData.Aetheryte and territoryData.Aetheryte.PlaceName then
         return tostring(territoryData.Aetheryte.PlaceName.Name)
     else
-        LogDebug(string.format("[MoLib] Could not resolve aetheryte name for zone ID: %d", zoneId))
+        LogDebug(string.format("[MoLib] GetAetheryteName: could not resolve aetheryte name for zone ID: %d", zoneId))
         return nil
     end
 end
@@ -2686,21 +2683,19 @@ WeatherName = {
     [149] = "Astromagnetic Storms",
 }
 
---- Cumulative weather-rate tables per Territory ID, sourced from the FFXIV Fish Tracker dataset
---- (https://github.com/icykoneko/ff14-fish-tracker-app). Each entry is {weatherId, cumulativeChance},
---- sorted ascending by cumulativeChance (0-100); the forecast target rolls into the first bucket
---- whose cumulativeChance exceeds it. Add more territory IDs here as needed
+--- Maps territory IDs to cumulative weather chances as pairs of weather ID and upper bound
+--- Source https://github.com/icykoneko/ff14-fish-tracker-app
 EorzeaWeatherRates = {
-    [1189] = {{1, 15}, {2, 55}, {3, 70}, {4, 85}, {7, 100}},                    -- Yak T'el
-    [1188] = {{1, 25}, {2, 60}, {3, 75}, {4, 85}, {7, 95}, {8, 100}},           -- Kozama'uka
-    [1192] = {{7, 10}, {4, 20}, {3, 40}, {2, 100}},                             -- Living Memory
-    [1185] = {{1, 40}, {2, 80}, {3, 85}, {4, 95}, {7, 100}},                    -- Tuliyollal
-    [1191] = {{2, 5}, {3, 25}, {4, 40}, {7, 45}, {10, 50}, {50, 100}},          -- Heritage Found
-    [1190] = {{1, 5}, {2, 50}, {3, 70}, {11, 85}, {6, 100}},                    -- Shaaloani
-    [1187] = {{1, 20}, {2, 50}, {3, 70}, {4, 80}, {5, 90}, {15, 100}},          -- Urqopacha
-    [960]  = {{149, 15}, {2, 85}, {49, 100}},                                   -- Ultima Thule
-    [958]  = {{15, 45}, {9, 50}, {7, 55}, {4, 60}, {3, 85}, {2, 95}, {1, 100}}, -- Garlemald
-    [957]  = {{4, 10}, {7, 20}, {8, 25}, {1, 40}, {2, 80}, {3, 100}},           -- Thavnair
+    [1189] = {{1, 15}, {2, 55}, {3, 70}, {4, 85}, {7, 100}},
+    [1188] = {{1, 25}, {2, 60}, {3, 75}, {4, 85}, {7, 95}, {8, 100}},
+    [1192] = {{7, 10}, {4, 20}, {3, 40}, {2, 100}},
+    [1185] = {{1, 40}, {2, 80}, {3, 85}, {4, 95}, {7, 100}},
+    [1191] = {{2, 5}, {3, 25}, {4, 40}, {7, 45}, {10, 50}, {50, 100}},
+    [1190] = {{1, 5}, {2, 50}, {3, 70}, {11, 85}, {6, 100}},
+    [1187] = {{1, 20}, {2, 50}, {3, 70}, {4, 80}, {5, 90}, {15, 100}},
+    [960]  = {{149, 15}, {2, 85}, {49, 100}},
+    [958]  = {{15, 45}, {9, 50}, {7, 55}, {4, 60}, {3, 85}, {2, 95}, {1, 100}},
+    [957]  = {{4, 10}, {7, 20}, {8, 25}, {1, 40}, {2, 80}, {3, 100}},
 }
 
 --------------------------------------------------------------------
@@ -2713,35 +2708,27 @@ EorzeaWeatherRates = {
 --- @return integer minute        the current Eorzea minute (0-59)
 --- @overload fun(): integer, integer
 function GetEorzeaTime(unixSeconds)
-    unixSeconds = unixSeconds or os.time()
+    unixSeconds              = unixSeconds or os.time()
     local eorzeaTotalMinutes = math.floor(unixSeconds * 3600 / 175 / 60)
-    local hour = math.floor(eorzeaTotalMinutes / 60) % 24
-    local minute = eorzeaTotalMinutes % 60
-    LogDebug(string.format("[MoLib] GetEorzeaTime(%d) -> %02d:%02d", unixSeconds, hour, minute))
+    local hour               = math.floor(eorzeaTotalMinutes / 60) % 24
+    local minute             = eorzeaTotalMinutes % 60
+    LogDebug(string.format("[MoLib] GetEorzeaTime: %d -> %02d:%02d", unixSeconds, hour, minute))
     return hour, minute
 end
 
 --------------------------------------------------------------------
 
---- Calculates the FFXIV weather forecast target (0-99) for the 8-Eorzea-hour weather
---- period containing the given timestamp. This is the same deterministic algorithm the
---- game client uses internally, so it requires no network access or addon reads
---- The canonical algorithm runs on uint32_t, where << and ~ truncate at 32 bits; Lua
---- integers are 64-bit and its bitwise ops do NOT auto-truncate, so each intermediate
---- value must be masked with 0xFFFFFFFF to match - without it, calcBase grows past 32
---- bits within a few years of the epoch and the result silently diverges from the real
---- in-game weather (confirmed live: produced Gales here when the real weather, and
---- every third-party tracker, said Clouds)
+--- Calculates the forecast target for the eight-hour Eorzea weather period containing the timestamp
 --- @param unixSeconds number    real Unix timestamp to evaluate
 --- @return integer target       forecast target value, 0-99
 function GetWeatherForecastTarget(unixSeconds)
-    local bell = unixSeconds // 175
+    local bell      = unixSeconds // 175
     local increment = (bell + 8 - (bell % 8)) % 24
     local totalDays = unixSeconds // 4200
 
     local calcBase = (totalDays * 100 + increment) & 0xFFFFFFFF
-    local step1 = ((calcBase << 11) & 0xFFFFFFFF) ~ calcBase
-    local step2 = (step1 >> 8) ~ step1
+    local step1    = ((calcBase << 11) & 0xFFFFFFFF) ~ calcBase
+    local step2    = (step1 >> 8) ~ step1
 
     return step2 % 100
 end
@@ -2824,17 +2811,17 @@ end
 --- @return boolean sent    true if the queue command was sent
 function DFQueueDuty(dutyId)
     if not dutyId then
-        LogDebug("[MoLib] DFQueueDuty: No dutyId provided.")
+        LogDebug("[MoLib] DFQueueDuty: no dutyId provided")
         return false
     end
 
     local df = Instances and Instances.DutyFinder
     if not df or not df.QueueDuty then
-        LogDebug("[MoLib] DFQueueDuty: Instances.DutyFinder.QueueDuty not available.")
+        LogDebug("[MoLib] DFQueueDuty: Instances.DutyFinder.QueueDuty not available")
         return false
     end
 
-    LogDebug(string.format("[MoLib] DFQueueDuty: Requesting dutyId = %s", tostring(dutyId)))
+    LogDebug(string.format("[MoLib] DFQueueDuty: requesting dutyId = %s", tostring(dutyId)))
     df:QueueDuty(dutyId)
     return true
 end
@@ -2854,7 +2841,7 @@ function DFCancelQueue()
         return false
     end
 
-    LogDebug(string.format("[MoLib] DFCancelQueue: Withdrawing from %s queue", state))
+    LogDebug(string.format("[MoLib] DFCancelQueue: withdrawing from %s queue", state))
     df:CancelQueue()
     return true
 end
@@ -2866,17 +2853,17 @@ end
 --- @return boolean sent    true if the queue command was sent
 function DFQueueRoulette(dutyId)
     if not dutyId then
-        LogDebug("[MoLib] DFQueueRoulette: No dutyId provided.")
+        LogDebug("[MoLib] DFQueueRoulette: no dutyId provided")
         return false
     end
 
     local df = Instances and Instances.DutyFinder
     if not df or not df.QueueRoulette then
-        LogDebug("[MoLib] DFQueueRoulette: Instances.DutyFinder.QueueRoulette not available.")
+        LogDebug("[MoLib] DFQueueRoulette: Instances.DutyFinder.QueueRoulette not available")
         return false
     end
 
-    LogDebug(string.format("[MoLib] DFQueueRoulette: Requesting dutyId = %s", tostring(dutyId)))
+    LogDebug(string.format("[MoLib] DFQueueRoulette: requesting dutyId = %s", tostring(dutyId)))
     df:QueueRoulette(dutyId)
     return true
 end
@@ -2889,16 +2876,16 @@ end
 
 --- Enables or disables Unrestricted Party mode via the global Instances.DutyFinder interface
 --- @param enable boolean      whether to enable (true) or disable (false) unrestricted party mode
---- @return boolean success    true if successfully applied; false otherwise
+--- @return boolean success    true if successfully applied, false otherwise
 function DFSetUnrestrictedParty(enable)
     local df = Instances and Instances.DutyFinder
     if not df or type(enable) ~= "boolean" then
-        LogDebug("[MoLib] SetUnrestrictedParty: Invalid arguments or DutyFinder unavailable.")
+        LogDebug("[MoLib] DFSetUnrestrictedParty: invalid arguments or DutyFinder unavailable")
         return false
     end
 
     df.IsUnrestrictedParty = enable
-    LogDebug(string.format("[MoLib] SetUnrestrictedParty: %s", enable and "Enabled" or "Disabled"))
+    LogDebug(string.format("[MoLib] DFSetUnrestrictedParty: %s", enable and "Enabled" or "Disabled"))
     return true
 end
 
@@ -2906,16 +2893,16 @@ end
 
 --- Enables or disables Level Sync mode via the global Instances.DutyFinder interface
 --- @param enable boolean      whether to enable (true) or disable (false) level sync
---- @return boolean success    true if successfully applied; false otherwise
+--- @return boolean success    true if successfully applied, false otherwise
 function DFSetLevelSync(enable)
     local df = Instances and Instances.DutyFinder
     if not df or type(enable) ~= "boolean" then
-        LogDebug("[MoLib] SetLevelSync: Invalid arguments or DutyFinder unavailable.")
+        LogDebug("[MoLib] DFSetLevelSync: invalid arguments or DutyFinder unavailable")
         return false
     end
 
     df.IsLevelSync = enable
-    LogDebug(string.format("[MoLib] SetLevelSync: %s", enable and "Enabled" or "Disabled"))
+    LogDebug(string.format("[MoLib] DFSetLevelSync: %s", enable and "Enabled" or "Disabled"))
     return true
 end
 
@@ -2929,21 +2916,17 @@ end
 --- @return number partyCount    current number of party members
 function GetPartyCount()
     local partyCount = 0
-    local partyType = "none"
+    local partyType  = "none"
 
     if InfoProxyCrossRealm.IsCrossRealmParty() then
         partyCount = tonumber(InfoProxyCrossRealm.GetPartyMemberCount()) or 0
-        partyType = "cross-world"
+        partyType  = "cross-world"
     elseif Svc and Svc.Party then
         partyCount = tonumber(Svc.Party.Length) or 0
-        partyType = "regular"
+        partyType  = "regular"
     end
 
-    LogDebug(string.format(
-        "[MoLib] GetPartyCount: %d (%s)",
-        partyCount,
-        partyType
-    ))
+    LogDebug(string.format("[MoLib] GetPartyCount: %d (%s)", partyCount, partyType))
 
     return partyCount
 end
@@ -2957,22 +2940,14 @@ function HasPartySize(requiredSize)
     local required = tonumber(requiredSize)
 
     if not required then
-        LogDebug(string.format(
-            "[MoLib] HasPartySize: Invalid required size: %s",
-            tostring(requiredSize)
-        ))
+        LogDebug(string.format("[MoLib] HasPartySize: invalid required size: %s", tostring(requiredSize)))
         return false
     end
 
-    local partyCount = GetPartyCount()
+    local partyCount      = GetPartyCount()
     local hasRequiredSize = partyCount == required
 
-    LogDebug(string.format(
-        "[MoLib] HasPartySize: %d / %d = %s",
-        partyCount,
-        required,
-        tostring(hasRequiredSize)
-    ))
+    LogDebug(string.format("[MoLib] HasPartySize: %d / %d = %s", partyCount, required, tostring(hasRequiredSize)))
 
     return hasRequiredSize
 end
@@ -2987,7 +2962,7 @@ end
 --- @param content string    the name or identifier of the content to execute
 --- @return nil
 function Execute(content)
-    LogDebug(string.format("[MoLib] Execute content: %s", content))
+    LogDebug(string.format("[MoLib] Execute: content: %s", content))
     Engines.Run(content)
 end
 
@@ -3013,24 +2988,24 @@ end
 --- @overload fun(): nil
 function Mount(mountName)
     if IsMounted() then
-        LogDebug("[MoLib] Already mounted")
+        LogDebug("[MoLib] Mount: already mounted")
         return
     end
 
     local startTime = os.time()
     repeat
         if mountName and mountName ~= "" then
-            LogDebug(string.format("[MoLib] Attempting to mount: %s", mountName))
+            LogDebug(string.format("[MoLib] Mount: attempting to mount: %s", mountName))
             Execute(string.format('/mount "%s"', mountName))
         else
-            LogDebug("[MoLib] Attempting Mount Roulette")
+            LogDebug("[MoLib] Mount: attempting Mount Roulette")
             ExecuteGeneralAction(CharacterAction.GeneralActions.mount)
         end
         Wait(1)
     until IsMounted() or (os.time() - startTime) > 10
 
     if not IsMounted() then
-        LogDebug("[MoLib] Mount: Failed to mount within timeout")
+        LogDebug("[MoLib] Mount: failed to mount within timeout")
     end
 end
 
@@ -3043,7 +3018,7 @@ function Dismount()
         return
     end
 
-    LogDebug("[MoLib] Attempting to dismount")
+    LogDebug("[MoLib] Dismount: attempting to dismount")
 
     local startTime = os.time()
     repeat
@@ -3051,7 +3026,7 @@ function Dismount()
         Wait(1)
 
         if (os.time() - startTime) > 5 then
-            LogDebug("[MoLib] Dismount taking too long, moving slightly to reset...")
+            LogDebug("[MoLib] Dismount: taking too long, moving slightly to reset")
             local position = GetPlayerPosition()
             if position then
                 MoveTo(position.X + 1, position.Y, position.Z)
@@ -3066,7 +3041,7 @@ function Dismount()
         Wait(0.1)
     until IsPlayerAvailable() or (os.time() - landStart) >= 10
 
-    LogDebug("[MoLib] Successfully dismounted")
+    LogDebug("[MoLib] Dismount: successfully dismounted")
 end
 
 --------------------------------------------------------------------
@@ -3092,16 +3067,16 @@ ActivityCollections = {
 --------------------------------------------------------------------
 
 --- Checks if a given plugin is installed and loaded
---- @param name string         the internal name of the plugin to check
---- @return boolean success    true if the plugin is installed and loaded, false otherwise
+--- @param name string        the internal name of the plugin to check
+--- @return boolean loaded    true if the plugin is installed and loaded, false otherwise
 function HasPlugin(name)
     for plugin in luanet.each(Svc.PluginInterface.InstalledPlugins) do
         if plugin.InternalName == name and plugin.IsLoaded then
-            LogDebug(string.format("[MoLib] Plugin '%s' found in InstalledPlugins", name))
+            LogDebug(string.format("[MoLib] HasPlugin: plugin '%s' found in InstalledPlugins", name))
             return true
         end
     end
-    LogDebug(string.format("[MoLib] Plugin '%s' not found in InstalledPlugins list", name))
+    LogDebug(string.format("[MoLib] HasPlugin: plugin '%s' not found in InstalledPlugins list", name))
     return false
 end
 
@@ -3121,17 +3096,17 @@ function WaitForPlugin(name, loaded, timeout)
 
     timeout = timeout or 60
     local startTime = os.time()
-    LogDebug(string.format("[MoLib] Waiting for plugin '%s' to be %s...", name, loaded and "loaded" or "unloaded"))
+    LogDebug(string.format("[MoLib] WaitForPlugin: waiting for plugin '%s' to be %s", name, loaded and "loaded" or "unloaded"))
 
     while HasPlugin(name) ~= loaded do
         if (os.time() - startTime) >= timeout then
-            LogDebug(string.format("[MoLib] WaitForPlugin('%s') timed out after %.0f seconds", name, timeout))
+            LogDebug(string.format("[MoLib] WaitForPlugin: '%s' timed out after %.0f seconds", name, timeout))
             return false
         end
         Wait(1)
     end
 
-    LogDebug(string.format("[MoLib] Plugin '%s' is %s", name, loaded and "loaded" or "unloaded"))
+    LogDebug(string.format("[MoLib] WaitForPlugin: plugin '%s' is %s", name, loaded and "loaded" or "unloaded"))
     return true
 end
 
@@ -3211,12 +3186,12 @@ function IsCollectionEnabled(collectionName)
     for profile in luanet.each(reader.profiles:GetValue(reader.manager)) do
         if not reader.default:GetValue(profile) and reader.name:GetValue(profile) == collectionName then
             local isEnabled = reader.enabled:GetValue(profile)
-            LogDebug(string.format("[MoLib] IsCollectionEnabled('%s'): %s", collectionName, tostring(isEnabled)))
+            LogDebug(string.format("[MoLib] IsCollectionEnabled: '%s' -> %s", collectionName, tostring(isEnabled)))
             return isEnabled
         end
     end
 
-    LogDebug(string.format("[MoLib] IsCollectionEnabled('%s'): no such collection", collectionName))
+    LogDebug(string.format("[MoLib] IsCollectionEnabled: '%s' does not exist", collectionName))
     return nil
 end
 
@@ -3250,13 +3225,13 @@ function SetCollection(collectionName, enabled, timeout)
 
     while IsCollectionEnabled(collectionName) ~= enabled or reader.busy:GetValue(reader.manager) do
         if (os.time() - startTime) >= timeout then
-            LogDebug(string.format("[MoLib] SetCollection('%s') timed out after %d seconds", collectionName, timeout))
+            LogDebug(string.format("[MoLib] SetCollection: '%s' timed out after %d seconds", collectionName, timeout))
             return false
         end
         Wait(1)
     end
 
-    LogDebug(string.format("[MoLib] Collection '%s' is %s", collectionName, enabled and "on" or "off"))
+    LogDebug(string.format("[MoLib] SetCollection: collection '%s' is %s", collectionName, enabled and "on" or "off"))
     return true
 end
 
@@ -3357,7 +3332,7 @@ function StartCollection(collectionName, opts)
         end
     end
 
-    LogDebug(string.format("[MoLib] StartCollection('%s'): ready", collectionName))
+    LogDebug(string.format("[MoLib] StartCollection: '%s' ready", collectionName))
     return true, ""
 end
 
@@ -3429,7 +3404,7 @@ function EndCollection()
         RunCollection = nil
     end
 
-    LogDebug(string.format("[MoLib] EndCollection('%s'): %s", run.name, tostring(success)))
+    LogDebug(string.format("[MoLib] EndCollection: '%s' -> %s", run.name, tostring(success)))
     return success
 end
 
@@ -3707,7 +3682,7 @@ end
 
 --- @class RunMacroOptions
 --- @field startTimeout? number    seconds to wait for startup before stopping a queued child (default 10)
---- @field runTimeout? number      [optional] maximum seconds to let the macro run; it is stopped if exceeded
+--- @field runTimeout? number      maximum run time in seconds (nil means no limit, 0 stops a new run immediately)
 --- @field pollInterval? number    seconds between running checks while waiting (default 1)
 
 --- Starts a macro and waits for an observed terminal state
@@ -3752,7 +3727,7 @@ function RunMacroAndWait(macroName, opts)
         end
 
         if tracked and macro and macro.Id ~= tracked.Id then
-            LogInfo(string.format("[MoLib] RunMacroAndWait: scheduler entry changed for %s", macroName))
+            LogDebug(string.format("[MoLib] RunMacroAndWait: scheduler entry changed for %s", macroName))
             return false, "Unknown"
         end
 
@@ -3775,7 +3750,7 @@ function RunMacroAndWait(macroName, opts)
             runStart = runStart or os.time()
 
             if runTimeout and os.time() - runStart >= runTimeout then
-                LogInfo(string.format("[MoLib] RunMacroAndWait: stopping %s after %gs", macroName, runTimeout))
+                LogDebug(string.format("[MoLib] RunMacroAndWait: stopping %s after %gs", macroName, runTimeout))
                 StopRunningMacros(macroName)
                 return false, "RunTimeout"
             end
@@ -3787,14 +3762,14 @@ function RunMacroAndWait(macroName, opts)
                 return true, state
             end
 
-            LogInfo(string.format("[MoLib] RunMacroAndWait: %s ended with state %s", macroName, state))
+            LogDebug(string.format("[MoLib] RunMacroAndWait: %s ended with state %s", macroName, state))
             return false, state
         elseif os.time() - startTime >= startTimeout then
             if tracked and state == "Ready" then
-                LogInfo(string.format("[MoLib] RunMacroAndWait: stopping queued macro %s after %gs", macroName, startTimeout))
+                LogDebug(string.format("[MoLib] RunMacroAndWait: stopping queued macro %s after %gs", macroName, startTimeout))
                 StopRunningMacros(macroName)
             else
-                LogInfo(string.format("[MoLib] RunMacroAndWait: no new run observed for %s within %gs", macroName, startTimeout))
+                LogDebug(string.format("[MoLib] RunMacroAndWait: no new run observed for %s within %gs", macroName, startTimeout))
             end
             return false, "StartTimeout"
         else
@@ -3811,10 +3786,10 @@ end
 --- @overload fun(): nil
 function StopRunningMacros(macroName)
     if macroName and macroName ~= "" then
-        LogDebug(string.format("[MoLib] Stopping macro: %s", macroName))
+        LogDebug(string.format("[MoLib] StopRunningMacros: stopping macro: %s", macroName))
         Execute(string.format("/snd stop %s", macroName))
     else
-        LogDebug("[MoLib] Stopping all macros")
+        LogDebug("[MoLib] StopRunningMacros: stopping all macros")
         Execute("/snd stop all")
     end
 end
@@ -3863,7 +3838,7 @@ end
 
 --- Waits for an existing macro to finish and leaves it running on timeout
 --- @param macroName string        exact name of the running macro
---- @param opts? RunMacroOptions   [optional] runTimeout and pollInterval in seconds
+--- @param opts? RunMacroOptions   [optional] runTimeout and pollInterval in seconds (nil or 0 means no run limit here)
 --- @param logPrefix string?       [optional] log prefix of the caller
 --- @return boolean finished       false if the wait timed out
 --- @overload fun(macroName: string): boolean
@@ -3904,7 +3879,7 @@ end
 --- @overload fun(actionID: number): nil
 function ExecuteAction(actionID, actionType)
     actionType = actionType or ActionType.Action
-    LogDebug(string.format("[MoLib] Executing action. ID: %s, Type: %s", tostring(actionID), tostring(actionType)))
+    LogDebug(string.format("[MoLib] ExecuteAction: ID = %s, type = %s", tostring(actionID), tostring(actionType)))
     Actions.ExecuteAction(actionID, actionType)
 end
 
@@ -3914,7 +3889,7 @@ end
 --- @param actionID number    the ID of the general action to execute
 --- @return nil
 function ExecuteGeneralAction(actionID)
-    LogDebug(string.format("[MoLib] Executing general action. ID: %s", tostring(actionID)))
+    LogDebug(string.format("[MoLib] ExecuteGeneralAction: ID = %s", tostring(actionID)))
     Actions.ExecuteGeneralAction(actionID)
 end
 
@@ -3928,7 +3903,7 @@ end
 --- @return number freeSlots    the count of free inventory slots
 function GetInventoryFreeSlotCount()
     local freeSlots = Inventory.GetFreeInventorySlots()
-    LogDebug(string.format("[MoLib] Checked inventory: %d free slots available", freeSlots))
+    LogDebug(string.format("[MoLib] GetInventoryFreeSlotCount: checked inventory: %d free slots available", freeSlots))
     return freeSlots
 end
 
@@ -3940,15 +3915,15 @@ end
 --- @return number count    the total count of the item
 function GetItemCount(itemId)
     local count = Inventory.GetItemCount(itemId)
-    LogDebug(string.format("[MoLib] Queried NQ item ID %d: Normal Count = %d", itemId, count))
+    LogDebug(string.format("[MoLib] GetItemCount: item %d, NQ count = %d", itemId, count))
 
     if count == 0 then
         count = Inventory.GetHqItemCount(itemId)
-        LogDebug(string.format("[MoLib] Queried HQ item ID %d: HQ Count = %d", itemId, count))
+        LogDebug(string.format("[MoLib] GetItemCount: item %d, HQ count = %d", itemId, count))
 
         if count == 0 then
             count = Inventory.GetCollectableItemCount(itemId, 1)
-            LogDebug(string.format("[MoLib] Queried Collectables item ID %d: Collectable Count = %d", itemId, count))
+            LogDebug(string.format("[MoLib] GetItemCount: item %d, collectable count = %d", itemId, count))
         end
     end
     return count
@@ -3963,10 +3938,10 @@ end
 function CountTripleTriadCards()
     local total = 0
     local itemSheet = Excel.GetSheet("Item")
-    LogDebug("[MoLib] Loaded Item sheet for Triple Triad card scan")
+    LogDebug("[MoLib] CountTripleTriadCards: loaded Item sheet for Triple Triad card scan")
 
     if not itemSheet then
-        LogDebug("[MoLib] Failed to get Item sheet")
+        LogDebug("[MoLib] CountTripleTriadCards: failed to get Item sheet")
         return 0
     end
 
@@ -3976,7 +3951,7 @@ function CountTripleTriadCards()
     while row do
         if row.ItemUICategory and row.ItemUICategory.Name == "Triple Triad Card" then
             local count = Inventory.GetItemCount(row.RowId)
-            LogDebug(string.format("[MoLib] Checking card: %s (ID = %d) => Count: %d", row.Name, row.RowId, count or 0))
+            LogDebug(string.format("[MoLib] CountTripleTriadCards: %s (ID = %d) -> %d", row.Name, row.RowId, count or 0))
 
             if count and count > 0 then
                 total = total + count
@@ -3985,7 +3960,7 @@ function CountTripleTriadCards()
         index = index + 1
         row = itemSheet:GetRow(index)
     end
-    LogDebug(string.format("[MoLib] Total Triple Triad cards in inventory: %d", total))
+    LogDebug(string.format("[MoLib] CountTripleTriadCards: total Triple Triad cards in inventory: %d", total))
     return total
 end
 
@@ -3999,7 +3974,7 @@ end
 --- @return boolean canLeave    true if the player can leave the instance, false otherwise
 function CanLeaveInstance()
     local canLeave = InstancedContent.CanLeaveCurrentContent()
-    LogDebug(string.format("[MoLib] Can leave instance: %s", tostring(canLeave)))
+    LogDebug(string.format("[MoLib] CanLeaveInstance: %s", tostring(canLeave)))
     return canLeave
 end
 
@@ -4009,11 +3984,11 @@ end
 --- @return boolean success    true if a leave request was issued, false otherwise
 function LeaveInstance()
     if CanLeaveInstance() then
-        LogDebug("[MoLib] Leaving instanced content")
+        LogDebug("[MoLib] LeaveInstance: leaving instanced content")
         InstancedContent.LeaveCurrentContent()
         return true
     else
-        LogDebug("[MoLib] Cannot leave instance at this time")
+        LogDebug("[MoLib] LeaveInstance: cannot leave instance at this time")
         return false
     end
 end
@@ -4025,31 +4000,31 @@ end
 --===============--
 
 --- Checks if any items in the inventory of the player need repair below a given durability percentage
---- @param percentage number       the durability threshold to check against (0 - 100)
+--- @param percentage number       the durability threshold to check against (0-100)
 --- @return boolean needsRepair    true if any items need repair, false otherwise
 function NeedsRepair(percentage)
     local repairList  = Inventory.GetItemsInNeedOfRepairs(percentage)
     local needsRepair = repairList.Count > 0
-    LogDebug(string.format("[MoLib] Checked for items below %d%% durability: %s", percentage, needsRepair and "Needs repair" or "None"))
+    LogDebug(string.format("[MoLib] NeedsRepair: checked for items below %d%% durability: %s", percentage, needsRepair and "Needs repair" or "None"))
     return needsRepair
 end
 
 --------------------------------------------------------------------
 
 --- Attempts to repair gear if any items fall below the repair threshold
---- @param RepairThreshold number?    [optional] durability percentage threshold (default 20)
+--- @param repairThreshold number?    [optional] durability percentage threshold (default 20)
 --- @return nil
 --- @overload fun(): nil
-function Repair(RepairThreshold)
-    RepairThreshold = RepairThreshold or 20
+function Repair(repairThreshold)
+    repairThreshold = repairThreshold or 20
 
-    if not NeedsRepair(RepairThreshold) then
-        LogDebug("[MoLib] No gear repairs needed")
+    if not NeedsRepair(repairThreshold) then
+        LogDebug("[MoLib] Repair: no gear repairs needed")
         WaitForPlayer()
         Wait(1)
         return
     end
-    LogDebug("[MoLib] Initiating gear repair process")
+    LogDebug("[MoLib] Repair: initiating gear repair process")
 
     while not IsAddonReady("Repair") do
         ExecuteGeneralAction(CharacterAction.GeneralActions.repair)
@@ -4068,7 +4043,7 @@ function Repair(RepairThreshold)
     end
     Wait(1)
     Execute("/callback Repair true -1")
-    LogDebug("[MoLib] Gear repair process completed")
+    LogDebug("[MoLib] Repair: gear repair process completed")
     WaitForPlayer()
     Wait(1)
 end
@@ -4084,7 +4059,7 @@ end
 function CanExtractMateria()
     local bondedItems = Inventory.GetSpiritbondedItems()
     local count       = (bondedItems and bondedItems.Count) or 0
-    LogDebug(string.format("[MoLib] Found %d spiritbonded items", count))
+    LogDebug(string.format("[MoLib] CanExtractMateria: found %d spiritbonded items", count))
     return count
 end
 
@@ -4098,7 +4073,7 @@ function MateriaExtraction(extractMateria)
     extractMateria = extractMateria or false
 
     if not extractMateria then
-        LogDebug("[MoLib] Materia extraction is disabled (extractMateria = false)")
+        LogDebug("[MoLib] MateriaExtraction: materia extraction is disabled (extractMateria = false)")
         WaitForPlayer()
         Wait(1)
         return
@@ -4128,9 +4103,9 @@ function MateriaExtraction(extractMateria)
         Wait(1)
         Execute("/callback Materialize true -1")
         Wait(1)
-        LogDebug("[MoLib] Materia extraction completed")
+        LogDebug("[MoLib] MateriaExtraction: materia extraction completed")
     else
-        LogDebug("[MoLib] No items found for materia extraction")
+        LogDebug("[MoLib] MateriaExtraction: no items found for materia extraction")
     end
     WaitForPlayer()
     Wait(1)
@@ -4142,15 +4117,15 @@ end
 --    Retainers    --
 --=================--
 
---- Assigns ventures to retainers if auto retainers are enabled and retainers need processing
---- @param doAutoRetainers boolean?    [optional] whether to perform auto retainers actions (default false)
+--- Assigns ventures to waiting retainers when AutoRetainer is enabled
+--- @param doAutoRetainers boolean?    [optional] whether to process retainers (default false)
 --- @return nil
 --- @overload fun(): nil
 function DoAR(doAutoRetainers)
     doAutoRetainers = doAutoRetainers or false
 
     if ARRetainersWaitingToBeProcessed() and doAutoRetainers then
-        LogDebug("[MoLib] Assigning ventures to Retainers")
+        LogDebug("[MoLib] DoAR: assigning ventures to retainers")
         MoveToTarget("Summoning Bell", 3)
         Wait(1)
         Interact("Summoning Bell")
@@ -4161,9 +4136,9 @@ function DoAR(doAutoRetainers)
         WaitForAR(doAutoRetainers)
 
     elseif not doAutoRetainers then
-        LogDebug("[MoLib] AutoRetainers is disabled")
+        LogDebug("[MoLib] DoAR: AutoRetainer is disabled")
     else
-        LogDebug("[MoLib] No retainers currently need venture assignment")
+        LogDebug("[MoLib] DoAR: no retainers currently need venture assignment")
     end
     CloseAddons()
     ClearTarget()
@@ -4171,8 +4146,8 @@ end
 
 --------------------------------------------------------------------
 
---- Waits for the AutoRetainers process to complete if enabled and retainers need processing
---- @param doAutoRetainers boolean?    [optional] whether to wait for AutoRetainers (default false)
+--- Waits for AutoRetainer to finish processing waiting retainers
+--- @param doAutoRetainers boolean?    [optional] whether to wait for AutoRetainer (default false)
 --- @return nil
 --- @overload fun(): nil
 function WaitForAR(doAutoRetainers)
@@ -4182,7 +4157,7 @@ function WaitForAR(doAutoRetainers)
         return
     end
 
-    LogDebug("[MoLib] Waiting for AutoRetainers to complete")
+    LogDebug("[MoLib] WaitForAR: waiting for AutoRetainer to finish")
     Wait(1)
 
     while IsOccupiedSummoningBell() do
@@ -4197,11 +4172,10 @@ end
 --==============--
 
 --- Retrieves a property value from an Excel sheet row by ID
---- @param sheetName string    the Excel sheet name (e.g., ENpcResident, PlaceName)
+--- @param sheetName string    the Excel sheet name (e.g. ENpcResident, PlaceName)
 --- @param id number           the row ID to fetch
 --- @param property string     the property/column name to read from the row
 --- @return any|nil value      the property value if found, otherwise nil
---- @overload fun(sheetName: string, id: number, property: string): any|nil
 function GetAttribute(sheetName, id, property)
     local sheet = Excel and Excel.GetSheet and Excel.GetSheet(sheetName)
     if not sheet then
@@ -4226,10 +4200,9 @@ end
 --- Gets the name of an NPC (Singular) from ENpcResident by ID
 --- @param id number           the ENpcResident row ID
 --- @return string|nil name    the NPC singular name if found, otherwise nil
---- @overload fun(id: number): string|nil
 function GetNPCName(id)
     local name = GetAttribute("ENpcResident", id, "Singular")
-    LogDebug(string.format("[MoLib] GetNPCName(%s) = %s", tostring(id), tostring(name)))
+    LogDebug(string.format("[MoLib] GetNPCName: %s = %s", tostring(id), tostring(name)))
     return name
 end
 
@@ -4238,10 +4211,9 @@ end
 --- Gets a place name from PlaceName by ID
 --- @param id number           the PlaceName row ID
 --- @return string|nil name    the place name if found, otherwise nil
---- @overload fun(id: number): string|nil
 function GetPlaceName(id)
     local name = GetAttribute("PlaceName", id, "Name")
-    LogDebug(string.format("[MoLib] GetPlaceName(%s) = %s", tostring(id), tostring(name)))
+    LogDebug(string.format("[MoLib] GetPlaceName: %s = %s", tostring(id), tostring(name)))
     return name
 end
 
