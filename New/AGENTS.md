@@ -147,6 +147,8 @@ Rules for the layout:
 - Align `=` per group, not across the whole block. Align table columns.
 - Keep each condition on one line, including boolean expressions in `return` statements.
 - 4-space indent, no tabs, no trailing spaces, one blank line between steps.
+- Keep a `local` declaration and the `if` or `while` that tests it together.
+  Leave one blank line after a block's `end` before the next step.
 
 ## 3. Metadata
 
@@ -273,15 +275,62 @@ end
 
 ## 9. MoLib changes
 
-- Mirror neighbouring functions. Separate functions with the
-  `--------------------------------------------------------------------` line.
-- Doc lines (`---`) contain no quote characters: no `"` and no `'`. Reword
-  possessives (`the name of the board`). No summary line ends in a full stop.
-- Give each optional parameter an `@overload` line, and describe every `@param`
-  and `@return`.
-- No rationale comments in MoLib. Only `---` docs and section banners.
-- MoLib keeps its own return style; the script message rules in section 4 do not
-  apply inside it. Log with `LogDebug("[MoLib] Function: ...")`.
+### Layout
+
+- Mirror neighbouring helpers. Use PascalCase for function names and camelCase
+  for parameters and locals. Separate helpers with a 68-hyphen line and one
+  blank line on each side.
+- Apply section 2 spacing inside helpers. Align `=` within each assignment
+  group. Keep the whole group next to an `if` or `while` that tests any of
+  its locals, even when the tested local is declared first.
+- Leave one blank line after `end` before the next step. Keep block bodies
+  tight, with no blank line after `then`, `do` or `else`, or before `elseif`,
+  `else`, `end` or `until`.
+
+### Documentation
+
+- Use only section banners and `---` documentation. Describe what the helper
+  does. Keep rationale, test results and change history out of the file.
+- Put the function summary below any `@class` and `@field` block, directly
+  above the function annotations. Avoid quote characters (`"` and `'`) in
+  all doc lines and omit the final full stop. Reword possessives using
+  phrases such as `the name of the board`.
+- Document every parameter and return value. Align descriptions within each
+  block. Spell out defaults, timeout units and the meanings of `nil` and `0`
+  where they affect behaviour.
+- Give each supported shorter call its own `@overload`. Keep parameter order
+  and types accurate. Omit the full signature and avoid `?` inside `fun(...)`.
+
+### Waits
+
+- Give each waiting helper a `timeout` with a documented default and unit.
+  Use one real-time deadline across its steps and retries. Return the
+  documented failure value when time runs out.
+- Never rely on a game or plugin state alone to end a wait. The only exception
+  is an unlimited wait the user selects through a documented setting, as
+  described in section 1.
+
+### Returns and logging
+
+- Before building a slash command, reject missing or blank names and names
+  containing control characters. For commands that reserve `all`, such as
+  `/snd stop`, reject it regardless of case or surrounding whitespace.
+- Preserve each helper's return contract. A boolean helper can return `false`
+  directly. A helper such as `StartCollection` can return `false, "reason"`
+  directly so the caller can report the reason once with its own prefix.
+  The script reporting rules in sections 4 and 5 apply to the caller.
+- Use `LogDebug("[MoLib] Function: ...")` for internal diagnostics. Use the
+  exact function name, omit trailing punctuation and use `->` for results.
+  Keep caller-facing progress logs with the supplied script prefix.
+
+### Handoff
+
+- Append new parameters as optional arguments and preserve existing defaults.
+  Before changing a return value or default, search `New/` for every caller,
+  check how each handles the change and list affected scripts in the handoff.
+- Check MoLib links in `Audit.md` after line numbers move.
+- Keep each MoLib fix commit to one audit finding. Commit formatting changes
+  separately.
 - Scripts load MoLib from Forgejo. Ship a MoLib change in the same push as the
   scripts that need it, then refresh the SND dependency cache
   (`SomethingNeedDoing\cache\dependencies\`) before testing in game.
@@ -293,12 +342,11 @@ end
   the entry when it is resolved. Pending in-game checks stay as one short line.
   Review history and test results go in chat, not in the file. Write it as
   UTF-8 with LF line endings.
-- **Commits:** the subject starts with the emoji for its type, then the
-  conventional type and scope:
-  `🐛 fix(weeklies): ...`, `♻️ refactor(molib): ...`, `✨ feat(...)`,
-  `🎨 style(...)`, `🧹 chore(...)`, `🔖 chore(...)` for releases. Copy from
-  `git log --format=%s` if unsure. Check other agents' commits for the prefix
-  before pushing.
+- **Commits** start with the emoji for the change, followed by the conventional
+  type and scope. Examples include `🐛 fix(weeklies): ...`, `♻️ refactor(molib): ...`,
+  `✨ feat(...)`, `🎨 style(...)`, `📝 docs(agents): ...` and `🧹 chore(...)`.
+  Use `🔖 chore(...)` for releases. If unsure, run `git log --format=%s`.
+  Check other agents' commit prefixes before pushing.
 - Work on one script (or one script pair) at a time. Finish it, get it reviewed
   and committed, and move on to the next only when the user says so.
 - Commit and push only when the user asks. One script (or one script pair) per
@@ -321,3 +369,12 @@ end
 - [ ] Paired scripts still match each other.
 - [ ] Your test harness passes, and the in-game checks you could not run are
       listed in the Audit.md entry.
+
+### MoLib checklist
+
+- [ ] Verify deadlines and timeout results for changed waits, including any
+      user-selected unlimited mode.
+- [ ] Check caller compatibility, list affected scripts for changed returns
+      or defaults, and verify MoLib links in `Audit.md`.
+- [ ] After pushing MoLib, refresh the SND dependency cache before testing
+      in game.
