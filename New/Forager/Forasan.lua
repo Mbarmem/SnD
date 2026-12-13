@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
-description: Forasan - Script for Looping GBR and Artisan
+version: 2.1.2
+description: Forasan - Alternate GatherBuddy Reborn gathering with an Artisan list in the FC workshop.
 plugin_dependencies:
 - Artisan
 - GatherBuddyReborn
@@ -14,7 +14,12 @@ dependencies:
   type: unknown
 configs:
   ArtisanList:
-    description: Id of Artisan list
+    description: Numeric ID of the Artisan list to run in the FC workshop. Required.
+    default: ""
+  CraftTimeoutMinutes:
+    description: Maximum minutes to wait for the list and crafting to finish. Set 0 for no limit.
+    default: 180
+    min: 0
 
 [[End Metadata]]
 --]=====]
@@ -25,222 +30,386 @@ configs:
 --    General    --
 -------------------
 
-ArtisanList   = Config.Get("ArtisanList")
-LogPrefix     = "[Forasan]"
+ArtisanList         = Config.Get("ArtisanList")
+CraftTimeoutMinutes = Config.Get("CraftTimeoutMinutes")
+LogPrefix           = "[Forasan]"
+
+----------------------------
+--    State Management    --
+----------------------------
+
+GatheringStarted = false
+GatheringPaused  = false
+TravelStarted    = false
+ListRetryAt      = nil
+WorkshopHandled  = false
 
 --============================ CONSTANT ==========================--
 
-----------------
---    Zone    --
-----------------
+-------------------
+--    Timings    --
+-------------------
 
-Zones = {
-    FreeCompany = 342
-}
+LoadTimeout    = 90
+StartTimeout   = 20
+RetryDelay     = 15
+ToggleTimeout  = 10
+MountedTimeout = 300
+IdleTimeout    = 10
+SettleSeconds  = 2
+PollSeconds    = 1
+StartPoll      = 0.2
+
+---------------
+--    Run    --
+---------------
+
+WorkshopZone    = 342
+MovementLimit   = 0.5
+GatheringStatus = "GatherBuddyReborn.IsAutoGatherEnabled"
+ArtisanListType = "System.Collections.Generic.Dictionary`2[System.Int32,System.String]"
 
 --=========================== FUNCTIONS ==========================--
 
 -------------------
---    Utility    --
+--    Cleanup    --
 -------------------
 
-function PlayerAvailable()
-    return Entity ~= nil
-        and Entity.Player ~= nil
-        and Entity.Player.Position ~= nil
-        and Player.Available
-        and not LifestreamIsBusy()
-end
-
-function SafeGetPos()
-    if not PlayerAvailable() then
-        return nil
+function OnCleanup()
+    if TravelStarted then
+        TravelStarted = false
+        if LifestreamIsBusy() then
+            LifestreamAbort()
+        end
     end
 
-    local currentPos = Entity.Player.Position
-    if currentPos.X == nil or currentPos.Y == nil or currentPos.Z == nil then
-        return nil
+    if GatheringStarted then
+        GatheringStarted = false
+        Execute("/gbr auto off")
+    elseif GatheringPaused and not ArtisanBusy() then
+        GatheringPaused = false
+        Execute("/gbr auto on")
     end
-
-    return currentPos
 end
 
-function SafeIsMounted()
-    if not PlayerAvailable() then
+-------------------
+--    Prepare    --
+-------------------
+
+function PrepareForasan()
+    local id = tostring(ArtisanList or ""):match("^%s*(%d+)%s*$")
+    if not id or tonumber(id) < 1 or tonumber(id) > 2147483647 then
+        Echo(string.format("Set ArtisanList to a valid Artisan list ID..!!"), LogPrefix)
+        LogInfo(string.format("%s Set ArtisanList to a valid Artisan list ID..!!", LogPrefix))
         return false
     end
 
-    return IsMounted()
-end
-
-function SafeIsGathering()
-    if not PlayerAvailable() then
+    ArtisanList         = tonumber(id)
+    CraftTimeoutMinutes = tonumber(CraftTimeoutMinutes)
+    if not CraftTimeoutMinutes or CraftTimeoutMinutes < 0 then
+        Echo(string.format("Set CraftTimeoutMinutes to zero or more..!!"), LogPrefix)
+        LogInfo(string.format("%s Set CraftTimeoutMinutes to zero or more..!!", LogPrefix))
         return false
     end
 
-    return IsGathering()
+    if not TravelWithRetry or not LifestreamAbort or not CallIpc then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    local lists = CallIpc("Artisan.GetLists", { ArtisanListType })
+    if lists and not lists:ContainsKey(ArtisanList) then
+        Echo(string.format("Artisan list %d does not exist. Check ArtisanList..!!", ArtisanList), LogPrefix)
+        LogInfo(string.format("%s Artisan list %d does not exist. Check ArtisanList..!!", LogPrefix, ArtisanList))
+        return false
+    end
+
+    if not lists then
+        LogInfo(string.format("%s Could not check Artisan list %d. Waiting for confirmation on start..!!", LogPrefix, ArtisanList))
+    end
+
+    if CallIpc(GatheringStatus, { "bool" }) == nil then
+        Echo(string.format("Check that GatherBuddy Reborn is available..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that GatherBuddy Reborn is available..!!", LogPrefix))
+        return false
+    end
+
+    if ArtisanBusy() or IsAddonReady("RecipeNote") then
+        Echo(string.format("Finish crafting and close the crafting log before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish crafting and close the crafting log before starting..!!", LogPrefix))
+        return false
+    end
+
+    return true
 end
 
-function MovedEnough(a, b)
-    return (math.abs(a.X - b.X) > 0.5)
-        or (math.abs(a.Y - b.Y) > 0.5)
-        or (math.abs(a.Z - b.Z) > 0.5)
-end
+---------------------
+--    Gathering    --
+---------------------
 
-function CheckIdleWindow(startPos)
-    local invalidReads = 0
-    local window = 10
+function SetGathering(enabled)
+    local active = CallIpc(GatheringStatus, { "bool" })
+    if active == enabled then
+        if enabled then
+            GatheringPaused = false
+        end
+        return true
+    end
 
-    for i = 1, window do
-        Wait(1)
-
-        if not PlayerAvailable() then
-            LogInfo(string.format("%s Player context lost at t=%ds → aborting idle check.", LogPrefix, i))
-            return false
+    if active ~= nil then
+        if enabled then
+            GatheringStarted = not GatheringPaused
+            GatheringPaused  = false
+            Execute("/gbr auto on")
+        else
+            GatheringPaused  = not GatheringStarted
+            GatheringStarted = false
+            Execute("/gbr auto off")
         end
 
-        local currentPos = SafeGetPos()
-        if not currentPos then
-            invalidReads = invalidReads + 1
-            LogInfo(string.format("%s Invalid currentPos at t=%ds (%d/3).", LogPrefix, i, invalidReads))
+        local deadline = os.time() + ToggleTimeout
+        repeat
+            Wait(StartPoll)
+            if CallIpc(GatheringStatus, { "bool" }) == enabled then
+                return true
+            end
+        until os.time() >= deadline
+    end
 
-            if invalidReads >= 3 then
-                LogInfo(string.format("%s Too many invalid reads → aborting idle check.", LogPrefix))
+    Echo(string.format("Could not confirm the GatherBuddy Reborn auto-gather setting..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not confirm the GatherBuddy Reborn auto-gather setting..!!", LogPrefix))
+    return false
+end
+
+function TravelToInn()
+    TravelStarted = true
+    local arrived = MoveToInn()
+    TravelStarted = false
+    return arrived
+end
+
+function RecoverMount()
+    if CallIpc(GatheringStatus, { "bool" }) ~= true or not IsMounted() then
+        return true
+    end
+
+    if not SetGathering(false) then
+        return false
+    end
+
+    if not TravelWithRetry("Inn", IsInInn, LogPrefix, { travel = TravelToInn }) then
+        Echo(string.format("Could not confirm arrival at the inn..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm arrival at the inn..!!", LogPrefix))
+        return false
+    end
+
+    return SetGathering(true)
+end
+
+function LeftWorkshop()
+    return not IsBetweenAreas() and IsPlayerAvailable() and GetZoneID() > 0 and not IsInZone(WorkshopZone)
+end
+
+function ResumeGathering()
+    if not SetGathering(true) then
+        return false
+    end
+
+    local deadline = os.time() + LoadTimeout
+    repeat
+        Wait(PollSeconds)
+        if LeftWorkshop() then
+            return true
+        end
+    until os.time() >= deadline
+
+    WorkshopHandled = true
+    LogInfo(string.format("%s Still in the FC workshop. Waiting for GatherBuddy Reborn to leave..!!", LogPrefix))
+    return true
+end
+
+--------------------
+--    Crafting    --
+--------------------
+
+function ListActive()
+    return ArtisanIsListRunning() or ArtisanIsListPaused() or IsCrafting() or IsAddonReady("Synthesis")
+end
+
+function ArtisanBusy()
+    return ListActive() or ArtisanGetEnduranceStatus()
+end
+
+function WaitForCraftEnd()
+    local deadline = CraftTimeoutMinutes > 0 and os.time() + CraftTimeoutMinutes * 60
+    local idleSince
+    while true do
+        if ArtisanBusy() then
+            idleSince = nil
+        else
+            idleSince = idleSince or os.time()
+            if os.time() - idleSince >= SettleSeconds then
+                return true
+            end
+        end
+
+        if deadline and os.time() >= deadline then
+            Echo(string.format("Artisan list %d timed out. Check crafting before resuming gathering..!!", ArtisanList), LogPrefix)
+            LogInfo(string.format("%s Artisan list %d timed out. Check crafting before resuming gathering..!!", LogPrefix, ArtisanList))
+            return false
+        end
+        Wait(PollSeconds)
+    end
+end
+
+function FinishArtisanList()
+    ListRetryAt = nil
+    LogInfo(string.format("%s Artisan list %d started..!!", LogPrefix, ArtisanList))
+    if not WaitForCraftEnd() then
+        return false
+    end
+
+    if IsAddonReady("RecipeNote") then
+        Execute("/callback RecipeNote true -1")
+    end
+
+    local readyBy = os.time() + LoadTimeout
+    while IsAddonReady("RecipeNote") and os.time() < readyBy do
+        Wait(StartPoll)
+    end
+
+    if IsAddonReady("RecipeNote") or not WaitForPlayer(math.max(0, readyBy - os.time())) or ArtisanBusy() then
+        Echo(string.format("Player unavailable after crafting..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable after crafting..!!", LogPrefix))
+        return false
+    end
+
+    LogInfo(string.format("%s Crafting finished. Resuming gathering..!!", LogPrefix))
+    return ResumeGathering()
+end
+
+function RunArtisanList()
+    if not SetGathering(false) then
+        return false
+    end
+
+    local ready = WaitForPlayer(LoadTimeout)
+    if ListRetryAt and ListActive() then
+        return FinishArtisanList()
+    end
+
+    if not ready or not IsInZone(WorkshopZone) or IsBetweenAreas() or LifestreamIsBusy() or IsGathering() or IsPlayerCasting() or IsBoundByDuty() or IsInDutyQueue() or IsDead() or IsInCombat() then
+        Echo(string.format("Player unavailable in the FC workshop..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable in the FC workshop..!!", LogPrefix))
+        return false
+    end
+
+    if ArtisanBusy() or IsAddonReady("RecipeNote") then
+        Echo(string.format("Artisan or the crafting log is already active..!!"), LogPrefix)
+        LogInfo(string.format("%s Artisan or the crafting log is already active..!!", LogPrefix))
+        return false
+    end
+
+    Execute(string.format("/artisan lists %d start", ArtisanList))
+    local deadline = os.time() + StartTimeout
+    while not ListActive() do
+        if os.time() >= deadline then
+            if not ListRetryAt then
+                Echo(string.format("Artisan list %d did not start. Retrying in %d seconds..!!", ArtisanList, RetryDelay), LogPrefix)
+                LogInfo(string.format("%s Artisan list %d did not start. Retrying in %d seconds..!!", LogPrefix, ArtisanList, RetryDelay))
+            end
+            ListRetryAt = os.time() + RetryDelay
+            return true
+        end
+        Wait(StartPoll)
+    end
+
+    return FinishArtisanList()
+end
+
+----------------
+--    Idle    --
+----------------
+
+function CanMonitor()
+    return IsPlayerAvailable() and not IsBetweenAreas() and not LifestreamIsBusy() and not IsDead() and not IsInCombat() and not IsBoundByDuty() and not IsInDutyQueue() and not IsGathering() and not IsPlayerCasting() and not ArtisanBusy()
+end
+
+function CheckIdle()
+    local start = GetPlayerPosition()
+    if not start or not start.X or not start.Y or not start.Z then
+        return
+    end
+
+    local origin   = { X = start.X, Y = start.Y, Z = start.Z }
+    local zone     = GetZoneID()
+    local deadline = os.time() + IdleTimeout
+    repeat
+        Wait(PollSeconds)
+        if not CanMonitor() or IsMounted() or IsJumping() or not IsInZone(zone) then
+            return
+        end
+
+        local position = GetPlayerPosition()
+        if not position or not position.X or not position.Y or not position.Z or GetDistance(origin, position) > MovementLimit then
+            return
+        end
+    until os.time() >= deadline
+
+    ExecuteGeneralAction(CharacterAction.GeneralActions.jump)
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunForasan()
+    if not PrepareForasan() then
+        return false
+    end
+
+    local mountedSince
+    while true do
+        if WorkshopHandled and LeftWorkshop() then
+            WorkshopHandled = false
+        end
+
+        if ListRetryAt and ListActive() then
+            if not FinishArtisanList() then
                 return false
             end
-
-        elseif MovedEnough(startPos, currentPos) then
-            LogInfo(string.format("%s Player moved after %ds → cancelling idle check.", LogPrefix, i))
-            return false
+        elseif ListRetryAt and LeftWorkshop() then
+            ListRetryAt = nil
+            if GatheringPaused and not SetGathering(true) then
+                return false
+            end
+        elseif not CanMonitor() then
+            mountedSince = nil
+        elseif IsInZone(WorkshopZone) then
+            mountedSince = nil
+            if not WorkshopHandled and (not ListRetryAt or os.time() >= ListRetryAt) and not RunArtisanList() then
+                return false
+            end
+        elseif IsMounted() then
+            mountedSince = mountedSince or os.time()
+            if os.time() - mountedSince >= MountedTimeout then
+                mountedSince = nil
+                if not RecoverMount() then
+                    return false
+                end
+            end
+        else
+            mountedSince = nil
+            CheckIdle()
         end
-    end
 
-    return true, window
+        Wait(ListRetryAt and StartPoll or PollSeconds)
+    end
 end
 
 --=========================== EXECUTION ==========================--
 
-MountedStartTime = nil
-
-::MainLoop::
-
-while true do
-    local available = PlayerAvailable()
-
-    if IsInZone(Zones.FreeCompany) and available then
-        LogInfo(string.format("%s Entered zone %d with player available → executing artisan start.", LogPrefix, Zones.FreeCompany))
-        MountedStartTime = nil
-        Execute(string.format("/artisan lists %s start", ArtisanList))
-
-        local startClock = os.clock()
-        local started = false
-        repeat
-            Wait(1)
-            if ArtisanIsListRunning() then
-                started = true
-                break
-            end
-        until (os.clock() - startClock) > 20
-
-        if not started then
-            LogInfo(string.format("%s Artisan list did not start within 20s → resuming idle loop.", LogPrefix))
-        else
-            LogInfo(string.format("%s Artisan list is running → moving to post-loop handling.", LogPrefix))
-            break
-        end
-    end
-
-    if not available then
-        LogInfo(string.format("%s Idle check skipped → Player not available (zoning/loading?).", LogPrefix))
-        MountedStartTime = nil
-        Wait(1)
-
-    elseif SafeIsMounted() then
-        if MountedStartTime == nil then
-            MountedStartTime = os.clock()
-        end
-
-        local mountedDur = os.clock() - MountedStartTime
-        LogInfo(string.format("%s Player is mounted (%.0fs).", LogPrefix, mountedDur))
-
-        if mountedDur >= 300 then
-            if not LifestreamIsBusy() and PlayerAvailable() and not SafeIsGathering() then
-                LogInfo(string.format("%s Mounted for 5 minutes → using Teleport('Inn').", LogPrefix))
-                Execute("/gbr auto off")
-                Wait(1)
-                Teleport("Inn")
-                repeat
-                    Wait(1)
-                until PlayerAvailable()
-                MountedStartTime = nil
-                Execute("/gbr auto on")
-            else
-                LogInfo(string.format("%s Mounted ≥5m but player busy/unavailable → postponing Teleport.", LogPrefix))
-            end
-        end
-
-        Wait(1)
-
-    elseif SafeIsGathering() then
-        LogInfo(string.format("%s Skipping check → Player is gathering.", LogPrefix))
-        MountedStartTime = nil
-        Wait(1)
-
-    else
-        local startPos = SafeGetPos()
-        if not startPos then
-            LogInfo(string.format("%s Idle check skipped → Invalid start position.", LogPrefix))
-            MountedStartTime = nil
-            Wait(1)
-        else
-            LogInfo(string.format("%s Idle check started. Monitoring player position...", LogPrefix))
-            local idle, window = CheckIdleWindow(startPos)
-
-            if idle then
-                if not SafeIsGathering() and PlayerAvailable() and not IsPlayerCasting() then
-                    LogInfo(string.format("%s Player idle for %ds → executing Jump action.", LogPrefix, window))
-                    Actions.ExecuteGeneralAction(CharacterAction.GeneralActions.jump)
-                else
-                    LogInfo(string.format("%s Player idle but currently gathering/unavailable → skipping Jump.", LogPrefix))
-                end
-            end
-            MountedStartTime = nil
-        end
-    end
-
-    Wait(1)
-end
-
-if ArtisanIsListRunning() then
-    Wait(1)
-    local artisanTimeout = os.clock()
-
-    repeat
-        Wait(1)
-        if ArtisanIsListRunning() or IsCrafting() then
-            LogInfo(string.format("%s Crafting detected → waiting until it finishes.", LogPrefix))
-            while ArtisanIsListRunning() or IsCrafting() do
-                Wait(1)
-            end
-            LogInfo(string.format("%s Crafting finished → proceeding to GBR.", LogPrefix))
-            break
-        else
-            LogInfo(string.format("%s Waiting for crafting to start... %ds elapsed", LogPrefix, math.floor(os.clock() - artisanTimeout)))
-        end
-    until (os.clock() - artisanTimeout) > 20
-
-    if not IsCrafting() then
-        LogInfo(string.format("%s Done Crafting → closing addons and resuming.", LogPrefix))
-        Wait(1)
-        CloseAddons()
-        WaitForPlayer()
-    end
-
-    Execute("/gbr auto on")
-    LogInfo(string.format("%s Activated GBR auto → returning to main loop.", LogPrefix))
-    Wait(3)
-    WaitForTeleport()
-    goto MainLoop
-end
+RunForasan()
 
 --============================== END =============================--
