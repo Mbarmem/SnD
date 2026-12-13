@@ -4218,53 +4218,140 @@ end
 --    Retainers    --
 --=================--
 
---- Assigns ventures to waiting retainers when AutoRetainer is enabled
---- @param doAutoRetainers boolean?    [optional] whether to process retainers (default false)
---- @return nil
---- @overload fun(): nil
-function DoAR(doAutoRetainers)
-    doAutoRetainers = doAutoRetainers or false
-
-    if ARRetainersWaitingToBeProcessed() and doAutoRetainers then
-        LogDebug("[MoLib] DoAR: assigning ventures to retainers")
-        MoveToTarget("Summoning Bell", 3)
-        Wait(1)
-        Interact("Summoning Bell")
-
-        while ARRetainersWaitingToBeProcessed() do
-            Wait(1)
-        end
-
-        WaitForAR(doAutoRetainers)
-    elseif not doAutoRetainers then
-        LogDebug("[MoLib] DoAR: AutoRetainer is disabled")
-    else
-        LogDebug("[MoLib] DoAR: no retainers currently need venture assignment")
+--- Processes waiting retainers and waits for the summoning bell to clear
+--- @param doAutoRetainers boolean?    [optional] nil or false skips processing without touching the UI
+--- @param timeout number?             [optional] seconds for the entire visit (default 300), nonpositive values fail when enabled
+--- @return boolean success            true if skipped or complete, false on failure or timeout
+--- @overload fun(): boolean
+--- @overload fun(doAutoRetainers: boolean): boolean
+function DoAR(doAutoRetainers, timeout)
+    if not doAutoRetainers then
+        return true
     end
 
-    CloseAddons()
-    ClearTarget()
+    timeout = timeout or 300
+    if timeout <= 0 or not HasPlugin("AutoRetainer") then
+        LogDebug("[MoLib] DoAR: no time available or AutoRetainer unavailable")
+        return false
+    end
+
+    local deadline = os.time() + timeout
+
+    local function sessionActive()
+        return ARIsBusy() ~= false or IsOccupiedSummoningBell() or IsAddonReady("RetainerList")
+    end
+
+    if sessionActive() then
+        LogDebug("[MoLib] DoAR: summoning bell or AutoRetainer unavailable")
+        return false
+    end
+
+    local pending = ARRetainersWaitingToBeProcessed()
+    if pending == nil then
+        LogDebug("[MoLib] DoAR: retainer status unavailable")
+        return false
+    end
+
+    if not pending then
+        return true
+    end
+
+    local name      = "Summoning Bell"
+    local hadTarget = HasTarget(name)
+    local targetBy  = math.min(deadline, os.time() + 2)
+    while not HasTarget(name) and os.time() < targetBy do
+        if Target(name, 1, 0.1, false) then
+            break
+        end
+
+        Wait(0.1)
+    end
+
+    if not HasTarget(name) then
+        LogDebug("[MoLib] DoAR: could not target the summoning bell")
+        return false
+    end
+
+    local bellId   = Entity.Target.EntityId
+    local position = Entity.Target.Position
+
+    local function finish(success)
+        if not hadTarget and HasTarget(name, false, bellId) then
+            ClearTarget()
+        end
+
+        return success
+    end
+
+    if not position or not MoveTo(position.X, position.Y, position.Z, 3, false, math.min(120, deadline - os.time())) then
+        LogDebug("[MoLib] DoAR: could not reach the summoning bell")
+        return finish(false)
+    end
+
+    if os.time() >= deadline or not HasTarget(name, false, bellId) or not IsPlayerAvailable() or sessionActive() then
+        LogDebug("[MoLib] DoAR: summoning bell unavailable before interaction")
+        return finish(false)
+    end
+
+    Entity.Target:Interact()
+    return finish(WaitForAR(true, deadline - os.time(), true))
 end
 
 --------------------------------------------------------------------
 
---- Waits for AutoRetainer to finish processing waiting retainers
---- @param doAutoRetainers boolean?    [optional] whether to wait for AutoRetainer (default false)
---- @return nil
---- @overload fun(): nil
-function WaitForAR(doAutoRetainers)
-    doAutoRetainers = doAutoRetainers or false
-
-    if not (ARRetainersWaitingToBeProcessed() and doAutoRetainers) then
-        return
+--- Waits for AutoRetainer and the bell to clear, reserving up to three seconds to close an owned idle list
+--- @param doAutoRetainers boolean?    [optional] nil or false skips the wait
+--- @param timeout number?             [optional] seconds to wait (default 300), nonpositive values fail when enabled
+--- @param closeList boolean?          [optional] true only when the caller opened the list (default false)
+--- @return boolean success            true if skipped or ready, false on timeout or missing status
+--- @overload fun(): boolean
+--- @overload fun(doAutoRetainers: boolean): boolean
+--- @overload fun(doAutoRetainers: boolean, timeout: number): boolean
+function WaitForAR(doAutoRetainers, timeout, closeList)
+    if not doAutoRetainers then
+        return true
     end
 
-    LogDebug("[MoLib] WaitForAR: waiting for AutoRetainer to finish")
-    Wait(1)
+    timeout         = timeout or 300
+    local deadline  = os.time() + timeout
+    local cleanupAt = deadline - math.min(3, math.floor(timeout / 2))
+    while os.time() < deadline do
+        if not HasPlugin("AutoRetainer") then
+            LogDebug("[MoLib] WaitForAR: AutoRetainer unavailable")
+            return false
+        end
 
-    while IsOccupiedSummoningBell() do
-        WaitForPlayer()
+        local busy    = ARIsBusy()
+        local pending = ARRetainersWaitingToBeProcessed()
+        if busy == nil or pending == nil then
+            LogDebug("[MoLib] WaitForAR: retainer status unavailable")
+            return false
+        end
+
+        if not busy then
+            if IsAddonReady("RetainerList") then
+                if closeList and (not pending or os.time() >= cleanupAt) then
+                    closeList = false
+                    Execute("/callback RetainerList true -1")
+                    if pending then
+                        LogDebug("[MoLib] WaitForAR: closing the list with ventures still pending")
+                        while os.time() < deadline and (IsAddonReady("RetainerList") or IsOccupiedSummoningBell()) do
+                            Wait(0.1)
+                        end
+
+                        return false
+                    end
+                end
+            elseif not pending and not IsOccupiedSummoningBell() and IsPlayerAvailable() then
+                return true
+            end
+        end
+
+        Wait(0.5)
     end
+
+    LogDebug("[MoLib] WaitForAR: timed out waiting for the summoning bell")
+    return false
 end
 
 --============================ SHEETS ============================--
