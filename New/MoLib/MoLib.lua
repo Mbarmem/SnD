@@ -4095,44 +4095,83 @@ end
 
 --------------------------------------------------------------------
 
---- Attempts to repair gear if any items fall below the repair threshold
---- @param repairThreshold number?    [optional] durability percentage threshold (default 20)
---- @return nil
---- @overload fun(): nil
-function Repair(repairThreshold)
+--- Repairs gear and checks its condition before returning
+--- @param repairThreshold number?    [optional] durability threshold in percent (default 20)
+--- @param timeout number?            [optional] seconds for all steps combined (default 60), nonpositive values fail immediately
+--- @return boolean success           true if gear needs no further repair and the player is ready, false otherwise
+--- @overload fun(): boolean
+--- @overload fun(repairThreshold: number): boolean
+function Repair(repairThreshold, timeout)
     repairThreshold = repairThreshold or 20
+    timeout         = timeout or 60
+
+    local deadline = os.time() + timeout
+
+    if timeout <= 0 or IsAddonReady("Repair") or IsAddonReady("SelectYesno") then
+        LogDebug("[MoLib] Repair: invalid timeout or a repair window or prompt is already open")
+        return false
+    end
+
+    if not WaitForPlayer(timeout) or os.time() >= deadline or IsBetweenAreas() or IsDead() then
+        LogDebug("[MoLib] Repair: player unavailable before repair")
+        return false
+    end
 
     if not NeedsRepair(repairThreshold) then
         LogDebug("[MoLib] Repair: no gear repairs needed")
-        WaitForPlayer()
-        Wait(1)
-        return
+        return true
     end
 
-    LogDebug("[MoLib] Repair: initiating gear repair process")
+    if IsAddonReady("Repair") or IsAddonReady("SelectYesno") then
+        LogDebug("[MoLib] Repair: another window opened while waiting")
+        return false
+    end
 
-    while not IsAddonReady("Repair") do
-        ExecuteGeneralAction(CharacterAction.GeneralActions.repair)
-        Wait(1)
+    ExecuteGeneralAction(CharacterAction.GeneralActions.repair)
+    if not WaitForAddon("Repair", deadline - os.time()) or os.time() >= deadline or IsBetweenAreas() or IsDead() or IsAddonReady("SelectYesno") then
+        LogDebug("[MoLib] Repair: could not open the repair window safely")
+        return false
     end
 
     Execute("/callback Repair true 0")
-    Wait(1)
+    local promptDeadline = math.min(deadline, os.time() + 5)
+    local confirmed      = false
+    local closing        = false
+    while os.time() < deadline do
+        Wait(0.2)
+        if os.time() >= deadline or IsBetweenAreas() or IsDead() then
+            break
+        end
 
-    if IsAddonReady("SelectYesno") then
-        Execute("/callback SelectYesno true 0")
-        Wait(1)
+        local open = IsAddonReady("Repair")
+        if IsAddonReady("SelectYesno") then
+            if not confirmed and open and not closing and os.time() < promptDeadline then
+                confirmed = true
+                Execute("/callback SelectYesno true 0")
+            end
+        elseif not IsOccupied() then
+            if not NeedsRepair(repairThreshold) then
+                if not open and IsPlayerAvailable() then
+                    LogDebug("[MoLib] Repair: gear condition verified")
+                    return true
+                end
+
+                if open and not closing then
+                    closing = true
+                    Execute("/callback Repair true -1")
+                end
+            elseif not open then
+                break
+            end
+        end
     end
 
-    while IsOccupied() do
-        Wait(1)
+    if not closing and not IsBetweenAreas() and not IsDead() and not IsOccupied() and IsAddonReady("Repair") and not IsAddonReady("SelectYesno") then
+        Execute("/callback Repair true -1")
     end
 
-    Wait(1)
-    Execute("/callback Repair true -1")
-    LogDebug("[MoLib] Repair: gear repair process completed")
-    WaitForPlayer()
-    Wait(1)
+    LogDebug("[MoLib] Repair: could not confirm repair and player readiness within the time limit")
+    return false
 end
 
 --============================ MATERIA ===========================--
