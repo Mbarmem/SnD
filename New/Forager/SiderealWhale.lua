@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.1.1
+version: 1.1.2
 description: Forager - SiderealWhale - Unattended Sidereal Whale campaign (Ultima Thule, Limne 3-b)
 plugin_dependencies:
 - AutoHook
@@ -13,7 +13,7 @@ dependencies:
   type: unknown
 configs:
   LeadHours:
-    description: Hours before the whale window to arrive and start pre-farming Phallaina. 3h = 2 attempts, 4h = 3, 5h = 4.
+    description: Hours before the whale window to arrive and start pre-farming Phallaina. Attempts depend on prep time and remaining windows.
     default: 5
     min: 1
     max: 12
@@ -62,6 +62,21 @@ UseIdleTeleport       = Config.Get("UseIdleTeleport")
 TestModeOneCycle      = Config.Get("TestModeOneCycle")
 LogPrefix             = "[SiderealWhale]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+CharacterState = {}
+State          = nil
+Finished       = false
+Moving         = false
+TravelStarted  = false
+HookStarted    = false
+PresetChanged  = false
+PreviousPreset = nil
+NamedPresets   = {}
+IdleRetryAt    = nil
+
 --------------------
 --    Campaign    --
 --------------------
@@ -71,7 +86,6 @@ PhallainaWindowStart = nil
 NextSpotIndex        = 1
 IdleTeleported       = false
 TestCycleDone        = false
-Finished             = false
 
 -------------------
 --    Catches    --
@@ -97,15 +111,13 @@ IntuitionSeconds  = 0
 SessionActive    = false
 SessionEndsAt    = nil
 SessionLabel     = nil
-QuitRequestedAt  = nil
-LastStartAttempt = 0
+LastStartAttempt = nil
+SessionStarted   = false
 
 -------------------
 --    Logging    --
 -------------------
 
-LoggedFirstChat   = false
-LoggedFirstLand   = false
 LastWaitKey       = nil
 LastWaitAt        = 0
 LastSkippedWindow = nil
@@ -113,29 +125,35 @@ LoggedDivergence  = {}
 
 --============================ CONSTANT ==========================--
 
-----------------------------
---    State Management    --
-----------------------------
+-------------------
+--    Timings    --
+-------------------
 
-CharacterState = {}
-
-------------------
---    Timing    --
-------------------
-
+LoadTimeout            = 90
+JobTimeout             = 10
+MoveTimeout            = 120
+PathStartTimeout       = 5
+DismountTimeout        = 10
+QuitTimeout            = 15
+PollSeconds            = 0.2
+ActionDelay            = 1
+RetryDelay             = 5
+TravelRetryDelay       = 15
+PlanningDelay          = 10
+ForecastDelay          = 60
+WeatherOffset          = 60
 EorzeaDaySeconds       = 4200
 WeatherPeriodSeconds   = 1400
 PhallainaWindowLength  = 700
 MinWindowSeconds       = 120
 StartRetrySeconds      = 10
 WaitHeartbeatSeconds   = 300
-ArrivalTolerance       = 3.0
-MountDistanceThreshold = 150
 
 ------------------
 --    Target    --
 ------------------
 
+HookStatus           = "AutoHook.GetPluginState"
 ZoneId               = 960
 ZoneName             = "Ultima Thule"
 Aetheryte            = "Abode of the Ea"
@@ -164,12 +182,12 @@ TrackedFishItemIds = {
     [FishSiderealWhale] = 41412,
 }
 
-CatchMarkers         = { "You land", "You catch", "ilms" }
-ChatterMarkers       = { "AutoHook", "preset", "Preset", "[SiderealWhale]" }
-
 ---------------------
 --    Positions    --
 ---------------------
+
+ArrivalTolerance       = 3.0
+MountDistanceThreshold = 150
 
 BaseSpot = {
     name = "Base (island centre)",
@@ -191,6 +209,163 @@ WhaleSpot = {
 --=========================== FUNCTIONS ==========================--
 
 -------------------
+--    Cleanup    --
+-------------------
+
+function StopMoving()
+    if Moving then
+        Moving = false
+        if PathfindInProgress() or PathIsRunning() then
+            PathStop()
+        end
+    end
+end
+
+function StopFishing()
+    if HookStarted then
+        HookStarted = false
+        SetAutoHookState(false)
+    end
+
+    if SessionActive and LastStartAttempt and (IsFishing() or IsGathering()) then
+        ExecuteAction(CharacterAction.Actions.quitFishing)
+    end
+    SessionActive = false
+
+    if PresetChanged and PreviousPreset ~= nil then
+        PresetChanged = false
+        SetAutoHookPreset(PreviousPreset)
+    end
+end
+
+function OnCleanup()
+    StopMoving()
+    if TravelStarted then
+        TravelStarted = false
+        if LifestreamIsBusy() then
+            LifestreamAbort()
+        end
+    end
+
+    StopFishing()
+end
+
+-------------------
+--    Prepare    --
+-------------------
+
+function ReadHookPreset()
+    local directory = Svc.PluginInterface.ConfigDirectory
+    if not directory or not directory.Parent or not io or not io.open then
+        return nil
+    end
+
+    local file = io.open(tostring(directory.Parent.FullName) .. "/AutoHook.json", "r")
+    if not file then
+        return nil
+    end
+
+    local presets = {}
+    local name, selected
+    for line in file:lines() do
+        local preset = line:match('"PresetName"%s*:%s*"([^"]*)"')
+        if preset then
+            name = preset
+        end
+
+        local id = line:match('"UniqueId"%s*:%s*"([^"]+)"')
+        if name and id then
+            presets[id] = name
+            NamedPresets[name] = true
+            name = nil
+        end
+
+        selected = line:match('"SelectedGuid"%s*:%s*"([^"]*)"')
+        if selected then
+            break
+        end
+    end
+    file:close()
+
+    if selected == "" then
+        return ""
+    end
+    return presets[selected]
+end
+
+function CanPrepareFishing()
+    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and not IsPlayerCasting() and not IsGathering() and not IsFishing() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning()
+end
+
+function HasCoordinates(spot)
+    return spot ~= nil and type(spot.x) == "number" and type(spot.y) == "number" and type(spot.z) == "number"
+end
+
+function ValidateSpots()
+    if not HasCoordinates(BaseSpot) or not HasCoordinates(WhaleSpot) or #PhallainaSpots == 0 then
+        Echo(string.format("Check the base and fishing spot coordinates..!!"), LogPrefix)
+        LogInfo(string.format("%s Check the base and fishing spot coordinates..!!", LogPrefix))
+        return false
+    end
+
+    for index, spot in ipairs(PhallainaSpots) do
+        if not HasCoordinates(spot) then
+            Echo(string.format("Missing coordinates for Phallaina spot %d..!!", index), LogPrefix)
+            LogInfo(string.format("%s Missing coordinates for Phallaina spot %d..!!", LogPrefix, index))
+            return false
+        end
+    end
+    return true
+end
+
+function PrepareSiderealWhale()
+    if not IsOnJob or not TravelWithRetry or not LifestreamAbort or not CallIpc then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareFishing() then
+        Echo(string.format("Finish any duty, queue, gathering or travel before starting SiderealWhale..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish any duty, queue, gathering or travel before starting SiderealWhale..!!", LogPrefix))
+        return false
+    end
+
+    if CallIpc(HookStatus, { "bool" }) ~= false then
+        Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that AutoHook is available and switched off..!!", LogPrefix))
+        return false
+    end
+
+    PreviousPreset = ReadHookPreset()
+    if not PreviousPreset then
+        Echo(string.format("Could not read the current AutoHook preset..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not read the current AutoHook preset..!!", LogPrefix))
+        return false
+    end
+
+    if not ValidateSpots() then
+        return false
+    end
+
+    for _, name in ipairs({ PresetPrepJail, PresetPerfectJail }) do
+        if not NamedPresets[name] and (name == PresetPrepJail or not TestModeOneCycle) then
+            Echo(string.format("Missing AutoHook preset %s..!!", name), LogPrefix)
+            LogInfo(string.format("%s Missing AutoHook preset %s..!!", LogPrefix, name))
+            return false
+        end
+    end
+
+    if not SwitchJob("Fisher", JobTimeout) then
+        Echo(string.format("Could not switch to Fisher. Check your gearset..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not switch to Fisher. Check your gearset..!!", LogPrefix))
+        return false
+    end
+
+    return true
+end
+
+-------------------
 --    Utility    --
 -------------------
 
@@ -201,14 +376,14 @@ function LogWait(key, message, ...)
     end
     LastWaitKey = key
     LastWaitAt  = now
-    LogInfo(string.format(message, ...))
+    LogDebug(string.format(message, ...))
 end
 
 function ChangeState(newState, label)
     LastWaitKey = nil
     LastWaitAt  = 0
     State = newState
-    LogInfo(string.format("%s State Changed -> %s", LogPrefix, label))
+    LogDebug(string.format("%s State -> %s..!!", LogPrefix, label))
 end
 
 function FormatDuration(seconds)
@@ -228,6 +403,24 @@ end
 --    Catch counting    --
 --------------------------
 
+function ReportConsumables()
+    local baitCount    = GetItemCount(BaitItemId)
+    local cordialCount = GetItemCount(CordialItemId)
+    local freeSlots    = GetInventoryFreeSlotCount()
+
+    LogInfo(string.format("%s Supplies: Stardust x%d, Hi-Cordial x%d, %d free inventory slots..!!", LogPrefix, baitCount, cordialCount, freeSlots))
+
+    if baitCount <= 0 then
+        LogInfo(string.format("%s WARNING: no Stardust - every preset in the chain force-swaps to it..!!", LogPrefix))
+    end
+    if cordialCount <= 0 then
+        LogInfo(string.format("%s WARNING: no Hi-Cordial - Patience and Chum will stall on GP..!!", LogPrefix))
+    end
+    if freeSlots < MinInventoryFreeSlots then
+        LogInfo(string.format("%s WARNING: only %d free inventory slots (want %d) - catches may not register..!!", LogPrefix, freeSlots, MinInventoryFreeSlots))
+    end
+end
+
 function GetTotalItemCount(itemId)
     local normal = Inventory.GetItemCount(itemId) or 0
     local hq     = Inventory.GetHqItemCount(itemId) or 0
@@ -243,7 +436,7 @@ function CaptureCatchBaseline()
     for name, itemId in pairs(TrackedFishItemIds) do
         ChatCatches[name]   = 0
         BaselineItems[name] = GetTotalItemCount(itemId)
-        LogInfo(string.format("%s Catch baseline: %s x%d in inventory.", LogPrefix, name, BaselineItems[name]))
+        LogInfo(string.format("%s Catch baseline: %s x%d in inventory..!!", LogPrefix, name, BaselineItems[name]))
     end
 end
 
@@ -272,7 +465,7 @@ function ReportCatchSignalDivergence()
             local delta = math.max(0, GetTotalItemCount(itemId) - base)
             if chat ~= delta then
                 LoggedDivergence[name] = true
-                LogInfo(string.format("%s NOTE: %s catch signals disagree - chat saw %d, inventory saw %d. Using the higher.", LogPrefix, name, chat, delta))
+                LogInfo(string.format("%s NOTE: %s catch signals disagree - chat saw %d, inventory saw %d. Using the higher..!!", LogPrefix, name, chat, delta))
             end
         end
     end
@@ -290,12 +483,12 @@ function TrackIntuition()
     if active then
         IntuitionGainedAt = os.time()
         IntuitionCycles   = IntuitionCycles + 1
-        LogInfo(string.format("%s Fisher's Intuition GAINED (cycle %d). E.B.E.-9318 caught so far: %d.", LogPrefix, IntuitionCycles, GetCatchTotal(FishEBE)))
+        LogInfo(string.format("%s Fisher's Intuition GAINED (cycle %d). E.B.E.-9318 caught so far: %d..!!", LogPrefix, IntuitionCycles, GetCatchTotal(FishEBE)))
     else
         local held = IntuitionGainedAt and (os.time() - IntuitionGainedAt) or 0
         IntuitionSeconds  = IntuitionSeconds + held
         IntuitionGainedAt = nil
-        LogInfo(string.format("%s Fisher's Intuition EXPIRED after %s.", LogPrefix, FormatDuration(held)))
+        LogInfo(string.format("%s Fisher's Intuition EXPIRED after %s..!!", LogPrefix, FormatDuration(held)))
     end
 end
 
@@ -338,8 +531,8 @@ function GetNextPhallainaWindowStart(fromUnix, minRemaining)
 end
 
 function IsWhaleWindowStart(periodStart)
-    local current  = GetCurrentWeatherId(ZoneId, periodStart + 60)
-    local previous = GetCurrentWeatherId(ZoneId, periodStart - 60)
+    local current  = GetCurrentWeatherId(ZoneId, periodStart + WeatherOffset)
+    local previous = GetCurrentWeatherId(ZoneId, periodStart - WeatherOffset)
     return current == WeatherAstromagnetic and previous == WeatherUmbralWind
 end
 
@@ -366,131 +559,97 @@ function GetPlannedAttemptCount()
     return math.max(0, math.min(usable, #PhallainaSpots))
 end
 
---------------------
---    Movement    --
---------------------
+----------------
+--    Move    --
+----------------
 
-function HasCoordinates(spot)
-    return spot ~= nil
-        and type(spot.x) == "number"
-        and type(spot.y) == "number"
-        and type(spot.z) == "number"
+function TravelToFish(destination)
+    TravelStarted = true
+    local arrived = Teleport(destination)
+    TravelStarted = false
+    return arrived
 end
 
-function MoveToBase()
-    if not HasCoordinates(BaseSpot) then
-        LogInfo(string.format("%s WARNING: base has no coordinates.", LogPrefix))
+function ParkWhileIdle()
+    if not UseIdleTeleport or IdleTeleported or not CanPrepareFishing() or (IdleRetryAt and os.time() < IdleRetryAt) then
+        return
+    end
+
+    if TravelToFish("auto") then
+        IdleTeleported = true
+    else
+        IdleRetryAt = os.time() + TravelRetryDelay
+        LogDebug(string.format("%s Could not confirm travel to the idle destination..!!", LogPrefix))
+    end
+end
+
+function AtFishingZone()
+    return IsInZone(ZoneId) and not IsBetweenAreas() and not IsDead() and not IsInCombat() and not IsBoundByDuty() and not IsInDutyQueue()
+end
+
+function MoveToPoint(x, y, z, fly)
+    if not WaitForPlayer(LoadTimeout) or not AtFishingZone() or not CanPrepareFishing() then
         return false
     end
 
-    WaitForNavMesh()
-
-    local playerPos = GetPlayerPosition()
-    local target    = Vector3(BaseSpot.x, BaseSpot.y, BaseSpot.z)
-    local distance  = playerPos and GetDistance(playerPos, target) or math.huge
-
-    if distance <= ArrivalTolerance then
+    if GetDistanceToPoint(x, y, z) <= ArrivalTolerance then
         return true
     end
 
-    if distance > MountDistanceThreshold and CanMount() then
-        Mount()
-        Wait(0.3)
-        local fly = CanFly()
-        LogInfo(string.format("%s %s to %s (%.1f, %.1f), %.0fy away.", LogPrefix, fly and "Flying" or "Riding", BaseSpot.name, BaseSpot.x, BaseSpot.z, distance))
-        MoveTo(BaseSpot.x, BaseSpot.y, BaseSpot.z, 0, fly)
-        while IsMounted() do
-            Dismount()
-            Wait(1)
+    local started  = os.time()
+    local deadline = started + MoveTimeout
+    Moving = true
+    PathfindAndMoveTo(x, y, z, fly)
+    while os.time() < deadline and AtFishingZone() do
+        Wait(PollSeconds)
+        if GetDistanceToPoint(x, y, z) <= ArrivalTolerance then
+            break
         end
-    else
-        LogInfo(string.format("%s Walking to %s (%.1f, %.1f), %.0fy away.", LogPrefix, BaseSpot.name, BaseSpot.x, BaseSpot.z, distance))
-        MoveTo(BaseSpot.x, BaseSpot.y, BaseSpot.z)
+
+        if os.time() >= started + PathStartTimeout and not PathfindInProgress() and not PathIsRunning() then
+            break
+        end
     end
 
-    Wait(0.3)
-
-    local landedPos = GetPlayerPosition()
-    if not landedPos or GetDistance(landedPos, target) > ArrivalTolerance then
-        LogInfo(string.format("%s Failed to reach %s.", LogPrefix, BaseSpot.name))
-        return false
-    end
-
-    return true
+    StopMoving()
+    return AtFishingZone() and GetDistanceToPoint(x, y, z) <= ArrivalTolerance
 end
 
-function MoveToCastingSpot(spot)
-    if not HasCoordinates(spot) then
-        LogInfo(string.format("%s WARNING: %s has no coordinates - cannot move there.", LogPrefix, tostring(spot and spot.name)))
-        return false
-    end
-
-    WaitForNavMesh()
-
-    local target = Vector3(spot.x, spot.y, spot.z)
-    LogInfo(string.format("%s Walking out to %s (%.1f, %.1f).", LogPrefix, spot.name, spot.x, spot.z))
-
+function DismountAtSpot()
+    local deadline = os.time() + DismountTimeout
     while IsMounted() do
-        Dismount()
-        Wait(1)
-    end
-
-    MoveTo(spot.x, spot.y, spot.z)
-    Wait(0.3)
-
-    local arrivedPos = GetPlayerPosition()
-    if not arrivedPos or GetDistance(arrivedPos, target) > ArrivalTolerance then
-        LogInfo(string.format("%s Failed to reach %s.", LogPrefix, spot.name))
-        return false
-    end
-
-    return true
-end
-
----------------------
---    Prechecks    --
----------------------
-
-function ValidateSpots()
-    local problems = {}
-
-    if not HasCoordinates(BaseSpot) then
-        table.insert(problems, "BaseSpot")
-    end
-    for index, spot in ipairs(PhallainaSpots) do
-        if not HasCoordinates(spot) then
-            table.insert(problems, string.format("PhallainaSpots[%d]", index))
+        if os.time() >= deadline or not AtFishingZone() then
+            return false
         end
+        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
+        Wait(ActionDelay)
     end
-    if not HasCoordinates(WhaleSpot) then
-        table.insert(problems, "WhaleSpot")
-    end
-
-    if #problems > 0 then
-        LogInfo(string.format("%s Cannot run: missing coordinates for %s.", LogPrefix, table.concat(problems, ", ")))
-        LogInfo(string.format("%s Capture them with BigFishCoordCapture.lua at %s and fill in the tables at the top of this script.", LogPrefix, SpotName))
-        return false
-    end
-
     return true
 end
 
-function ReportConsumables()
-    local baitCount    = GetItemCount(BaitItemId)
-    local cordialCount = GetItemCount(CordialItemId)
-    local freeSlots    = GetInventoryFreeSlotCount()
+function MoveToSpot(spot)
+    local deadline = os.time() + LoadTimeout
+    while not IPC.vnavmesh.IsReady() do
+        if os.time() >= deadline or not AtFishingZone() then
+            return false
+        end
+        Wait(PollSeconds)
+    end
 
-    LogInfo(string.format("%s Supplies: Stardust x%d, Hi-Cordial x%d, %d free inventory slots.", LogPrefix, baitCount, cordialCount, freeSlots))
+    if not AtFishingZone() or not CanPrepareFishing() then
+        return false
+    end
 
-    if baitCount <= 0 then
-        LogInfo(string.format("%s WARNING: no Stardust - every preset in the chain force-swaps to it.", LogPrefix))
+    if spot ~= BaseSpot then
+        if not DismountAtSpot() then
+            return false
+        end
+    elseif GetDistanceToPoint(spot.x, spot.y, spot.z) > MountDistanceThreshold and CanMount() and not IsMounted() then
+        Mount()
     end
-    if cordialCount <= 0 then
-        LogInfo(string.format("%s WARNING: no Hi-Cordial - Patience and Chum will stall on GP.", LogPrefix))
-    end
-    if freeSlots < MinInventoryFreeSlots then
-        LogInfo(string.format("%s WARNING: only %d free inventory slots (want %d) - catches may not register.", LogPrefix, freeSlots, MinInventoryFreeSlots))
-    end
+
+    local arrived = MoveToPoint(spot.x, spot.y, spot.z, IsMounted() and CanFly())
+    return AtFishingZone() and DismountAtSpot() and arrived and GetDistanceToPoint(spot.x, spot.y, spot.z) <= ArrivalTolerance
 end
 
 -------------------
@@ -498,36 +657,64 @@ end
 -------------------
 
 function StartSession(presetName, label, endsAt)
-    if not IsPlayerAvailable() then
+    if not CanPrepareFishing() or not AtFishingZone() or IsMounted() or os.time() >= endsAt then
+        LogDebug(string.format("%s Waiting to start %s..!!", LogPrefix, label))
         return false
     end
 
-    LogInfo(string.format("%s Selecting AutoHook preset '%s' (%s), running until %s.", LogPrefix, presetName, label, FormatEorzeaClock(endsAt)))
-    ClearAutoHookAnonymousPresets()
-    SetAutoHookPreset(presetName)
+    if CallIpc(HookStatus, { "bool" }) ~= false then
+        Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that AutoHook is available and switched off..!!", LogPrefix))
+        State = nil
+        return false
+    end
+
+    if not IsOnJob("Fisher") then
+        Echo(string.format("Switch back to Fisher before fishing..!!"), LogPrefix)
+        LogInfo(string.format("%s Switch back to Fisher before fishing..!!", LogPrefix))
+        State = nil
+        return false
+    end
+
+    if PreviousPreset ~= presetName then
+        PresetChanged = true
+        SetAutoHookPreset(presetName)
+    end
+
+    HookStarted = true
     SetAutoHookState(true)
-    Wait(1)
+    Wait(ActionDelay)
+    if CallIpc(HookStatus, { "bool" }) ~= true then
+        Echo(string.format("Could not enable AutoHook..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not enable AutoHook..!!", LogPrefix))
+        State = nil
+        return false
+    end
+
+    if not CanPrepareFishing() or not AtFishingZone() or IsMounted() or os.time() >= endsAt then
+        StopFishing()
+        LogDebug(string.format("%s Conditions changed before starting %s..!!", LogPrefix, label))
+        return false
+    end
 
     SessionActive    = true
     SessionLabel     = label
     SessionEndsAt    = endsAt
-    QuitRequestedAt  = nil
-    LastStartAttempt = 0
+    LastStartAttempt = nil
+    SessionStarted   = false
 
     KeepSessionFishing()
     return true
 end
 
 function KeepSessionFishing()
-    if not SessionActive or QuitRequestedAt then
-        return
-    end
-    if IsFishing() or IsGathering() or not IsPlayerAvailable() then
+    if IsFishing() or IsGathering() then
+        SessionStarted = true
         return
     end
 
     local now = os.time()
-    if (now - LastStartAttempt) < StartRetrySeconds then
+    if now >= SessionEndsAt or not CanPrepareFishing() or not AtFishingZone() or (LastStartAttempt and now - LastStartAttempt < StartRetrySeconds) then
         return
     end
 
@@ -536,114 +723,68 @@ function KeepSessionFishing()
 end
 
 function StopSession(reason)
-    if not SessionActive then
-        return
-    end
-
-    LogInfo(string.format("%s Ending session (%s): %s", LogPrefix, tostring(SessionLabel), reason))
+    LogInfo(string.format("%s Ending session (%s) - %s..!!", LogPrefix, SessionLabel, reason))
     ReportCatchSignalDivergence()
-    SetAutoHookState(false)
+    SessionStarted = SessionStarted or IsFishing() or IsGathering()
+    StopFishing()
 
-    if IsFishing() or IsGathering() then
-        ExecuteAction(CharacterAction.Actions.quitFishing)
-        Wait(0.3)
-    end
-
-    SessionActive   = false
-    SessionLabel    = nil
-    SessionEndsAt   = nil
-    QuitRequestedAt = nil
-end
-
-function IsSessionComplete()
-    if not SessionActive then
-        return true
-    end
-
-    if not SessionEndsAt or os.time() < SessionEndsAt then
-        return false
-    end
-
-    if IsFishing() or IsGathering() then
-        if not QuitRequestedAt then
-            QuitRequestedAt = os.time()
-            LogInfo(string.format("%s Window closed for %s - forcing quit in %ds.", LogPrefix, tostring(SessionLabel), ForceQuitDelaySeconds))
+    local deadline = os.time() + QuitTimeout
+    while IsFishing() or IsGathering() do
+        if os.time() >= deadline then
+            Echo(string.format("Could not quit fishing. Check AutoHook before restarting..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not quit fishing. Check AutoHook before restarting..!!", LogPrefix))
+            State = nil
+            return false
         end
-        if os.time() - QuitRequestedAt >= ForceQuitDelaySeconds then
+        Wait(ActionDelay)
+        if IsFishing() then
             ExecuteAction(CharacterAction.Actions.quitFishing)
-            Wait(0.3)
         end
-        return false
     end
 
+    if not SessionStarted then
+        Echo(string.format("Fishing did not start during %s..!!", SessionLabel), LogPrefix)
+        LogInfo(string.format("%s Fishing did not start during %s..!!", LogPrefix, SessionLabel))
+        State = nil
+        return false
+    end
     return true
 end
 
-function ContainsAny(message, markers)
-    for _, marker in ipairs(markers) do
-        if message:find(marker, 1, true) then
-            return true
-        end
+function IsSessionComplete()
+    if IsFishing() or IsGathering() then
+        SessionStarted = true
+        return os.time() >= SessionEndsAt + ForceQuitDelaySeconds
     end
-    return false
-end
-
-function GetCatchCount(message, fishName)
-    if ContainsAny(message, ChatterMarkers) then
-        return 0
-    end
-    if not message:lower():find(fishName:lower(), 1, true) then
-        return 0
-    end
-    if not ContainsAny(message, CatchMarkers) then
-        return 0
-    end
-
-    return tonumber(message:match("[Yy]ou land (%d+)")) or 1
+    return os.time() >= SessionEndsAt
 end
 
 function OnChatMessage()
-    if not LoggedFirstChat then
-        LoggedFirstChat = true
-        LogInfo(string.format("%s CHAT PROBE: handler is live. type=%s sender=%s messageType=%s message=%s", LogPrefix, tostring(TriggerData and TriggerData.type), tostring(TriggerData and TriggerData.sender), type(TriggerData and TriggerData.message), tostring(TriggerData and TriggerData.message)))
-    end
-
     local message = TriggerData and TriggerData.message
-
-    if type(message) ~= "string" then
+    if not SessionActive or not LastStartAttempt or type(message) ~= "string" or (TriggerData.sender and TriggerData.sender ~= "") then
         return
     end
 
-    if not LoggedFirstLand and message:find("land", 1, true) then
-        LoggedFirstLand = true
-        LogInfo(string.format("%s CHAT PROBE: first 'land' message seen verbatim: [%s]", LogPrefix, message))
-    end
-
-    local whale = GetCatchCount(message, FishSiderealWhale)
-    if whale > 0 then
-        ChatCatches[FishSiderealWhale] = (ChatCatches[FishSiderealWhale] or 0) + whale
-        LogInfo(string.format("%s CAUGHT SIDEREAL WHALE: %s", LogPrefix, message))
+    message = message:lower()
+    local landed = message:match("^you land (.+)$") or message:match("^you catch (.+)$")
+    if not landed then
         return
     end
 
-    local phallaina = GetCatchCount(message, FishPhallaina)
-    if phallaina > 0 then
-        ChatCatches[FishPhallaina] = (ChatCatches[FishPhallaina] or 0) + phallaina
-        LogInfo(string.format("%s Phallaina banked (%d total): %s", LogPrefix, GetCatchTotal(FishPhallaina), message))
-        return
-    end
-
-    local unbegotten = GetCatchCount(message, FishUnbegotten)
-    if unbegotten > 0 then
-        ChatCatches[FishUnbegotten] = (ChatCatches[FishUnbegotten] or 0) + unbegotten
-        LogInfo(string.format("%s Unbegotten caught (%d total).", LogPrefix, GetCatchTotal(FishUnbegotten)))
-        return
-    end
-
-    local ebe = GetCatchCount(message, FishEBE)
-    if ebe > 0 then
-        ChatCatches[FishEBE] = (ChatCatches[FishEBE] or 0) + ebe
-        LogInfo(string.format("%s E.B.E.-9318 caught (%d total).", LogPrefix, GetCatchTotal(FishEBE)))
+    landed = landed:gsub("\2.-\3", ""):gsub("</?link>", ""):gsub("\238[\128-\191][\128-\191]", "")
+    landed = landed:gsub("^an? ", ""):gsub("^%d+ ", "")
+    landed = landed:gsub(" measuring %d+%.?%d* ilms[!%.]?$", ""):gsub(" %([%d%.]+ ilms%)%.?$", ""):gsub("[%.!]$", "")
+    landed = landed:match("^%s*(.-)%s*$")
+    for name in pairs(TrackedFishItemIds) do
+        if landed == name:lower() then
+            local count = tonumber(message:match("^you %a+ (%d+) ")) or 1
+            if count > 0 then
+                SessionStarted = true
+                ChatCatches[name] = (ChatCatches[name] or 0) + count
+                LogInfo(string.format("%s Caught %s (%d total)..!!", LogPrefix, name, GetCatchTotal(name)))
+            end
+            return
+        end
     end
 end
 
@@ -653,7 +794,7 @@ end
 
 function CharacterState.awaitingCampaign()
     if TestModeOneCycle then
-        LogInfo(string.format("%s TEST MODE: ignoring the whale forecast, running one Phallaina cycle.", LogPrefix))
+        LogInfo(string.format("%s TEST MODE: ignoring the whale forecast, running one Phallaina cycle..!!", LogPrefix))
         BaselineCaptured = false
         ChangeState(CharacterState.travelToZone, "TravelToZone")
         return
@@ -662,8 +803,8 @@ function CharacterState.awaitingCampaign()
     WhaleWindowStart = FindNextWhaleWindow(os.time())
 
     if not WhaleWindowStart then
-        LogWait("nowindow", "%s No Sidereal Whale window found within %d days. Waiting.", LogPrefix, ScanHorizonDays)
-        Wait(60)
+        LogWait("nowindow", "%s No Sidereal Whale window found within %d days. Waiting..!!", LogPrefix, ScanHorizonDays)
+        Wait(ForecastDelay)
         return
     end
 
@@ -672,14 +813,14 @@ function CharacterState.awaitingCampaign()
         local nextStart = FindNextWhaleWindow(skipped + WeatherPeriodSeconds)
 
         if not nextStart then
-            LogWait("nowindow", "%s No Sidereal Whale window found within %d days. Waiting.", LogPrefix, ScanHorizonDays)
-            Wait(60)
+            LogWait("nowindow", "%s No Sidereal Whale window found within %d days. Waiting..!!", LogPrefix, ScanHorizonDays)
+            Wait(ForecastDelay)
             return
         end
 
         if LastSkippedWindow ~= skipped then
             LastSkippedWindow = skipped
-            LogInfo(string.format("%s A whale window is already open or inside its prep lead - targeting the next one instead.", LogPrefix))
+            LogInfo(string.format("%s A whale window is already open or inside its prep lead - targeting the next one instead..!!", LogPrefix))
         end
 
         WhaleWindowStart = nextStart
@@ -689,32 +830,35 @@ function CharacterState.awaitingCampaign()
     local secondsToStart = campaignStart - os.time()
 
     if secondsToStart > 0 then
-        LogWait("waiting", "%s Next window in %s (%s). Campaign starts in %s, %d Phallaina attempt(s) planned.", LogPrefix, FormatDuration(WhaleWindowStart - os.time()), FormatEorzeaClock(WhaleWindowStart), FormatDuration(secondsToStart), GetPlannedAttemptCount())
+        LogWait("waiting", "%s Next window in %s (%s). Campaign starts in %s, %d Phallaina attempt(s) planned..!!", LogPrefix, FormatDuration(WhaleWindowStart - os.time()), FormatEorzeaClock(WhaleWindowStart), FormatDuration(secondsToStart), GetPlannedAttemptCount())
 
-        if UseIdleTeleport and not IdleTeleported and IsPlayerAvailable() and not IsFishing() and not IsGathering() and not LifestreamIsBusy() then
-            IdleTeleported = true
-            LogInfo(string.format("%s Parking at the Lifestream idle destination until the campaign starts.", LogPrefix))
-            Teleport("auto")
-        end
-
-        Wait(10)
+        ParkWhileIdle()
+        Wait(PlanningDelay)
         return
     end
 
     IdleTeleported   = false
+    IdleRetryAt      = nil
     BaselineCaptured = false
-    LogInfo(string.format("%s Campaign starting. Window opens in %s.", LogPrefix, FormatDuration(WhaleWindowStart - os.time())))
+    LogInfo(string.format("%s Campaign starting. Window opens in %s..!!", LogPrefix, FormatDuration(WhaleWindowStart - os.time())))
     ChangeState(CharacterState.travelToZone, "TravelToZone")
 end
 
 function CharacterState.travelToZone()
     if not IsInZone(ZoneId) then
-        Teleport(Aetheryte)
-        Wait(0.3)
-        return
+        if not CanPrepareFishing() then
+            Wait(RetryDelay)
+            return
+        end
+        local options = { travel = TravelToFish, attempts = 3, readyTimeout = LoadTimeout }
+        if not TravelWithRetry(Aetheryte, ZoneId, LogPrefix, options) then
+            LogDebug(string.format("%s Could not reach %s. Retrying shortly..!!", LogPrefix, Aetheryte))
+            Wait(TravelRetryDelay)
+            return
+        end
     end
 
-    if not IsPlayerAvailable() then
+    if not IsPlayerAvailable() or not AtFishingZone() then
         return
     end
 
@@ -724,17 +868,13 @@ function CharacterState.travelToZone()
 end
 
 function CharacterState.returnToBase()
-    if not IsInZone(ZoneId) then
-        ChangeState(CharacterState.travelToZone, "TravelToZone")
-        return
-    end
-
     if not IsPlayerAvailable() then
         return
     end
 
-    if not MoveToBase() then
-        Wait(5)
+    if not MoveToSpot(BaseSpot) then
+        LogDebug(string.format("%s Could not reach the base. Retrying shortly..!!", LogPrefix))
+        Wait(RetryDelay)
         return
     end
 
@@ -746,7 +886,7 @@ function CharacterState.planning()
 
     if TestModeOneCycle then
         if TestCycleDone then
-            LogInfo(string.format("%s TEST MODE: cycle complete.", LogPrefix))
+            LogInfo(string.format("%s TEST MODE: cycle complete..!!", LogPrefix))
             ChangeState(CharacterState.finish, "Finish")
             return
         end
@@ -760,40 +900,41 @@ function CharacterState.planning()
             return
         end
 
-        LogWait("testnext", "%s TEST MODE: now %s. Phallaina window at %s (in %s); moving out in %s.", LogPrefix, FormatEorzeaClock(now), FormatEorzeaClock(windowStart), FormatDuration(windowStart - now), FormatDuration(prepAt - now))
-        Wait(10)
+        LogWait("testnext", "%s TEST MODE: now %s. Phallaina window at %s (in %s); moving out in %s..!!", LogPrefix, FormatEorzeaClock(now), FormatEorzeaClock(windowStart), FormatDuration(windowStart - now), FormatDuration(prepAt - now))
+        Wait(PlanningDelay)
         return
     end
 
-    WhaleWindowStart = FindNextWhaleWindow(now)
+    WhaleWindowStart = WhaleWindowStart or FindNextWhaleWindow(now)
     if not WhaleWindowStart then
-        LogInfo(string.format("%s Lost track of the whale window. Aborting.", LogPrefix))
-        ChangeState(CharacterState.abort, "Abort")
+        Echo(string.format("Lost track of the whale window..!!"), LogPrefix)
+        LogInfo(string.format("%s Lost track of the whale window..!!", LogPrefix))
+        State = nil
         return
     end
 
     if now >= WhaleWindowStart - PrepLeadSeconds then
         if IsPhallainaBanked() then
             if GetCatchTotal(FishUnbegotten) < 2 then
-                LogInfo(string.format("%s WARNING: only %d Unbegotten seen and Intuition needs 2. Proceeding anyway - AutoHook's own counters decide.", LogPrefix, GetCatchTotal(FishUnbegotten)))
+                LogInfo(string.format("%s WARNING: only %d Unbegotten seen and Intuition needs 2. Proceeding anyway - AutoHook's own counters decide..!!", LogPrefix, GetCatchTotal(FishUnbegotten)))
             end
-            LogInfo(string.format("%s Phallaina banked. Heading to the whale spot.", LogPrefix))
+            LogInfo(string.format("%s Phallaina banked. Heading to the whale spot..!!", LogPrefix))
         else
-            LogInfo(string.format("%s Whale window opens in %s without Phallaina - fishing fodder inside the window itself.", LogPrefix, FormatDuration(WhaleWindowStart - now)))
+            LogInfo(string.format("%s Whale window opens in %s without Phallaina - fishing fodder inside the window itself..!!", LogPrefix, FormatDuration(WhaleWindowStart - now)))
         end
         ChangeState(CharacterState.moveToWhaleSpot, "MoveToWhaleSpot")
         return
     end
 
     if IsPhallainaBanked() then
-        LogWait("banked", "%s Phallaina banked. Holding at base for %s until whale prep.", LogPrefix, FormatDuration((WhaleWindowStart - PrepLeadSeconds) - now))
-        Wait(10)
+        LogWait("banked", "%s Phallaina banked. Holding at base for %s until whale prep..!!", LogPrefix, FormatDuration((WhaleWindowStart - PrepLeadSeconds) - now))
+        Wait(PlanningDelay)
         return
     end
 
     if NextSpotIndex > #PhallainaSpots then
-        LogWait("exhausted", "%s Phallaina spot rotation exhausted (%d used). Holding at base until whale prep.", LogPrefix, #PhallainaSpots)
-        Wait(10)
+        LogWait("exhausted", "%s Phallaina spot rotation exhausted (%d used). Holding at base until whale prep..!!", LogPrefix, #PhallainaSpots)
+        Wait(PlanningDelay)
         return
     end
 
@@ -801,8 +942,8 @@ function CharacterState.planning()
     local prepAt      = windowStart - PrepLeadSeconds
 
     if windowStart + PhallainaWindowLength > WhaleWindowStart - PrepLeadSeconds then
-        LogWait("nofit", "%s No further Phallaina window fits before whale prep. Holding at base.", LogPrefix)
-        Wait(10)
+        LogWait("nofit", "%s No further Phallaina window fits before whale prep. Holding at base..!!", LogPrefix)
+        Wait(PlanningDelay)
         return
     end
 
@@ -812,22 +953,32 @@ function CharacterState.planning()
         return
     end
 
-    LogWait("next", "%s Next Phallaina window at %s (in %s); moving out in %s. Spot %d/%d.", LogPrefix, FormatEorzeaClock(windowStart), FormatDuration(windowStart - now), FormatDuration(prepAt - now), NextSpotIndex, #PhallainaSpots)
+    LogWait("next", "%s Next Phallaina window at %s (in %s); moving out in %s. Spot %d/%d..!!", LogPrefix, FormatEorzeaClock(windowStart), FormatDuration(windowStart - now), FormatDuration(prepAt - now), NextSpotIndex, #PhallainaSpots)
 
-    Wait(10)
+    Wait(PlanningDelay)
 end
 
 function CharacterState.moveToPhallainaSpot()
     local spot = PhallainaSpots[NextSpotIndex]
 
-    if not MoveToCastingSpot(spot) then
-        LogInfo(string.format("%s Skipping %s and moving on.", LogPrefix, spot.name))
+    if not MoveToSpot(spot) then
+        LogDebug(string.format("%s Could not reach %s. Retrying shortly..!!", LogPrefix, spot.name))
+        Wait(RetryDelay)
+        if os.time() < PhallainaWindowStart + PhallainaWindowLength then
+            return
+        end
+        if TestModeOneCycle then
+            Echo(string.format("Could not reach %s before the window closed..!!", spot.name), LogPrefix)
+            LogInfo(string.format("%s Could not reach %s before the window closed..!!", LogPrefix, spot.name))
+            State = nil
+            return
+        end
         NextSpotIndex = NextSpotIndex + 1
         ChangeState(CharacterState.returnToBase, "ReturnToBase")
         return
     end
 
-    LogInfo(string.format("%s At %s (spot %d/%d).", LogPrefix, spot.name, NextSpotIndex, #PhallainaSpots))
+    LogInfo(string.format("%s At %s (spot %d/%d)..!!", LogPrefix, spot.name, NextSpotIndex, #PhallainaSpots))
     NextSpotIndex = NextSpotIndex + 1
     ChangeState(CharacterState.prefarm, "Prefarm")
 end
@@ -836,45 +987,55 @@ function CharacterState.prefarm()
     if not SessionActive then
         local windowEnd = PhallainaWindowStart + PhallainaWindowLength
         if os.time() >= windowEnd then
-            LogInfo(string.format("%s Could not start a session before the Phallaina window closed.", LogPrefix))
+            if TestModeOneCycle then
+                Echo(string.format("The Phallaina window closed before fishing started..!!"), LogPrefix)
+                LogInfo(string.format("%s The Phallaina window closed before fishing started..!!", LogPrefix))
+                State = nil
+                return
+            end
+            LogInfo(string.format("%s Could not start a session before the Phallaina window closed..!!", LogPrefix))
             ChangeState(CharacterState.returnToBase, "ReturnToBase")
             return
         end
-        if not StartSession(PresetPrepJail, "prefarm", windowEnd) then
-            Wait(5)
+        if not StartSession(PresetPrepJail, "prefarm", windowEnd) and State then
+            Wait(RetryDelay)
         end
         return
     end
 
     if IsFodderComplete() then
-        StopSession("fodder complete")
+        if not StopSession("fodder complete") then
+            return
+        end
         TestCycleDone = true
-        LogInfo(string.format("%s Banked: Phallaina %d, Unbegotten %d.", LogPrefix, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten)))
+        LogInfo(string.format("%s Banked: Phallaina %d, Unbegotten %d..!!", LogPrefix, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten)))
         ChangeState(CharacterState.returnToBase, "ReturnToBase")
         return
     end
 
     if IsSessionComplete() then
-        StopSession("Phallaina window closed")
+        if not StopSession("Phallaina window closed") then
+            return
+        end
         TestCycleDone = true
-        LogInfo(string.format("%s Window over: Phallaina %d, Unbegotten %d.", LogPrefix, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten)))
+        LogInfo(string.format("%s Window over: Phallaina %d, Unbegotten %d..!!", LogPrefix, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten)))
         ChangeState(CharacterState.returnToBase, "ReturnToBase")
         return
     end
 
     TrackIntuition()
     KeepSessionFishing()
-    Wait(1)
+    Wait(ActionDelay)
 end
 
 function CharacterState.moveToWhaleSpot()
-    if not MoveToCastingSpot(WhaleSpot) then
-        LogInfo(string.format("%s Could not reach the whale spot - retrying.", LogPrefix))
-        Wait(5)
+    if not MoveToSpot(WhaleSpot) then
+        LogDebug(string.format("%s Could not reach the whale spot - retrying..!!", LogPrefix))
+        Wait(RetryDelay)
         return
     end
 
-    LogInfo(string.format("%s At %s. Whale window opens in %s.", LogPrefix, WhaleSpot.name, FormatDuration(WhaleWindowStart - os.time())))
+    LogInfo(string.format("%s At %s. Whale window opens in %s..!!", LogPrefix, WhaleSpot.name, FormatDuration(WhaleWindowStart - os.time())))
     ChangeState(CharacterState.whaleWindow, "WhaleWindow")
 end
 
@@ -882,8 +1043,9 @@ function CharacterState.whaleWindow()
     if not SessionActive then
         local windowEnd = WhaleWindowStart + WeatherPeriodSeconds
         if os.time() >= windowEnd then
-            LogInfo(string.format("%s Could not start a session before the whale window closed.", LogPrefix))
-            ChangeState(CharacterState.finish, "Finish")
+            Echo(string.format("The whale window closed before fishing started..!!"), LogPrefix)
+            LogInfo(string.format("%s The whale window closed before fishing started..!!", LogPrefix))
+            State = nil
             return
         end
 
@@ -892,81 +1054,94 @@ function CharacterState.whaleWindow()
         local hasFodder = IsFodderComplete()
         local preset    = hasFodder and PresetPerfectJail or PresetPrepJail
 
-        if not StartSession(preset, hasFodder and "whale window" or "whale window (fodder)", windowEnd) then
-            Wait(5)
+        if not StartSession(preset, hasFodder and "whale window" or "whale window (fodder)", windowEnd) and State then
+            Wait(RetryDelay)
         end
         return
     end
 
     if IsWhaleCaught() then
-        StopSession("Sidereal Whale caught")
+        if not StopSession("Sidereal Whale caught") then
+            return
+        end
         ChangeState(CharacterState.finish, "Finish")
         return
     end
 
     if IsSessionComplete() then
-        StopSession("whale window closed")
+        if not StopSession("whale window closed") then
+            return
+        end
         ChangeState(CharacterState.finish, "Finish")
         return
     end
 
     TrackIntuition()
     KeepSessionFishing()
-    Wait(1)
-end
-
-function CharacterState.abort()
-    StopSession("aborting")
-
-    if IsInZone(ZoneId) and IsPlayerAvailable() then
-        MoveToBase()
-    end
-
-    LogInfo(string.format("%s Campaign aborted. Phallaina %d, Unbegotten %d, E.B.E. %d, %s, spots used %d/%d.", LogPrefix, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten), GetCatchTotal(FishEBE), DescribeIntuition(), NextSpotIndex - 1, #PhallainaSpots))
-    ChangeState(CharacterState.finish, "Finish")
+    Wait(ActionDelay)
 end
 
 function CharacterState.finish()
-    StopSession("finished")
-
     local outcome = IsWhaleCaught() and "SIDEREAL WHALE CAUGHT" or "Finished without the whale"
-    LogInfo(string.format("%s %s. Phallaina %d, Unbegotten %d, E.B.E. %d, %s, spots used %d/%d.", LogPrefix, outcome, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten), GetCatchTotal(FishEBE), DescribeIntuition(), NextSpotIndex - 1, #PhallainaSpots))
+    LogInfo(string.format("%s %s. Phallaina %d, Unbegotten %d, E.B.E. %d, %s, spots used %d/%d..!!", LogPrefix, outcome, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten), GetCatchTotal(FishEBE), DescribeIntuition(), NextSpotIndex - 1, #PhallainaSpots))
 
-    if UseIdleTeleport and IsPlayerAvailable() and not IsFishing() and not IsGathering() and not LifestreamIsBusy() then
-        LogInfo(string.format("%s Returning to the Lifestream idle destination.", LogPrefix))
-        Teleport("auto")
-        Wait(3)
+    ParkWhileIdle()
+    Finished = true
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunSiderealWhale()
+    if not PrepareSiderealWhale() then
+        return false
     end
 
-    Finished = true
+    LogInfo(string.format("%s Fishing for %s at %s in %s..!!", LogPrefix, FishSiderealWhale, SpotName, ZoneName))
+    ChangeState(CharacterState.awaitingCampaign, "AwaitingCampaign")
+    while State and not Finished do
+        if IsDead() or IsInCombat() or IsBoundByDuty() or IsInDutyQueue() then
+            Echo(string.format("Cannot continue while dead, in combat, in a duty or queued..!!"), LogPrefix)
+            LogInfo(string.format("%s Cannot continue while dead, in combat, in a duty or queued..!!", LogPrefix))
+            return false
+        end
+
+        if SessionActive and not AtFishingZone() then
+            Echo(string.format("Left the fishing zone during a session..!!"), LogPrefix)
+            LogInfo(string.format("%s Left the fishing zone during a session..!!", LogPrefix))
+            return false
+        end
+
+        if not TestModeOneCycle and WhaleWindowStart and State ~= CharacterState.awaitingCampaign and State ~= CharacterState.finish and not SessionActive and os.time() >= WhaleWindowStart + WeatherPeriodSeconds then
+            Echo(string.format("The whale window closed before fishing started..!!"), LogPrefix)
+            LogInfo(string.format("%s The whale window closed before fishing started..!!", LogPrefix))
+            return false
+        end
+
+        if not SessionActive and State ~= CharacterState.awaitingCampaign and State ~= CharacterState.travelToZone and State ~= CharacterState.finish and not IsInZone(ZoneId) then
+            ChangeState(CharacterState.travelToZone, "TravelToZone")
+        end
+
+        State()
+        if State and not Finished then
+            Wait(ActionDelay)
+        end
+    end
+    return Finished
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("SiderealWhale script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s SiderealWhale script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-LogInfo(string.format("%s Target: %s at %s, %s.", LogPrefix, FishSiderealWhale, SpotName, ZoneName))
-LogInfo(string.format("%s Lead time %dh, prep lead %ds, %d Phallaina attempt(s) planned across %d spot(s).", LogPrefix, LeadHours, PrepLeadSeconds, GetPlannedAttemptCount(), #PhallainaSpots))
-
-if GetPlannedAttemptCount() < 1 then
-    LogInfo(string.format("%s WARNING: LeadHours=%d leaves no room for a Phallaina window before whale prep. Raise it to at least 2.", LogPrefix, LeadHours))
-end
-
-if not ValidateSpots() then
-    return
-end
-
-if not GetClassJobId(18) then
-    LogInfo(string.format("%s Switching to Fisher.", LogPrefix))
-    Execute("/gs change Fisher")
-    Wait(1)
-end
-
-ChangeState(CharacterState.awaitingCampaign, "AwaitingCampaign")
-
-while not Finished do
-    State()
-    Wait(1)
-end
-
-LogInfo(string.format("%s Script finished.", LogPrefix))
+Finish(RunSiderealWhale())
 
 --============================== END =============================--
