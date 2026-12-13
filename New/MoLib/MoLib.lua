@@ -271,22 +271,30 @@ end
 --------------------------------------------------------------------
 
 --- Waits until the player is available
---- @param timeout number?     [optional] timeout in seconds (default unlimited)
---- @return boolean success    true when available, false if timed out
+--- @param timeout number?     [optional] seconds to wait (default 300), nonpositive values check once without waiting
+--- @return boolean success    true when available, false on timeout
 --- @overload fun(): boolean
 function WaitForPlayer(timeout)
-    LogDebug(string.format("[MoLib] WaitForPlayer: waiting for player"))
+    timeout = timeout or 300
+    if timeout <= 0 then
+        return IsPlayerAvailable() == true
+    end
 
-    local deadline = timeout and os.time() + timeout
+    local deadline = os.time() + timeout
+    local ready    = false
     repeat
         Wait(0.1)
-        if deadline and os.time() >= deadline then
-            return IsPlayerAvailable()
+        local now       = os.time()
+        local available = IsPlayerAvailable()
+        if available and (ready or now == deadline) and now <= deadline then
+            return true
         end
-    until IsPlayerAvailable()
-    LogDebug(string.format("[MoLib] WaitForPlayer: player is now available"))
-    Wait(0.1)
-    return true
+
+        ready = available
+    until now >= deadline
+
+    LogDebug("[MoLib] WaitForPlayer: timed out waiting for the player")
+    return false
 end
 
 --------------------------------------------------------------------
@@ -1607,16 +1615,26 @@ end
 
 --------------------------------------------------------------------
 
---- Waits until the navigation mesh system is ready before continuing
---- @return nil
-function WaitForNavMesh()
-    LogDebug(string.format("[MoLib] WaitForNavMesh: waiting for navmesh to become ready"))
+--- Waits until the navigation mesh is ready
+--- @param timeout number?     [optional] seconds to wait (default 300), nonpositive values check once without waiting
+--- @return boolean success    true when ready, false on timeout
+--- @overload fun(): boolean
+function WaitForNavMesh(timeout)
+    local deadline = os.time() + math.max(0, timeout or 300)
+    while os.time() <= deadline do
+        if IPC.vnavmesh.IsReady() then
+            return true
+        end
 
-    while not IPC.vnavmesh.IsReady() do
+        if os.time() >= deadline then
+            break
+        end
+
         Wait(0.1)
     end
 
-    LogDebug(string.format("[MoLib] WaitForNavMesh: navmesh is ready"))
+    LogDebug("[MoLib] WaitForNavMesh: timed out waiting for the navigation mesh")
+    return false
 end
 
 --------------------------------------------------------------------
