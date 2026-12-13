@@ -361,11 +361,12 @@ end
 
 --- Switches to the given gearset and waits until the gearset or job matches, or until a timeout is reached
 --- Does nothing if the name is empty or the player is already on that gearset or job
---- @param name string?            the gearset or job name to switch to, e.g. Warrior
+--- @param name string?            [optional] gearset or job name, blank to keep the current job
 --- @param timeout number?         [optional] timeout in seconds (default 10)
 --- @param gearsetOnly boolean?    [optional] require a matching gearset name
 --- @param onChange function?      [optional] handle a prompt immediately after sending the change command
 --- @return boolean success        true for a blank request or a confirmed switch
+--- @overload fun(): boolean
 --- @overload fun(name: string): boolean
 --- @overload fun(name: string, timeout: number): boolean
 --- @overload fun(name: string, timeout: number, gearsetOnly: boolean): boolean
@@ -2793,7 +2794,7 @@ end
 --- @overload fun(territoryId: number): string?
 function GetPreviousWeatherName(territoryId, unixSeconds)
     unixSeconds = unixSeconds or os.time()
-    return GetCurrentWeatherName(territoryId, unixSeconds - 1400) -- 8 Eorzea hours = 8 * 175s
+    return GetCurrentWeatherName(territoryId, unixSeconds - 1400)
 end
 
 --============================ DUTIES ============================--
@@ -3524,12 +3525,10 @@ function GetMacroScheduler()
         return MacroScheduler
     end
 
-    -- Treated as failed until every step below succeeds, so a broken lookup is only attempted once
     MacroSchedulerFailed = true
 
     luanet.load_assembly("SomethingNeedDoing")
 
-    -- BindingFlags and Enum live in the always loaded core library, so they need no assembly load
     local enumProxy         = luanet.import_type("System.Enum")
     local pluginProxy       = luanet.import_type("SomethingNeedDoing.Plugin")
     local schedulerProxy    = luanet.import_type("SomethingNeedDoing.Core.Interfaces.IMacroScheduler")
@@ -3544,11 +3543,9 @@ function GetMacroScheduler()
     local schedulerType    = luanet.ctype(schedulerProxy)
     local bindingFlagsType = luanet.ctype(bindingFlagsProxy)
 
-    -- Enum.Parse builds a real BindingFlags value; flags built with luanet.enum do not reach .NET correctly
     local staticNonPublic   = enumProxy.Parse(bindingFlagsType, "Static,NonPublic")
     local instanceNonPublic = enumProxy.Parse(bindingFlagsType, "Instance,NonPublic")
 
-    -- Plugin.P is an auto-property, so the singleton lives in its compiler generated backing field
     local pluginField = pluginType:GetField("<P>k__BackingField", staticNonPublic)
     if not pluginField then
         LogDebug("[MoLib] GetMacroScheduler: SND no longer exposes Plugin.P")
@@ -3561,7 +3558,6 @@ function GetMacroScheduler()
         return nil
     end
 
-    -- Plugin.C is stashed on the way past; it holds every macro, not just the running ones
     local configField = pluginType:GetField("<C>k__BackingField", staticNonPublic)
     if configField then
         SndConfig = configField:GetValue(nil)
@@ -3569,7 +3565,6 @@ function GetMacroScheduler()
         LogDebug("[MoLib] GetMacroScheduler: SND no longer exposes Plugin.C")
     end
 
-    -- SND 15.11+ runs on the generic host, so the service provider is IHost.Services on the private _host field
     local hostField = pluginType:GetField("_host", instanceNonPublic)
     if not hostField then
         LogDebug("[MoLib] GetMacroScheduler: SND no longer exposes _host")
@@ -3582,7 +3577,6 @@ function GetMacroScheduler()
         return nil
     end
 
-    -- Services is read through the field's declared IHost type, so the Hosting assembly needs no separate load
     local servicesProperty = hostField.FieldType:GetProperty("Services")
     if not servicesProperty then
         LogDebug("[MoLib] GetMacroScheduler: SND host no longer exposes Services")
@@ -3620,7 +3614,6 @@ function GetKnownMacroNames()
         return names
     end
 
-    -- Macros can be declared as a property or as a plain field, so both are tried
     local macros
     local configType     = SndConfig:GetType()
     local macrosProperty = configType:GetProperty("Macros")
@@ -3712,13 +3705,13 @@ end
 
 --------------------------------------------------------------------
 
---- Starts a macro and waits for an observed terminal state
---- SND can also report Completed for an externally stopped macro
 --- @class RunMacroOptions
 --- @field startTimeout? number    seconds to wait for startup before stopping a queued child (default 10)
 --- @field runTimeout? number      [optional] maximum seconds to let the macro run; it is stopped if exceeded
 --- @field pollInterval? number    seconds between running checks while waiting (default 1)
 
+--- Starts a macro and waits for an observed terminal state
+--- SND can also report Completed for an externally stopped macro
 --- @param macroName string         the exact name of the macro to run
 --- @param opts? RunMacroOptions    [optional] options table
 --- @return boolean success         true only when SND reports Completed for the new run
@@ -3835,7 +3828,7 @@ end
 --- Identifies the running chainer by its configured list and skips native SND helpers
 --- @param macrosToRun userdata    the MacrosToRun list returned by Config.Get
 --- @param defaultName string      fallback when the owning entry cannot be identified
---- @param logPrefix string?       log prefix of the caller
+--- @param logPrefix string?       [optional] log prefix of the caller
 --- @return string? name           nil if the scheduler is unavailable
 --- @overload fun(macrosToRun: userdata, defaultName: string): string?
 function GetChainerName(macrosToRun, defaultName, logPrefix)
@@ -3870,8 +3863,8 @@ end
 
 --- Waits for an existing macro to finish and leaves it running on timeout
 --- @param macroName string        exact name of the running macro
---- @param opts? RunMacroOptions   runTimeout and pollInterval in seconds
---- @param logPrefix string?       log prefix of the caller
+--- @param opts? RunMacroOptions   [optional] runTimeout and pollInterval in seconds
+--- @param logPrefix string?       [optional] log prefix of the caller
 --- @return boolean finished       false if the wait timed out
 --- @overload fun(macroName: string): boolean
 --- @overload fun(macroName: string, opts: RunMacroOptions): boolean
@@ -4258,21 +4251,22 @@ end
 --    Log    --
 --===========--
 
--- Defines available log levels
+--- Defines available log levels
 LogLevel = {
     Info    = "Info",
     Debug   = "Debug",
     Verbose = "Verbose"
 }
 
---- Core log function with support for formatting and log levels
+--------------------------------------------------------------------
+
+--- Logs a formatted message at the selected level
 --- @param msg   string     the message format string
 --- @param level string?    [optional] log level (Info, Debug, Verbose); default is Info
 --- @param ...   any        [optional] arguments to format into the message
 --- @return nil
 --- @overload fun(msg: string): nil
 --- @overload fun(msg: string, level: string): nil
---- @overload fun(msg: string, level: string, ...: any): nil
 function Log(msg, level, ...)
     level = level or LogLevel.Info
 
@@ -4297,6 +4291,7 @@ end
 --- @param msg string    the message format string
 --- @param ... any       [optional] arguments to format into the message
 --- @return nil
+--- @overload fun(msg: string): nil
 function LogInfo(msg, ...)
     Log(msg, LogLevel.Info, ...)
 end
@@ -4307,6 +4302,7 @@ end
 --- @param msg string    the message format string
 --- @param ... any       [optional] arguments to format into the message
 --- @return nil
+--- @overload fun(msg: string): nil
 function LogDebug(msg, ...)
     Log(msg, LogLevel.Debug, ...)
 end
@@ -4317,6 +4313,7 @@ end
 --- @param msg string    the message format string
 --- @param ... any       [optional] arguments to format into the message
 --- @return nil
+--- @overload fun(msg: string): nil
 function LogVerbose(msg, ...)
     Log(msg, LogLevel.Verbose, ...)
 end
