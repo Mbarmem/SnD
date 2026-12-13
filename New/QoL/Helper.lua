@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.0
+version: 2.0.1
 description: Helper - Quick utility script for coordinates and zone checks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -189,7 +189,6 @@ end
 if not LocationInfo and not TargetInfo and not ZoneInfo and not CurrentCoordinates and not TargetCoordinates and not TargetName and not DistanceToTarget and not CurrentZoneID and not ClassJobID and not AetheryteName then
     Echo("No helper actions enabled. Script stopped..!!", LogPrefix)
     LogInfo(string.format("%s No helper actions enabled. Script stopped..!!", LogPrefix))
-    StopRunningMacros()
     return
 end
 
