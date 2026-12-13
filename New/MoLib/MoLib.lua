@@ -3851,18 +3851,23 @@ end
 
 --------------------------------------------------------------------
 
---- Stops a specific macro by name, or all macros if no name is provided
---- @param macroName string?    [optional] the name of the macro to stop; stops all if nil or empty
+--- Requests a stop for one named macro and ignores invalid or reserved names
+--- @param macroName string    macro name excluding blank names, quotes, control characters and the reserved name all
 --- @return nil
---- @overload fun(): nil
 function StopRunningMacros(macroName)
-    if macroName and macroName ~= "" then
-        LogDebug(string.format("[MoLib] StopRunningMacros: stopping macro: %s", macroName))
-        Execute(string.format("/snd stop %s", macroName))
-    else
-        LogDebug("[MoLib] StopRunningMacros: stopping all macros")
-        Execute("/snd stop all")
+    if type(macroName) ~= "string" or macroName:find('[%c"]') then
+        LogDebug("[MoLib] StopRunningMacros: invalid macro name")
+        return
     end
+
+    macroName = macroName:match("^%s*(.-)%s*$")
+    if macroName == "" or macroName:lower() == "all" then
+        LogDebug("[MoLib] StopRunningMacros: blank or reserved macro name")
+        return
+    end
+
+    LogDebug(string.format("[MoLib] StopRunningMacros: stopping macro -> %s", macroName))
+    Execute(string.format("/snd stop %s", macroName))
 end
 
 --------------------------------------------------------------------
