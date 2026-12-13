@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Cosmic Exploration - Repeat three FATE interactions until stopped
 plugin_dependencies:
 - vnavmesh
@@ -91,6 +91,12 @@ function ValidTargetName(name)
 end
 
 function PrepareFate()
+    if type(InteractTarget) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
     if not ValidTargetName(FirstTarget) or not ValidTargetName(SecondTarget) or not ValidTargetName(ThirdTarget) then
         Echo(string.format("Check all three target names..!!"), LogPrefix)
         LogInfo(string.format("%s Check all three target names..!!", LogPrefix))
@@ -181,23 +187,20 @@ function UseTarget(name, step, carrying)
         return false
     end
 
-    if (not allowBusy and not WaitForPlayer(LoadTimeout)) or not CanContinue() or IsPlayerCasting() or PathIsRunning() or PathfindInProgress() or not HasTarget(name, false, id) then
-        Echo(string.format("Player or target changed before interacting with %s..!!", name), LogPrefix)
-        LogInfo(string.format("%s Player or target changed before interacting with %s..!!", LogPrefix, name))
+    if (not allowBusy and not WaitForPlayer(LoadTimeout)) or not CanContinue() or IsPlayerCasting() or PathIsRunning() or PathfindInProgress() then
+        Echo(string.format("Player or movement state changed before interacting with %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Player or movement state changed before interacting with %s..!!", LogPrefix, name))
         return false
     end
 
-    local distance = GetDistanceToTarget()
-    if not distance or distance > TargetRange or not Entity.Target.IsTargetable then
+    local wasBusy = not IsPlayerAvailable()
+    if not InteractTarget(name, id, TargetRange) then
         Echo(string.format("%s is out of reach or unavailable..!!", name), LogPrefix)
         LogInfo(string.format("%s %s is out of reach or unavailable..!!", LogPrefix, name))
         return false
     end
 
-    local wasBusy  = not IsPlayerAvailable()
     local deadline = os.time() + ResponseTimeout
-    Entity.Target:Interact()
-
     repeat
         if not CanContinue() then
             break
