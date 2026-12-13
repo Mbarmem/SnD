@@ -55,6 +55,7 @@ configs:
     choices:
       - "Farming"
       - "Leveling"
+
 [[End Metadata]]
 --]=====]
 
