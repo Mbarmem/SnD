@@ -3481,7 +3481,7 @@ end
 --------------------------------------------------------------------
 
 --- @class ToggleOptions
---- @field runAfterEnable? string      macro to run after enabling the collection (e.g. MacroChainer(Dailies))
+--- @field runAfterEnable? string      nonblank macro name without control characters to run after enabling
 --- @field shouldRun? fun():boolean    function to decide whether to run the post-enable macro
 --- @field waitFor? string[]           plugins that must be loaded before the post-enable macro runs
 
@@ -3498,6 +3498,12 @@ function ToggleCollection(collectionName, opts)
     end
 
     opts = opts or {}
+
+    local macroName = opts.runAfterEnable
+    if macroName ~= nil and (type(macroName) ~= "string" or not macroName:find("%S") or macroName:find("%c")) then
+        LogDebug("[MoLib] ToggleCollection: invalid runAfterEnable macro name")
+        return "Failed"
+    end
 
     local isEnabled = IsCollectionEnabled(collectionName)
     if isEnabled == nil then
@@ -3547,10 +3553,10 @@ function ToggleCollection(collectionName, opts)
 
     RunCollection = nil
 
-    if opts.runAfterEnable and (type(opts.shouldRun) ~= "function" or opts.shouldRun()) then
+    if macroName and (type(opts.shouldRun) ~= "function" or opts.shouldRun()) then
         Execute("/snd")
         Wait(1)
-        Execute(string.format("/snd run %s", opts.runAfterEnable))
+        Execute(string.format("/snd run %s", macroName))
         return "Running"
     end
 
