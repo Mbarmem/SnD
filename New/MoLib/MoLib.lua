@@ -3238,8 +3238,14 @@ function SetCollection(collectionName, enabled, timeout)
     end
 
     timeout = timeout or 90
+
     local startTime = os.time()
     local reader    = GetProfileReader()
+
+    if not reader then
+        LogDebug("[MoLib] SetCollection: profile reader unavailable")
+        return false
+    end
 
     while IsCollectionEnabled(collectionName) ~= enabled or reader.busy:GetValue(reader.manager) do
         if (os.time() - startTime) >= timeout then
@@ -3257,15 +3263,19 @@ end
 
 --- Turns off every other activity collection that is on
 --- @param collectionName string    the activity collection to leave alone
---- @return string[] disabled       the collections that were turned off, for RestoreCollections
---- @return boolean success         true if none is left on, false otherwise
-function DisableOtherActivities(collectionName)
-    local disabled = {}
+--- @param disabled string[]?       [optional] list to record changes before each request
+--- @param timeout number?          [optional] seconds allowed per collection (default 90)
+--- @return string[] disabled       collections to restore, including any unconfirmed change
+--- @return boolean success         true if all requested changes were confirmed
+--- @overload fun(collectionName: string): string[], boolean
+--- @overload fun(collectionName: string, disabled: string[]): string[], boolean
+function DisableOtherActivities(collectionName, disabled, timeout)
+    disabled = disabled or {}
 
     for _, name in ipairs(ActivityCollections) do
         if name ~= collectionName and IsCollectionEnabled(name) then
             table.insert(disabled, name)
-            if not SetCollection(name, false) then
+            if not SetCollection(name, false, timeout) then
                 return disabled, false
             end
         end
@@ -3277,34 +3287,41 @@ end
 --------------------------------------------------------------------
 
 --- Turns a list of collections back on
---- @param collectionNames string[]    the collections, as returned by DisableOtherActivities
---- @return boolean success            true if all of them are on, false otherwise
+--- @param collectionNames string[]    the collections returned by DisableOtherActivities
+--- @return boolean success            true if all of them are on
+--- @return string[] pending           only the collections that still need to be restored
 function RestoreCollections(collectionNames)
-    local success = true
+    local pending = {}
 
     for _, name in ipairs(collectionNames) do
-        success = SetCollection(name, true) and success
+        if not SetCollection(name, true) then
+            table.insert(pending, name)
+            LogDebug(string.format("[MoLib] RestoreCollections: could not enable %s", name))
+        end
     end
 
-    return success
+    return #pending == 0, pending
 end
 
 --------------------------------------------------------------------
 
---- Switches to a plugin collection for the length of a script, remembering what to put back
---- Turns other activity collections off first; pair it with EndCollection in the OnCleanup of the script
 --- @class StartCollectionOptions
 --- @field unload? string       plugin that must not stay loaded, e.g. the other boss plugin
 --- @field waitFor? string[]    plugins that must be loaded before it counts as ready
 --- @field timeout? number      seconds allowed for each step (default 90)
 
+--- Enables a collection for the current run and records changes for EndCollection
+--- Refuses to start while another collection run is active or restoration is pending
 --- @param collectionName string           the name of the collection
 --- @param opts? StartCollectionOptions    [optional] options table
 --- @return boolean success                true once the collection is on and its plugins are loaded
 --- @return string reason                  why it failed, or an empty string
 --- @overload fun(collectionName: string): boolean, string
---- @overload fun(collectionName: string, opts: StartCollectionOptions): boolean, string
 function StartCollection(collectionName, opts)
+    if RunCollection then
+        return false, "call EndCollection before starting another collection"
+    end
+
     opts = opts or {}
 
     local timeout    = opts.timeout or 90
@@ -3314,21 +3331,19 @@ function StartCollection(collectionName, opts)
         return false, string.format("%s does not exist or could not be read", collectionName)
     end
 
-    RunCollection = { name = collectionName, wasEnabled = wasEnabled, others = {} }
+    RunCollection = { name = collectionName, others = {} }
 
-    for _, name in ipairs(ActivityCollections) do
-        if name ~= collectionName and IsCollectionEnabled(name) then
-            table.insert(RunCollection.others, name)
-        end
-    end
-
-    local _, success = DisableOtherActivities(collectionName)
+    local _, success = DisableOtherActivities(collectionName, RunCollection.others, timeout)
     if not success then
         return false, "another activity collection did not turn off"
     end
 
     if opts.unload and not WaitForPlugin(opts.unload, false, timeout) then
         return false, string.format("%s is still loaded by another collection", opts.unload)
+    end
+
+    if not wasEnabled then
+        RunCollection.restoreTarget = false
     end
 
     if not SetCollection(collectionName, true, timeout) then
@@ -3347,19 +3362,24 @@ end
 
 --------------------------------------------------------------------
 
---- Waits until the collection from StartCollection is the only activity on again, e.g. after another macro switched it
---- Switches back itself when that does not happen in time
+--- Waits until the collection from StartCollection is the only activity on again and switches back on timeout
 --- @param timeout number?     [optional] seconds to wait before switching back (default 120)
 --- @return boolean success    true once the collection is on and no other activity is, false otherwise
 --- @overload fun(): boolean
 function ResumeCollection(timeout)
-    if not RunCollection then
+    if not RunCollection or RunCollection.restoring then
         return false
     end
 
     timeout = timeout or 120
+
     local startTime = os.time()
     local reader    = GetProfileReader()
+
+    if not reader then
+        LogDebug("[MoLib] ResumeCollection: profile reader unavailable")
+        return false
+    end
 
     while (os.time() - startTime) < timeout do
         local ready = IsCollectionEnabled(RunCollection.name) and not reader.busy:GetValue(reader.manager)
@@ -3383,41 +3403,54 @@ end
 
 --------------------------------------------------------------------
 
---- Puts the collections back as they were before StartCollection; does nothing when it was not called
---- @return boolean success    true if every collection is back as it was, false otherwise
+--- Puts collections back as they were before StartCollection and keeps failed steps for the next call
+--- @return boolean success    true if every requested change has been restored
 function EndCollection()
-    if not RunCollection then
+    local run = RunCollection
+    if not run then
         return true
     end
 
-    local run     = RunCollection
-    local success = true
+    run.restoring = true
+    if run.restoreTarget ~= nil then
+        if not SetCollection(run.name, run.restoreTarget) then
+            LogDebug(string.format("[MoLib] EndCollection: could not restore %s", run.name))
+            return false
+        end
 
-    RunCollection = nil
-
-    if not run.wasEnabled then
-        success = SetCollection(run.name, false)
+        run.restoreTarget = nil
     end
 
-    success = RestoreCollections(run.others) and success
+    local success, pending = RestoreCollections(run.others)
+    run.others = pending
+
+    if success then
+        RunCollection = nil
+    end
+
     LogDebug(string.format("[MoLib] EndCollection('%s'): %s", run.name, tostring(success)))
     return success
 end
 
 --------------------------------------------------------------------
 
---- Toggles a plugin collection on or off, turning other activity collections off first when it is one
 --- @class ToggleOptions
 --- @field runAfterEnable? string      macro to run after enabling the collection (e.g. MacroChainer(Dailies))
 --- @field shouldRun? fun():boolean    function to decide whether to run the post-enable macro
 --- @field waitFor? string[]           plugins that must be loaded before the post-enable macro runs
 
+--- Toggles a collection and restores the previous collections if the switch or plugin checks fail
+--- Refuses to run while a collection run is active or restoration is pending
 --- @param collectionName string    the name of the collection to toggle
 --- @param opts? ToggleOptions      [optional] options table
---- @return string state            one of: Disabled, Enabled, Running, Failed
+--- @return string state            Disabled, Enabled, Running or Failed
 --- @overload fun(collectionName: string): string
---- @overload fun(collectionName: string, opts: ToggleOptions): string
 function ToggleCollection(collectionName, opts)
+    if RunCollection then
+        LogDebug("[MoLib] ToggleCollection: call EndCollection before toggling another collection")
+        return "Failed"
+    end
+
     opts = opts or {}
 
     local isEnabled = IsCollectionEnabled(collectionName)
@@ -3425,28 +3458,46 @@ function ToggleCollection(collectionName, opts)
         return "Failed"
     end
 
-    if isEnabled then
-        return SetCollection(collectionName, false) and "Disabled" or "Failed"
+    local function rollback(reason)
+        LogDebug(string.format("[MoLib] ToggleCollection: %s failed - %s", collectionName, reason))
+        if not EndCollection() then
+            LogDebug(string.format("[MoLib] ToggleCollection: failed to restore collections after toggling %s", collectionName))
+        end
+        return "Failed"
     end
 
-    for _, name in ipairs(ActivityCollections) do
-        if name == collectionName then
-            local _, success = DisableOtherActivities(collectionName)
-            if not success then
-                return "Failed"
+    RunCollection = { name = collectionName, others = {} }
+
+    if not isEnabled then
+        for _, name in ipairs(ActivityCollections) do
+            if name == collectionName then
+                local _, success = DisableOtherActivities(collectionName, RunCollection.others)
+                if not success then
+                    return rollback("another activity did not turn off")
+                end
+
+                break
             end
         end
     end
 
-    if not SetCollection(collectionName, true) then
-        return "Failed"
+    RunCollection.restoreTarget = isEnabled
+    if not SetCollection(collectionName, not isEnabled) then
+        return rollback("collection change was not confirmed")
+    end
+
+    if isEnabled then
+        RunCollection = nil
+        return "Disabled"
     end
 
     for _, plugin in ipairs(opts.waitFor or {}) do
         if not WaitForPlugin(plugin) then
-            return "Failed"
+            return rollback(string.format("%s did not load", plugin))
         end
     end
+
+    RunCollection = nil
 
     if opts.runAfterEnable and (type(opts.shouldRun) ~= "function" or opts.shouldRun()) then
         Execute("/snd")
