@@ -1857,206 +1857,152 @@ end
 --    Move    --
 --============--
 
---- Uses vnavmesh IPC to pathfind and move to a world position
---- Issues PathfindAndMoveTo, waits for motion to begin, then monitors until completion
---- Optionally stops early if player reaches the specified stopDistance from destination
+--- Moves with vnavmesh under one deadline for pathfinding, movement and one rebuild
+--- Leaves existing paths alone and stops its own path on cancellation only if the script defines OnCleanup
 --- @param x number                X coordinate
 --- @param y number                Y coordinate
 --- @param z number                Z coordinate
---- @param stopDistance number?    [optional] distance threshold to stop early (default 0 disables early stop)
---- @param fly boolean?            [optional] whether to enable flying movement (default false)
---- @return boolean success        true if path completed successfully or stopped early, false if path failed to start
+--- @param stopDistance number?    [optional] arrival radius in yalms, nil or 0 uses one yalm without early stopping
+--- @param fly boolean?            [optional] whether to fly (default false)
+--- @param timeout number?         [optional] seconds for the entire move (default 120), nonpositive values fail immediately
+--- @return boolean success        true on confirmed arrival, false on failure or timeout
 --- @overload fun(x: number, y: number, z: number): boolean
 --- @overload fun(x: number, y: number, z: number, stopDistance: number): boolean
-function MoveTo(x, y, z, stopDistance, fly)
-    fly                    = fly or false
-    stopDistance           = stopDistance or 0.0
-    local destination      = Vector3(x, y, z)
-    local arrivalTolerance = 1.0
+--- @overload fun(x: number, y: number, z: number, stopDistance: number, fly: boolean): boolean
+function MoveTo(x, y, z, stopDistance, fly, timeout)
+    timeout      = timeout or 120
+    stopDistance = stopDistance or 0
+    fly          = fly or false
+    if timeout <= 0 then
+        LogDebug("[MoLib] MoveTo: no time available")
+        return false
+    end
 
-    local playerPos = GetPlayerPosition()
-    if not playerPos then
+    local deadline    = os.time() + timeout
+    local destination = Vector3(x, y, z)
+    local radius      = stopDistance > 0 and stopDistance or 1
+    local lastPos     = GetPlayerPosition()
+    if not lastPos then
         LogDebug("[MoLib] MoveTo: player position unavailable")
         return false
     end
 
-    local initialDist = GetDistance(playerPos, destination)
-    if initialDist <= math.max(stopDistance, arrivalTolerance) then
+    if GetDistance(lastPos, destination) <= radius then
         LogDebug("[MoLib] MoveTo: already at destination")
         return true
     end
 
-    if PathfindInProgress() or PathIsRunning() then
-        PathStop()
-        local clearRetries = 0
-        while (PathfindInProgress() or PathIsRunning()) and clearRetries < 60 do
-            Wait(0.1)
-            clearRetries = clearRetries + 1
+    local previousCleanup = OnCleanup
+    local owned           = false
+
+    local function stopPath()
+        if owned then
+            owned = false
+
+            if PathfindInProgress() or PathIsRunning() then
+                PathStop()
+            end
         end
     end
 
-    local success = IPC.vnavmesh.PathfindAndMoveTo(destination, fly)
-    if not success then
-        LogDebug("[MoLib] MoveTo: navmesh's PathfindAndMoveTo() failed to start pathing")
-        return false
+    local function cleanup()
+        OnCleanup = previousCleanup
+        stopPath()
+
+        if previousCleanup then
+            previousCleanup()
+        end
     end
 
-    local t0          = os.time()
-    local pathStarted = false
-    while (os.time() - t0) < 5 do
+    local function finish(success, detail)
+        if OnCleanup == cleanup then
+            OnCleanup = previousCleanup
+        end
+
+        stopPath()
+        LogDebug(string.format("[MoLib] MoveTo: %s", detail))
+        return success
+    end
+
+    for attempt = 1, 2 do
+        if os.time() >= deadline then
+            return finish(false, "movement timed out")
+        end
+
         if PathfindInProgress() or PathIsRunning() then
-            pathStarted = true
-            LogDebug(string.format("[MoLib] MoveTo: navmesh pathing issued -> (%.3f, %.3f, %.3f)", x, y, z))
-            break
+            return finish(false, "another path is active")
         end
 
-        Wait(0.1)
-    end
-
-    if not pathStarted then
-        LogDebug("[MoLib] MoveTo: navmesh failed to acknowledge the pathing request")
-        return false
-    end
-
-    local lastLogTime = 0
-    while PathfindInProgress() do
-        if os.time() - lastLogTime >= 5 then
-            LogDebug("[MoLib] MoveTo: still calculating best path")
-            lastLogTime = os.time()
+        if not IPC.vnavmesh.PathfindAndMoveTo(destination, fly) then
+            return finish(false, "path request failed")
         end
 
-        Wait(0.1)
-    end
+        owned     = true
+        OnCleanup = cleanup
 
-    if not PathIsRunning() then
-        LogDebug("[MoLib] MoveTo: navmesh failed to transition to 'Running' state")
-        return false
-    end
-
-    local startTime    = os.time()
-    local maxSeconds   = 120
-    local stuckSeconds = 6.0
-    local moveEpsilon  = 0.05
-    local lastMoveTime = os.time()
-    local lastPos      = playerPos
-    local didRebuild   = false
-
-    while PathIsRunning() do
-        Wait(0.1)
-
-        if stopDistance > 0 then
-            local currentPos = GetPlayerPosition()
-            if not currentPos then
-                PathStop()
-                LogDebug("[MoLib] MoveTo: player position became unavailable while pathing")
-                return false
+        local startDeadline = math.min(deadline, os.time() + 5)
+        local lastMoveTime  = nil
+        local acknowledged  = false
+        while os.time() < deadline do
+            local calculating = PathfindInProgress()
+            local running     = PathIsRunning()
+            local position    = GetPlayerPosition()
+            if not position then
+                return finish(false, "player position unavailable during movement")
             end
 
-            local dist = GetDistance(currentPos, destination)
-            if dist <= stopDistance then
-                PathStop()
-                LogDebug(string.format("[MoLib] MoveTo: navmesh has been stopped early at distance -> %.2f", dist))
-                break
-            end
-        end
-
-        do
-            local currentPos = GetPlayerPosition()
-            if not currentPos then
-                PathStop()
-                LogDebug("[MoLib] MoveTo: player position became unavailable while tracking movement")
-                return false
+            local arrived = GetDistance(position, destination) <= radius
+            if arrived and (stopDistance > 0 or not (calculating or running)) then
+                return finish(true, "arrived at destination")
             end
 
-            local dx    = currentPos.X - lastPos.X
-            local dy    = currentPos.Y - lastPos.Y
-            local dz    = currentPos.Z - lastPos.Z
-            local moved = math.sqrt(dx * dx + dy * dy + dz * dz)
-            if moved >= moveEpsilon then
-                lastMoveTime = os.time()
-                lastPos      = currentPos
+            if calculating then
+                acknowledged = true
+            elseif running then
+                acknowledged = true
+
+                if not lastMoveTime or GetDistance(position, lastPos) >= 0.05 then
+                    lastMoveTime = os.time()
+                    lastPos      = position
+                elseif os.time() - lastMoveTime >= 6 then
+                    break
+                end
+            elseif acknowledged then
+                return finish(false, "path ended outside arrival range")
+            elseif os.time() >= startDeadline then
+                return finish(false, "path request not acknowledged")
             end
+
+            Wait(0.1)
         end
 
-        if (os.time() - lastMoveTime) >= stuckSeconds then
-            if not didRebuild then
-                didRebuild = true
-                LogDebug("[MoLib] MoveTo: stuck detected -> rebuilding navmesh and retrying path")
-                PathStop()
+        if os.time() >= deadline then
+            return finish(false, "movement timed out")
+        end
 
-                local clearRetries = 0
-                while (PathfindInProgress() or PathIsRunning()) and clearRetries < 60 do
-                    Wait(0.1)
-                    clearRetries = clearRetries + 1
-                end
+        if attempt == 2 then
+            return finish(false, "still stuck after rebuilding")
+        end
 
-                IPC.vnavmesh.Rebuild()
-                Wait(1)
+        stopPath()
 
-                local ok = IPC.vnavmesh.PathfindAndMoveTo(destination, fly)
-                if not ok then
-                    LogDebug("[MoLib] MoveTo: PathfindAndMoveTo failed after Rebuild()")
-                    return false
-                end
-
-                local rt0          = os.time()
-                local retryStarted = false
-                while (os.time() - rt0) < 5 do
-                    if PathfindInProgress() or PathIsRunning() then
-                        retryStarted = true
-                        LogDebug("[MoLib] MoveTo: retry pathing acknowledged after Rebuild()")
-                        break
-                    end
-
-                    Wait(0.1)
-                end
-
-                if not retryStarted then
-                    LogDebug("[MoLib] MoveTo: retry pathing not acknowledged after Rebuild()")
-                    return false
-                end
-
-                while PathfindInProgress() do
-                    Wait(0.1)
-                end
-
-                if not PathIsRunning() then
-                    LogDebug("[MoLib] MoveTo: retry failed to transition to 'Running' after Rebuild()")
-                    return false
-                end
-
-                startTime    = os.time()
-                lastMoveTime = os.time()
-                lastPos      = GetPlayerPosition() or lastPos
-            else
-                LogDebug("[MoLib] MoveTo: still stuck after Rebuild() -> giving up")
-                PathStop()
-                return false
+        local clearDeadline = math.min(deadline, os.time() + 6)
+        while PathfindInProgress() or PathIsRunning() do
+            if os.time() >= clearDeadline then
+                return finish(false, "path did not stop before rebuild")
             end
+
+            Wait(0.1)
         end
 
-        if (os.time() - startTime) > maxSeconds then
-            PathStop()
-            LogDebug("[MoLib] MoveTo: timed out, stopping path")
-            return false
+        if os.time() >= deadline then
+            return finish(false, "timed out before rebuild")
         end
+
+        LogDebug("[MoLib] MoveTo: stuck -> rebuilding navmesh and retrying")
+        IPC.vnavmesh.Rebuild()
+        Wait(math.max(0, math.min(1, deadline - os.time())))
     end
-
-    local finalPos = GetPlayerPosition()
-    if not finalPos then
-        LogDebug("[MoLib] MoveTo: player position unavailable after pathing")
-        return false
-    end
-
-    local finalDist = GetDistance(finalPos, destination)
-    local okDist    = (stopDistance > 0) and stopDistance or arrivalTolerance
-    if finalDist <= okDist then
-        LogDebug("[MoLib] MoveTo: navmesh is done pathing (arrived)")
-        return true
-    end
-
-    LogDebug(string.format("[MoLib] MoveTo: navmesh ended but not close enough (dist=%.2f)", finalDist))
-    return false
 end
 
 --------------------------------------------------------------------
