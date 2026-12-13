@@ -4180,64 +4180,128 @@ end
 --    Materia    --
 --===============--
 
---- Returns the number of spiritbonded items in the inventory of the player
---- @return number count    the count of spiritbonded items
-function CanExtractMateria()
+--- Counts spiritbonded items in the player inventory
+--- @param requireCount boolean?    [optional] true returns nil for missing data, nil or false defaults to zero
+--- @return number? count           spiritbonded item count or nil when a required count is unavailable
+--- @overload fun(): number
+function CanExtractMateria(requireCount)
     local bondedItems = Inventory.GetSpiritbondedItems()
-    local count       = (bondedItems and bondedItems.Count) or 0
+    local count       = bondedItems and bondedItems.Count
+    if type(count) ~= "number" then
+        LogDebug("[MoLib] CanExtractMateria: inventory count unavailable")
+        if requireCount then
+            return nil
+        end
+
+        return 0
+    end
+
     LogDebug(string.format("[MoLib] CanExtractMateria: found %d spiritbonded items", count))
     return count
 end
 
 --------------------------------------------------------------------
 
---- Extracts materia from all spiritbonded gear if enabled
---- @param extractMateria boolean?    [optional] whether to perform materia extraction (default false)
---- @return nil
---- @overload fun(): nil
-function MateriaExtraction(extractMateria)
-    extractMateria = extractMateria or false
-
+--- Extracts materia and verifies fewer spiritbonded items before each new request
+--- @param extractMateria boolean?    [optional] nil or false skips extraction
+--- @param timeout number?            [optional] seconds for the entire batch (default 60), nonpositive values fail when enabled
+--- @return boolean success           true if skipped or complete, false on failure or timeout
+--- @overload fun(): boolean
+--- @overload fun(extractMateria: boolean): boolean
+function MateriaExtraction(extractMateria, timeout)
     if not extractMateria then
-        LogDebug("[MoLib] MateriaExtraction: materia extraction is disabled (extractMateria = false)")
-        WaitForPlayer()
-        Wait(1)
-        return
+        return true
     end
 
-    local extractable = CanExtractMateria()
-    if extractable > 0 then
-        ExecuteGeneralAction(CharacterAction.GeneralActions.materiaExtraction)
-        WaitForAddon("Materialize")
+    timeout = timeout or 60
+    if timeout <= 0 or IsAddonReady("Materialize") or IsAddonReady("MaterializeDialog") then
+        LogDebug("[MoLib] MateriaExtraction: invalid timeout or extraction already open")
+        return false
+    end
 
-        while CanExtractMateria() > 0 do
-            if not IsAddonReady("Materialize") then
-                ExecuteGeneralAction(CharacterAction.GeneralActions.materiaExtraction)
+    local deadline = os.time() + timeout
+
+    if not WaitForPlayer(timeout) or os.time() >= deadline or IsBetweenAreas() or IsDead() or IsOccupied() then
+        LogDebug("[MoLib] MateriaExtraction: player unavailable before extraction")
+        return false
+    end
+
+    local remaining = CanExtractMateria(true)
+    if not remaining then
+        LogDebug("[MoLib] MateriaExtraction: initial spiritbond count unavailable")
+        return false
+    end
+
+    if remaining == 0 then
+        return true
+    end
+
+    if IsAddonReady("Materialize") or IsAddonReady("MaterializeDialog") then
+        LogDebug("[MoLib] MateriaExtraction: another extraction opened while waiting")
+        return false
+    end
+
+    ExecuteGeneralAction(CharacterAction.GeneralActions.materiaExtraction)
+    if not WaitForAddon("Materialize", deadline - os.time()) then
+        LogDebug("[MoLib] MateriaExtraction: could not open the extraction window")
+        return false
+    end
+
+    local requested = false
+    local confirmed = false
+    local closing   = false
+    while os.time() < deadline do
+        if IsDead() or IsBetweenAreas() then
+            LogDebug("[MoLib] MateriaExtraction: player died or changed areas")
+            return false
+        end
+
+        local open = IsAddonReady("Materialize")
+        if IsAddonReady("MaterializeDialog") then
+            if not requested or not open then
+                LogDebug("[MoLib] MateriaExtraction: unexpected confirmation dialog")
+                return false
             end
 
-            Execute("/callback Materialize true 2")
-            Wait(1)
-
-            if IsAddonReady("MaterializeDialog") then
+            if not confirmed then
+                confirmed = true
                 Execute("/callback MaterializeDialog true 0")
-                Wait(1)
+            end
+        elseif not IsOccupied() then
+            local count = CanExtractMateria(true)
+            if count and count < remaining then
+                remaining = count
+                requested = false
+                confirmed = false
             end
 
-            while IsOccupied() do
-                Wait(1)
+            if count == 0 then
+                if not open and IsPlayerAvailable() then
+                    return true
+                end
+
+                if open and not closing then
+                    closing = true
+                    Execute("/callback Materialize true -1")
+                end
+            elseif count and open and not requested and not closing then
+                requested = true
+                Execute("/callback Materialize true 2")
+            elseif not open and not requested then
+                LogDebug("[MoLib] MateriaExtraction: window closed before extraction finished")
+                return false
             end
         end
 
-        Wait(1)
-        Execute("/callback Materialize true -1")
-        Wait(1)
-        LogDebug("[MoLib] MateriaExtraction: materia extraction completed")
-    else
-        LogDebug("[MoLib] MateriaExtraction: no items found for materia extraction")
+        Wait(0.2)
     end
 
-    WaitForPlayer()
-    Wait(1)
+    if not closing and not IsDead() and not IsBetweenAreas() and not IsOccupied() and IsAddonReady("Materialize") and not IsAddonReady("MaterializeDialog") then
+        Execute("/callback Materialize true -1")
+    end
+
+    LogDebug("[MoLib] MateriaExtraction: timed out waiting for extraction or player readiness")
+    return false
 end
 
 --=========================== RETAINERS ==========================--
