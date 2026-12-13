@@ -1783,38 +1783,36 @@ end
 
 --------------------------------------------------------------------
 
---- Waits for a teleport to fully complete
---- [Casting -> Wait -> BetweenAreas -> Wait -> PlayerAvailable]
---- @param timeout number?     [optional] timeout in seconds (default 300)
---- @return boolean success    true if teleport completed, false if timed out
+--- Waits for casting and zoning to finish and optionally verifies arrival
+--- Without an arrival check, readiness alone does not prove travel occurred
+--- @param timeout number?                  [optional] seconds to wait (default 300), nonpositive values fail immediately
+--- @param arrival (number|fun():boolean)?  [optional] destination zone ID or landmark check, nil checks readiness only
+--- @return boolean success                 true when ready and any supplied check passes, false on timeout
 --- @overload fun(): boolean
-function WaitForTeleport(timeout)
-    timeout = timeout or 300
-    LogDebug(string.format("[MoLib] WaitForTeleport: waiting for teleport to begin (timeout: %.0fs)", timeout))
-
-    local startTime = os.time()
-    repeat
-        if (os.time() - startTime) >= timeout then
-            LogDebug("[MoLib] WaitForTeleport: timeout reached while waiting for teleport to begin")
-            return false
+--- @overload fun(timeout: number): boolean
+function WaitForTeleport(timeout, arrival)
+    local deadline = os.time() + (timeout or 300)
+    while os.time() < deadline do
+        Wait(0.1)
+        if os.time() >= deadline then
+            break
         end
 
-        Wait(0.1)
-    until not IsPlayerCasting()
-    Wait(0.1)
-    LogDebug("[MoLib] WaitForTeleport: teleport started, waiting for zoning to complete")
+        if not IsBetweenAreas() and IsPlayerAvailable() and not IsPlayerCasting() then
+            if arrival == nil then
+                LogDebug("[MoLib] WaitForTeleport: player ready without destination verification")
+                return true
+            end
 
-    repeat
-        if (os.time() - startTime) >= timeout then
-            LogDebug("[MoLib] WaitForTeleport: timeout reached while waiting for teleport zoning to complete")
-            return false
+            if (type(arrival) == "number" and IsInZone(arrival)) or (type(arrival) == "function" and arrival()) then
+                LogDebug("[MoLib] WaitForTeleport: arrival confirmed")
+                return true
+            end
         end
+    end
 
-        Wait(0.1)
-    until not IsBetweenAreas() and IsPlayerAvailable()
-    Wait(0.1)
-    LogDebug("[MoLib] WaitForTeleport: teleport complete")
-    return true
+    LogDebug("[MoLib] WaitForTeleport: timed out waiting for readiness or arrival")
+    return false
 end
 
 --------------------------------------------------------------------
@@ -2535,21 +2533,27 @@ end
 
 --------------------------------------------------------------------
 
---- Teleports with Lifestream and waits for casting and zoning to finish
---- @param location string    the destination location name
---- @param timeout number?    [optional] timeout in seconds (default 300)
---- @return boolean success   true when travel is idle, false if the command failed or timed out
+--- Shares one deadline across Lifestream, casting, zoning and optional arrival verification
+--- @param location string                  destination location name
+--- @param timeout number?                  [optional] seconds to wait (default 300), nonpositive values fail before travel
+--- @param arrival (number|fun():boolean)?  [optional] destination zone ID or landmark check, nil checks readiness only
+--- @return boolean success                 true when ready and any supplied check passes, false on refusal or timeout
 --- @overload fun(location: string): boolean
-function Teleport(location, timeout)
-    timeout        = timeout or 300
+--- @overload fun(location: string, timeout: number): boolean
+function Teleport(location, timeout, arrival)
+    timeout = timeout or 300
+    if timeout <= 0 then
+        LogDebug("[MoLib] Teleport: no time available")
+        return false
+    end
+
     local deadline = os.time() + timeout
 
     if not Lifestream(location, timeout) then
         return false
     end
 
-    Wait(0.1)
-    return WaitForTeleport(deadline - os.time())
+    return WaitForTeleport(deadline - os.time(), arrival)
 end
 
 --------------------------------------------------------------------
@@ -2638,22 +2642,36 @@ end
 
 --------------------------------------------------------------------
 
---- Teleports the player to the zone of the flag if they are not already there
---- @return nil
+--- Confirms the flagged zone with up to three travel attempts while the flag stays in that zone
+--- @return boolean success    true in the flagged zone, false if unavailable, changed or unreachable
 function TeleportFlagZone()
-    local flagZone = FlagZoneID()
-    if not IsInZone(flagZone) then
-        local territoryData = Excel.GetRow("TerritoryType", flagZone)
-        if territoryData and territoryData.Aetheryte and territoryData.Aetheryte.PlaceName then
-            local flagAetheryte = tostring(territoryData.Aetheryte.PlaceName.Name)
-            LogDebug(string.format("[MoLib] TeleportFlagZone: teleporting to map zone: '%s'", flagAetheryte))
-            Teleport(flagAetheryte)
-        else
-            LogDebug("[MoLib] TeleportFlagZone: failed to retrieve Aetheryte information for teleportation")
-        end
-    else
-        LogDebug("[MoLib] TeleportFlagZone: already in the correct zone")
+    local flag = Instances.Map.Flag
+    if not flag or not flag.TerritoryId or flag.TerritoryId <= 0 then
+        LogDebug("[MoLib] TeleportFlagZone: no map flag")
+        return false
     end
+
+    local zone = flag.TerritoryId
+    if not IsBetweenAreas() and IsInZone(zone) then
+        return true
+    end
+
+    local destination = GetAetheryteName(zone)
+    if not destination or not destination:find("%S") then
+        LogDebug("[MoLib] TeleportFlagZone: no aetheryte for the flagged zone")
+        return false
+    end
+
+    local function sameFlag()
+        local current = Instances.Map.Flag
+        return current ~= nil and current.TerritoryId == zone
+    end
+
+    local function arrived()
+        return sameFlag() and IsInZone(zone)
+    end
+
+    return TravelWithRetry(destination, arrived, LogPrefix or "[MoLib]", { attempts = 3, canContinue = sameFlag })
 end
 
 --------------------------------------------------------------------
