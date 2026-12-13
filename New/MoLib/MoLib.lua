@@ -273,6 +273,7 @@ end
 --- Waits until the player is available
 --- @param timeout number?     [optional] timeout in seconds (default unlimited)
 --- @return boolean success    true when available, false if timed out
+--- @overload fun(): boolean
 function WaitForPlayer(timeout)
     LogDebug(string.format("[MoLib] WaitForPlayer: Waiting for player..."))
 
@@ -338,9 +339,9 @@ end
 --------------------------------------------------------------------
 
 --- Checks whether the current gearset or job satisfies the requested name
---- @param name string      the gearset or job name to compare against
+--- @param name string             the gearset or job name to compare against
 --- @param gearsetOnly boolean?    [optional] require a matching gearset name
---- @return boolean isOn    true for a blank request or a matching name
+--- @return boolean isOn           true for a blank request or a matching name
 --- @overload fun(name: string): boolean
 function IsOnJob(name, gearsetOnly)
     local wanted = tostring(name or ""):match("^%s*(.-)%s*$"):lower()
@@ -360,11 +361,11 @@ end
 
 --- Switches to the given gearset and waits until the gearset or job matches, or until a timeout is reached
 --- Does nothing if the name is empty or the player is already on that gearset or job
---- @param name string?        the gearset or job name to switch to, e.g. Warrior
---- @param timeout number?     [optional] timeout in seconds (default 10)
+--- @param name string?            the gearset or job name to switch to, e.g. Warrior
+--- @param timeout number?         [optional] timeout in seconds (default 10)
 --- @param gearsetOnly boolean?    [optional] require a matching gearset name
 --- @param onChange function?      [optional] handle a prompt immediately after sending the change command
---- @return boolean success    true for a blank request or a confirmed switch
+--- @return boolean success        true for a blank request or a confirmed switch
 --- @overload fun(name: string): boolean
 --- @overload fun(name: string, timeout: number): boolean
 --- @overload fun(name: string, timeout: number, gearsetOnly: boolean): boolean
@@ -443,8 +444,8 @@ end
 --------------------------------------------------------------------
 
 --- Checks that a selected gearset still belongs to the same job and remains unambiguous
---- @param gearset table    the selection returned by FindJobGearset
---- @return boolean         true if the original selection still matches
+--- @param gearset table       the selection returned by FindJobGearset
+--- @return boolean current    true if the original selection still matches
 function IsGearsetCurrent(gearset)
     if not gearset or not gearset.entry or not gearset.entry.IsValid then
         return false
@@ -467,8 +468,8 @@ end
 --------------------------------------------------------------------
 
 --- Checks the active gearset and current job against the selected gearset
---- @param gearset table    the selection returned by FindJobGearset
---- @return boolean         true if the intended gearset is active
+--- @param gearset table      the selection returned by FindJobGearset
+--- @return boolean active    true if the intended gearset is active
 function IsGearsetActive(gearset)
     if not gearset or not Player.Job or not Player.Job.Name or Player.Job.Name:lower() ~= gearset.job then
         return false
@@ -486,10 +487,10 @@ end
 --------------------------------------------------------------------
 
 --- Equips the selected gearset and waits for the active set and job to match
---- @param gearset table       the selection returned by FindJobGearset
---- @param timeout number      maximum wait in seconds
---- @param onPrompt function?  [optional] handle a gear change prompt
---- @return boolean            true if the selected gearset is active
+--- @param gearset table         the selection returned by FindJobGearset
+--- @param timeout number        maximum wait in seconds
+--- @param onPrompt function?    [optional] handle a gear change prompt
+--- @return boolean success      true if the selected gearset is active
 --- @overload fun(gearset: table, timeout: number): boolean
 function EquipGearset(gearset, timeout, onPrompt)
     if not gearset or not timeout or timeout <= 0 or not WaitForPlayer(timeout) then
@@ -524,8 +525,8 @@ end
 --------------------------------------------------------------------
 
 --- Updates the active gearset with the currently equipped items
---- @param gearset table    the selection returned by FindJobGearset
---- @return boolean         true if the update was submitted for the intended active set
+--- @param gearset table     the selection returned by FindJobGearset
+--- @return boolean saved    true if the update was submitted for the intended active set
 function SaveGearset(gearset)
     if not gearset or not gearset.entry or not gearset.entry.Update or not IsGearsetActive(gearset) then
         return false
@@ -622,7 +623,7 @@ end
 --- Player.CanFly reflects the flight capability of the currently summoned mount, not just zone
 --- unlocks - always call Mount() and let it land before checking this, or it reports false
 --- even in flying zones. Short-circuits via CanMount() since flying is impossible wherever
---- mounting itself is disallowed.
+--- mounting itself is disallowed
 --- @return boolean canFly    true if flying is currently permitted; false otherwise
 function CanFly()
     if not CanMount() then
@@ -1308,6 +1309,7 @@ end
 --- Waits for the PvPo build with timeout support
 --- @param timeout number?     [optional] timeout in seconds (default 60)
 --- @return boolean success    true if the IPC was registered in time
+--- @overload fun(): boolean
 function WaitForPvPo(timeout)
     return WaitForIpc("PvPo.TryTimeout", { "int", "bool" }, timeout)
 end
@@ -1331,7 +1333,7 @@ end
 --------------------------------------------------------------------
 
 --- Starts a batch of Casual Crystalline Conflict matches
---- @param matches number    number of matches to play
+--- @param matches number      number of matches to play
 --- @return boolean started    true if PvPo accepted the run
 function PvPoStartMatches(matches)
     return CallIpc("PvPo.StartMatches", { "int", "bool" }, matches) == true
@@ -1556,8 +1558,8 @@ end
 
 --------------------------------------------------------------------
 
---- Initiates directional movement using vnavmesh.
---- Moves the character relative to the current position using a direction vector.
+--- Initiates directional movement using vnavmesh
+--- Moves the character relative to the current position using a direction vector
 --- @param x number    X-axis direction component
 --- @param y number    Y-axis direction component
 --- @param z number    Z-axis direction component
@@ -2194,7 +2196,7 @@ end
 
 --- Attempts to acquire a target by (partial) name using in-game /target-like behavior
 --- Scans all entities (incl. BNpc/EventNpc), prefers exact > prefix > contains,
---- Retries setting target, and falls back to /target Name if needed.
+--- Retries setting target, and falls back to /target Name if needed
 --- @param name string           the full or partial name of the target (prefix match, case-insensitive)
 --- @param maxRetries number?    [optional] maximum retry attempts (default 20)
 --- @param sleepTime number?     [optional] wait time between retries in seconds (default 0.1)
@@ -2663,8 +2665,8 @@ end
 --    Weather    --
 --===============--
 
---- Weather type names, keyed by Weather sheet row ID.
---- Extend as needed; only includes weather currently referenced by EorzeaWeatherRates below.
+--- Weather type names, keyed by Weather sheet row ID
+--- Extend as needed; only includes weather currently referenced by EorzeaWeatherRates below
 WeatherName = {
     [1]   = "Clear Skies",
     [2]   = "Fair Skies",
@@ -2686,7 +2688,7 @@ WeatherName = {
 --- Cumulative weather-rate tables per Territory ID, sourced from the FFXIV Fish Tracker dataset
 --- (https://github.com/icykoneko/ff14-fish-tracker-app). Each entry is {weatherId, cumulativeChance},
 --- sorted ascending by cumulativeChance (0-100); the forecast target rolls into the first bucket
---- whose cumulativeChance exceeds it. Add more territory IDs here as needed.
+--- whose cumulativeChance exceeds it. Add more territory IDs here as needed
 EorzeaWeatherRates = {
     [1189] = {{1, 15}, {2, 55}, {3, 70}, {4, 85}, {7, 100}},                    -- Yak T'el
     [1188] = {{1, 25}, {2, 60}, {3, 75}, {4, 85}, {7, 95}, {8, 100}},           -- Kozama'uka
@@ -2702,12 +2704,13 @@ EorzeaWeatherRates = {
 
 --------------------------------------------------------------------
 
---- Returns the current Eorzea hour and minute derived purely from the real-world clock.
+--- Returns the current Eorzea hour and minute derived purely from the real-world clock
 --- Eorzea time runs at a fixed ratio of real time (1 Eorzea hour = 175 real seconds);
---- no game memory access or external service is required.
+--- no game memory access or external service is required
 --- @param unixSeconds number?    [optional] real Unix timestamp to evaluate; defaults to now
 --- @return integer hour          the current Eorzea hour (0-23)
 --- @return integer minute        the current Eorzea minute (0-59)
+--- @overload fun(): integer, integer
 function GetEorzeaTime(unixSeconds)
     unixSeconds = unixSeconds or os.time()
     local eorzeaTotalMinutes = math.floor(unixSeconds * 3600 / 175 / 60)
@@ -2721,13 +2724,13 @@ end
 
 --- Calculates the FFXIV weather forecast target (0-99) for the 8-Eorzea-hour weather
 --- period containing the given timestamp. This is the same deterministic algorithm the
---- game client uses internally, so it requires no network access or addon reads.
+--- game client uses internally, so it requires no network access or addon reads
 --- The canonical algorithm runs on uint32_t, where << and ~ truncate at 32 bits; Lua
 --- integers are 64-bit and its bitwise ops do NOT auto-truncate, so each intermediate
 --- value must be masked with 0xFFFFFFFF to match - without it, calcBase grows past 32
 --- bits within a few years of the epoch and the result silently diverges from the real
 --- in-game weather (confirmed live: produced Gales here when the real weather, and
---- every third-party tracker, said Clouds).
+--- every third-party tracker, said Clouds)
 --- @param unixSeconds number    real Unix timestamp to evaluate
 --- @return integer target       forecast target value, 0-99
 function GetWeatherForecastTarget(unixSeconds)
@@ -2744,10 +2747,11 @@ end
 
 --------------------------------------------------------------------
 
---- Resolves the active Weather ID for a zone at a given time using its cumulative rate table.
+--- Resolves the active Weather ID for a zone at a given time using its cumulative rate table
 --- @param territoryId number     the Territory ID of the zone (see EorzeaWeatherRates)
 --- @param unixSeconds number?    [optional] real Unix timestamp to evaluate; defaults to now
 --- @return integer? weatherId    the row ID of the active weather, or nil if the zone is unknown
+--- @overload fun(territoryId: number): integer?
 function GetCurrentWeatherId(territoryId, unixSeconds)
     unixSeconds = unixSeconds or os.time()
     local rates = EorzeaWeatherRates[territoryId]
@@ -2769,10 +2773,11 @@ end
 
 --------------------------------------------------------------------
 
---- Resolves the display name of the active weather for a zone at a given time.
+--- Resolves the display name of the active weather for a zone at a given time
 --- @param territoryId number      the Territory ID of the zone (see EorzeaWeatherRates)
 --- @param unixSeconds number?     [optional] real Unix timestamp to evaluate; defaults to now
 --- @return string? weatherName    the name of the active weather, or nil if unresolvable
+--- @overload fun(territoryId: number): string?
 function GetCurrentWeatherName(territoryId, unixSeconds)
     local weatherId = GetCurrentWeatherId(territoryId, unixSeconds)
     return weatherId and WeatherName[weatherId] or nil
@@ -2780,11 +2785,12 @@ end
 
 --------------------------------------------------------------------
 
---- Resolves the weather name from the previous 8-Eorzea-hour period for a zone.
---- Useful for fish that require a weather transition (e.g. Rain after Clear Skies).
+--- Resolves the weather name from the previous 8-Eorzea-hour period for a zone
+--- Useful for fish that require a weather transition (e.g. Rain after Clear Skies)
 --- @param territoryId number      the Territory ID of the zone (see EorzeaWeatherRates)
 --- @param unixSeconds number?     [optional] real Unix timestamp to evaluate; defaults to now
 --- @return string? weatherName    the weather name of the previous period, or nil if unresolvable
+--- @overload fun(territoryId: number): string?
 function GetPreviousWeatherName(territoryId, unixSeconds)
     unixSeconds = unixSeconds or os.time()
     return GetCurrentWeatherName(territoryId, unixSeconds - 1400) -- 8 Eorzea hours = 8 * 175s
@@ -2880,9 +2886,9 @@ end
 --    Duty Settings    --
 --=====================--
 
---- Enables or disables Unrestricted Party mode via the global `Instances.DutyFinder` interface.
---- @param enable boolean      whether to enable (true) or disable (false) unrestricted party mode.
---- @return boolean success    true if successfully applied; false otherwise.
+--- Enables or disables Unrestricted Party mode via the global Instances.DutyFinder interface
+--- @param enable boolean      whether to enable (true) or disable (false) unrestricted party mode
+--- @return boolean success    true if successfully applied; false otherwise
 function DFSetUnrestrictedParty(enable)
     local df = Instances and Instances.DutyFinder
     if not df or type(enable) ~= "boolean" then
@@ -2897,9 +2903,9 @@ end
 
 --------------------------------------------------------------------
 
---- Enables or disables Level Sync mode via the global `Instances.DutyFinder` interface.
---- @param enable boolean      whether to enable (true) or disable (false) level sync.
---- @return boolean success    true if successfully applied; false otherwise.
+--- Enables or disables Level Sync mode via the global Instances.DutyFinder interface
+--- @param enable boolean      whether to enable (true) or disable (false) level sync
+--- @return boolean success    true if successfully applied; false otherwise
 function DFSetLevelSync(enable)
     local df = Instances and Instances.DutyFinder
     if not df or type(enable) ~= "boolean" then
@@ -3615,7 +3621,7 @@ end
 --------------------------------------------------------------------
 
 --- Checks whether a macro state is Ready, Running or Paused
---- @param state string    state returned by the SND scheduler
+--- @param state string       state returned by the SND scheduler
 --- @return boolean active    true for Ready, Running or Paused
 function IsActiveMacroState(state)
     return state == "Ready" or state == "Running" or state == "Paused"
