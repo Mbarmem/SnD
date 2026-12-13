@@ -1,22 +1,19 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
-description: Occult Crescent - Script for Quick Buffs
-plugin_dependencies:
-- vnavmesh
+version: 2.0.2
+description: Occult Crescent - Apply Inquiring Mind near a Knowledge Crystal and restore the original phantom job.
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
   type: unknown
 configs:
   UseSimpleTweaksCommand:
-    description: Requires Simple Tweaks command support.
+    description: Use Simple Tweaks to switch phantom jobs. Disable to use the in-game phantom job menu.
     default: true
   JobChangeCommand:
-    description: Command name in Simple Tweaks.
-    default: /phantomjob
-
+    description: Simple Tweaks command for switching phantom jobs, without the job number.
+    default: "/phantomjob"
 [[End Metadata]]
 --]=====]
 
@@ -26,27 +23,41 @@ configs:
 --    General    --
 -------------------
 
-UseSimpleTweaksCommand  = Config.Get("UseSimpleTweaksCommand")
-JobChangeCommand        = Config.Get("JobChangeCommand")
-SwitchedJob             = false
-LogPrefix               = "[JobBuffs]"
+UseSimpleTweaksCommand = Config.Get("UseSimpleTweaksCommand")
+JobChangeCommand       = Config.Get("JobChangeCommand")
+LogPrefix              = "[JobBuffs]"
+
+----------------------------
+--    State Management    --
+----------------------------
+
+OriginalJob     = nil
+RestorePending  = false
+SwitchDeadline  = nil
+JobWindowOpened = false
+JobListOpened   = false
 
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
+
+ReadyTimeout                   = 10
+JobTimeout                     = 10
+MenuTimeout                    = 5
+DismountTimeout                = 10
+InquiringMindValidationTimeout = 8
+InquiringMindMinimumRemaining  = 29 * 60
+ActionDelay                    = 1
+PollSeconds                    = 0.2
 
 ----------------
 --    Zone    --
 ----------------
 
-KnowledgeCrystalBaseId  = 2007457
-KnowledgeCrystalRange   = 4.8
-
-------------------
---    Action    --
-------------------
-
-InquiringMindActionId           = 33
-InquiringMindValidationTimeout  = 8
-InquiringMindMinimumRemaining   = 29 * 60
+KnowledgeCrystalBaseId = 2007457
+KnowledgeCrystalRange  = 4.8
 
 ----------------
 --    Jobs    --
@@ -88,164 +99,340 @@ InquiringMindBuffs = {
 
 --=========================== FUNCTIONS ==========================--
 
-------------------
---    Checks    --
-------------------
+-------------------
+--    Cleanup    --
+-------------------
 
-function GetCurrentJobName()
-    for jobName, job in pairs(Jobs) do
-        if HasStatusId(job.statusId) then
-            LogInfo(string.format("%s Detected current job as: %s", LogPrefix, jobName))
-            return jobName
-        end
+function CloseJobWindows()
+    if JobListOpened and IsAddonReady("MKDSupportJobList") then
+        Execute("/callback MKDSupportJobList true -1")
     end
 
-    LogInfo(string.format("%s No matching jobStatusId found", LogPrefix))
-    return "Freelancer"
+    if JobWindowOpened and IsAddonReady("MKDSupportJob") then
+        Execute("/callback MKDSupportJob true -1")
+    end
+
+    JobListOpened   = false
+    JobWindowOpened = false
+end
+
+function OnCleanup()
+    if RestorePending then
+        RestoreOriginalJob()
+    end
+    CloseJobWindows()
+end
+
+-------------------
+--    Prepare    --
+-------------------
+
+function GetCurrentJobName()
+    local current
+    for name, job in pairs(Jobs) do
+        if HasStatusId(job.statusId) then
+            if current then
+                return nil
+            end
+            current = name
+        end
+    end
+    return current
 end
 
 function IsNearKnowledgeCrystal()
-    if not Player or not Player.Entity or not Player.Entity.Position then
+    if not Player or not Player.Entity or not Player.Entity.Position or not Svc or not Svc.Objects or not Svc.Objects.Length then
         return false
     end
-
-    if not Svc or not Svc.Objects or not Svc.Objects.Length then
-        return false
-    end
-
-    local playerPos = Player.Entity.Position
 
     for i = 0, Svc.Objects.Length - 1 do
         local obj = Svc.Objects[i]
-
-        if obj and obj.Position then
-            local baseId = tonumber(obj.BaseId)
-
-            if baseId == KnowledgeCrystalBaseId then
-                local dx = playerPos.X - obj.Position.X
-                local dz = playerPos.Z - obj.Position.Z
-                local distance = math.sqrt(dx * dx + dz * dz)
-
-                if distance <= KnowledgeCrystalRange then
-                    LogInfo(string.format("%s Player is near a knowledge crystal object (BaseId %d, %.1f units)", LogPrefix, KnowledgeCrystalBaseId, distance))
-                    return true
-                end
+        if obj and tonumber(obj.BaseId) == KnowledgeCrystalBaseId and obj.Position then
+            if GetDistanceToPoint(obj.Position.X, Player.Entity.Position.Y, obj.Position.Z) <= KnowledgeCrystalRange then
+                return true
             end
         end
     end
 
-    LogInfo(string.format("%s No nearby knowledge crystal object found.", LogPrefix))
     return false
+end
+
+function CanUseCrystal()
+    return Player and not IsDead() and not IsInCombat() and not IsBetweenAreas() and IsNearKnowledgeCrystal()
+end
+
+function ReadBuffs()
+    local buffs = {}
+    for _, statusId in ipairs(InquiringMindBuffs) do
+        buffs[statusId] = GetStatusTimeRemaining(statusId) or 0
+    end
+    return buffs
+end
+
+function HasFreshBuff(previous)
+    for _, statusId in ipairs(InquiringMindBuffs) do
+        local remaining = GetStatusTimeRemaining(statusId) or 0
+        if remaining > InquiringMindMinimumRemaining and remaining > previous[statusId] then
+            return true
+        end
+    end
+    return false
+end
+
+function PrepareJobBuffs()
+    if not WaitForPlayer(ReadyTimeout) or not CanUseCrystal() then
+        Echo(string.format("Stand near a Knowledge Crystal and leave combat before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Stand near a Knowledge Crystal and leave combat before starting..!!", LogPrefix))
+        return false
+    end
+
+    OriginalJob = GetCurrentJobName()
+    if not OriginalJob then
+        Echo(string.format("Could not identify a unique phantom job. No job was changed..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not identify a unique phantom job. No job was changed..!!", LogPrefix))
+        return false
+    end
+
+    if OriginalJob == "Freelancer" then
+        return true
+    end
+
+    if UseSimpleTweaksCommand then
+        JobChangeCommand = type(JobChangeCommand) == "string" and JobChangeCommand:match("^%s*(/%S+)%s*$")
+        if not JobChangeCommand or JobChangeCommand:find("[%c]") then
+            Echo(string.format("Set JobChangeCommand to a slash command without arguments..!!"), LogPrefix)
+            LogInfo(string.format("%s Set JobChangeCommand to a slash command without arguments..!!", LogPrefix))
+            return false
+        end
+
+        if not HasPlugin("SimpleTweaksPlugin") then
+            Echo(string.format("Enable Simple Tweaks or disable UseSimpleTweaksCommand..!!"), LogPrefix)
+            LogInfo(string.format("%s Enable Simple Tweaks or disable UseSimpleTweaksCommand..!!", LogPrefix))
+            return false
+        end
+    elseif IsAddonReady("MKDSupportJob") or IsAddonReady("MKDSupportJobList") then
+        Echo(string.format("Close the phantom job windows before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Close the phantom job windows before starting..!!", LogPrefix))
+        return false
+    end
+
+    return true
 end
 
 ----------------
 --    Jobs    --
 ----------------
 
-function OpenSupportJob()
-    while not IsAddonReady("MKDSupportJob") do
+function OpenJobList()
+    if IsAddonReady("MKDSupportJobList") then
+        return JobListOpened
+    end
+
+    if not IsAddonReady("MKDSupportJob") then
+        if not WaitForAddon("MKDInfo", MenuTimeout) then
+            return false
+        end
+
+        JobWindowOpened = true
         Execute("/callback MKDInfo true 1 0")
-        Wait(0.5)
-    end
-end
-
-function OpenSupportJobList()
-    while not IsAddonReady("MKDSupportJobList") do
-        OpenSupportJob()
-        Execute("/callback MKDSupportJob true 0 0 0")
-        Wait(0.5)
-    end
-end
-
-function ChangeSupportJob(jobName)
-    local job = Jobs[jobName]
-    if not job then
-        LogInfo(string.format("%s Invalid job name: %s", LogPrefix, tostring(jobName)))
+        if not WaitForAddon("MKDSupportJob", MenuTimeout) then
+            return false
+        end
+    elseif not JobWindowOpened then
         return false
     end
 
-    if HasStatusId(job.statusId) then
-        LogInfo(string.format("%s Job '%s' is already active.", LogPrefix, jobName))
+    JobListOpened = true
+    Execute("/callback MKDSupportJob true 0 0 0")
+    return WaitForAddon("MKDSupportJobList", MenuTimeout)
+end
+
+function WaitForJob(jobName, deadline)
+    while Player and (not HasStatusId(Jobs[jobName].statusId) or GetCurrentJobName() ~= jobName) do
+        if not CanUseCrystal() or os.time() >= deadline then
+            return false
+        end
+        Wait(PollSeconds)
+    end
+    return Player ~= nil
+end
+
+function ChangeSupportJob(fromJob, toJob)
+    if not UseSimpleTweaksCommand and not OpenJobList() then
+        Echo(string.format("Could not open the phantom job list to switch to %s..!!", toJob), LogPrefix)
+        LogInfo(string.format("%s Could not open the phantom job list to switch to %s..!!", LogPrefix, toJob))
+        return false
+    end
+
+    if not CanUseCrystal() or IsMounted() or GetCurrentJobName() ~= fromJob then
+        Echo(string.format("Cannot switch from %s to %s. Check your phantom job and crystal range..!!", fromJob, toJob), LogPrefix)
+        LogInfo(string.format("%s Cannot switch from %s to %s. Check your phantom job and crystal range..!!", LogPrefix, fromJob, toJob))
+        return false
+    end
+
+    local deadline = os.time() + JobTimeout
+    if toJob == "Freelancer" then
+        RestorePending = true
+        SwitchDeadline = deadline
+    else
+        RestorePending = false
+    end
+
+    if UseSimpleTweaksCommand then
+        Execute(string.format("%s %d", JobChangeCommand, Jobs[toJob].id))
+    else
+        Execute(string.format("/callback MKDSupportJobList true 0 %d", Jobs[toJob].id))
+    end
+
+    if not WaitForJob(toJob, deadline) then
+        Echo(string.format("Could not confirm the switch to %s within %d seconds..!!", toJob, JobTimeout), LogPrefix)
+        LogInfo(string.format("%s Could not confirm the switch to %s within %d seconds..!!", LogPrefix, toJob, JobTimeout))
+        return false
+    end
+
+    SwitchDeadline = nil
+    LogInfo(string.format("%s Switched phantom job to %s..!!", LogPrefix, toJob))
+    return true
+end
+
+function RestoreOriginalJob()
+    if not RestorePending then
         return true
     end
 
-    SwitchedJob = true
-
-    if UseSimpleTweaksCommand then
-        repeat
-            Execute(string.format("%s %d", JobChangeCommand, job.id))
-            Wait(0.5)
-        until HasStatusId(job.statusId)
-    else
-        repeat
-            OpenSupportJobList()
-            Execute(string.format("/callback MKDSupportJobList true 0 %d", job.id))
-            Wait(0.5)
-        until HasStatusId(job.statusId)
+    if SwitchDeadline and os.time() < SwitchDeadline then
+        WaitForJob("Freelancer", SwitchDeadline)
     end
 
-    LogInfo(string.format("%s Successfully changed support job to '%s'.", LogPrefix, jobName))
-    return true
+    if not Player or IsBetweenAreas() then
+        Echo(string.format("Could not verify the original phantom job. Check %s before continuing..!!", OriginalJob), LogPrefix)
+        LogInfo(string.format("%s Could not verify the original phantom job. Check %s before continuing..!!", LogPrefix, OriginalJob))
+        return false
+    end
+
+    local current = GetCurrentJobName()
+    if current == OriginalJob then
+        RestorePending = false
+        return true
+    end
+
+    if current ~= "Freelancer" then
+        Echo(string.format("Phantom job changed or is unknown. Check %s manually..!!", OriginalJob), LogPrefix)
+        LogInfo(string.format("%s Phantom job changed or is unknown. Check %s manually..!!", LogPrefix, OriginalJob))
+        return false
+    end
+
+    if not CanUseCrystal() then
+        Echo(string.format("Return to a Knowledge Crystal to restore %s..!!", OriginalJob), LogPrefix)
+        LogInfo(string.format("%s Return to a Knowledge Crystal to restore %s..!!", LogPrefix, OriginalJob))
+        return false
+    end
+
+    return ChangeSupportJob("Freelancer", OriginalJob)
 end
 
 -----------------
 --    Buffs    --
 -----------------
 
-function CastInquiringMind()
-    if IsMounted() then
-        Dismount()
-    end
-
+function WaitUntilReady()
+    local deadline = os.time() + ReadyTimeout
     while IsPlayerCasting() or IsOccupied() do
-        Wait(0.1)
+        if os.time() >= deadline then
+            Echo(string.format("Timed out waiting for casting or interaction to finish..!!"), LogPrefix)
+            LogInfo(string.format("%s Timed out waiting for casting or interaction to finish..!!", LogPrefix))
+            return false
+        end
+        Wait(PollSeconds)
     end
-
-    LogInfo(string.format("%s Applying Inquiring Mind.", LogPrefix))
-    ExecuteGeneralAction(InquiringMindActionId)
+    return true
 end
 
-function ValidateInquiringMindBuffs()
-    local startTime = os.time()
-
-    repeat
-        for _, statusId in ipairs(InquiringMindBuffs) do
-            local remaining = GetStatusTimeRemaining(statusId) or 0
-            if HasStatusId(statusId) and remaining > InquiringMindMinimumRemaining then
-                LogInfo(string.format("%s Inquiring Mind validated via status ID %s with %.0f seconds remaining.", LogPrefix, tostring(statusId), remaining))
-                return true
-            end
+function DismountAtCrystal()
+    local deadline = os.time() + DismountTimeout
+    while IsMounted() do
+        if os.time() >= deadline or not CanUseCrystal() then
+            Echo(string.format("Could not dismount at the Knowledge Crystal..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not dismount at the Knowledge Crystal..!!", LogPrefix))
+            return false
         end
+        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
+        Wait(ActionDelay)
+    end
+    return true
+end
 
-        Wait(0.5)
-    until (os.time() - startTime) >= InquiringMindValidationTimeout
+function CastInquiringMind()
+    if not WaitUntilReady() then
+        return false
+    end
 
-    LogInfo(string.format("%s Inquiring Mind validation timed out after %d seconds.", LogPrefix, InquiringMindValidationTimeout))
-    return false
+    if not CanUseCrystal() or IsMounted() or GetCurrentJobName() ~= "Freelancer" then
+        Echo(string.format("Inquiring Mind requires Freelancer near a Knowledge Crystal..!!"), LogPrefix)
+        LogInfo(string.format("%s Inquiring Mind requires Freelancer near a Knowledge Crystal..!!", LogPrefix))
+        return false
+    end
+
+    local previous = ReadBuffs()
+    ExecuteGeneralAction(CharacterAction.GeneralActions.phantomActionIII)
+    local deadline = os.time() + InquiringMindValidationTimeout
+    while Player and not HasFreshBuff(previous) do
+        if os.time() >= deadline then
+            Echo(string.format("Could not confirm Inquiring Mind within %d seconds..!!", InquiringMindValidationTimeout), LogPrefix)
+            LogInfo(string.format("%s Could not confirm Inquiring Mind within %d seconds..!!", LogPrefix, InquiringMindValidationTimeout))
+            return false
+        end
+        Wait(PollSeconds)
+    end
+
+    if not Player then
+        Echo(string.format("Player unavailable while confirming Inquiring Mind..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable while confirming Inquiring Mind..!!", LogPrefix))
+        return false
+    end
+
+    LogInfo(string.format("%s Confirmed Inquiring Mind..!!", LogPrefix))
+    return true
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunJobBuffs()
+    if not PrepareJobBuffs() then
+        return false
+    end
+
+    if not DismountAtCrystal() or not WaitUntilReady() then
+        return false
+    end
+
+    if OriginalJob ~= "Freelancer" and not ChangeSupportJob(OriginalJob, "Freelancer") then
+        return false
+    end
+
+    CloseJobWindows()
+    local applied = CastInquiringMind()
+    if not RestoreOriginalJob() then
+        RestorePending = false
+        return false
+    end
+
+    return applied
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("JobBuffs script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s JobBuffs script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-OriginalJob = GetCurrentJobName()
-LogInfo(string.format("%s Original job: %s", LogPrefix, OriginalJob))
-
-if IsNearKnowledgeCrystal() then
-    LogInfo(string.format("%s Near a crystal, switching to Freelancer for Inquiring Mind.", LogPrefix))
-
-    if ChangeSupportJob("Freelancer") then
-        CastInquiringMind()
-        ValidateInquiringMindBuffs()
-    end
-else
-    LogInfo(string.format("%s Not near any crystal, skipping Inquiring Mind.", LogPrefix))
-end
-
-if SwitchedJob then
-    LogInfo(string.format("%s Reverting to original job: %s", LogPrefix, OriginalJob))
-    ChangeSupportJob(OriginalJob)
-end
-
-Echo("Job Buufs script completed successfully..!!", LogPrefix)
-LogInfo(string.format("%s Job Buufs MGP script completed successfully..!!", LogPrefix))
+Finish(RunJobBuffs())
 
 --============================== END =============================--
