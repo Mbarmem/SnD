@@ -2370,6 +2370,41 @@ end
 
 --------------------------------------------------------------------
 
+--- Interacts with the current target without selecting another entity
+--- @param name string         exact target name
+--- @param entityId number     positive entity ID excluding the placeholder 0xE0000000
+--- @param range number        maximum distance in yalms, 0 requires the same position
+--- @return boolean sent       true if the interaction was sent, the caller must confirm the result
+function InteractTarget(name, entityId, range)
+    if type(name) ~= "string" or not name:find("%S") or type(entityId) ~= "number" or entityId <= 0 or entityId == 0xE0000000 or entityId % 1 ~= 0 or not HasTarget(name, false, entityId) then
+        LogDebug("[MoLib] InteractTarget: invalid or mismatched target name or entity ID")
+        return false
+    end
+
+    if type(range) ~= "number" or not (range >= 0 and range < math.huge) then
+        LogDebug("[MoLib] InteractTarget: invalid range")
+        return false
+    end
+
+    local distance = GetDistanceToTarget()
+    if not distance or not (distance <= range) then
+        LogDebug("[MoLib] InteractTarget: target out of range or position unavailable")
+        return false
+    end
+
+    local target = Entity and Entity.Target
+    if not target or target.Name ~= name or target.EntityId ~= entityId or not target.IsTargetable then
+        LogDebug("[MoLib] InteractTarget: target changed or unavailable")
+        return false
+    end
+
+    target:Interact()
+    LogDebug(string.format("[MoLib] InteractTarget: interaction sent to %s", name))
+    return true
+end
+
+--------------------------------------------------------------------
+
 --- Calculates the distance between the player and the current target
 --- @return number? distance    the distance in game units, or nil if player or target is unavailable
 function GetDistanceToTarget()
@@ -4373,6 +4408,7 @@ function DoAR(doAutoRetainers, timeout)
     end
 
     local name      = "Summoning Bell"
+    local range     = 3
     local hadTarget = HasTarget(name)
     local targetBy  = math.min(deadline, os.time() + 2)
     while not HasTarget(name) and os.time() < targetBy do
@@ -4388,8 +4424,13 @@ function DoAR(doAutoRetainers, timeout)
         return false
     end
 
-    local bellId   = Entity.Target.EntityId
-    local position = Entity.Target.Position
+    local bell     = Entity.Target
+    local bellId   = bell and bell.EntityId
+    local position = bell and bell.Position
+    if not bellId or bellId == 0 or bellId == 0xE0000000 then
+        LogDebug("[MoLib] DoAR: summoning bell ID unavailable")
+        return false
+    end
 
     local function finish(success)
         if not hadTarget and HasTarget(name, false, bellId) then
@@ -4399,17 +4440,16 @@ function DoAR(doAutoRetainers, timeout)
         return success
     end
 
-    if not position or not MoveTo(position.X, position.Y, position.Z, 3, false, math.min(120, deadline - os.time())) then
+    if not position or not MoveTo(position.X, position.Y, position.Z, range, false, math.min(120, deadline - os.time())) then
         LogDebug("[MoLib] DoAR: could not reach the summoning bell")
         return finish(false)
     end
 
-    if os.time() >= deadline or not HasTarget(name, false, bellId) or not IsPlayerAvailable() or sessionActive() then
+    if os.time() >= deadline or not IsPlayerAvailable() or sessionActive() or not InteractTarget(name, bellId, range) then
         LogDebug("[MoLib] DoAR: summoning bell unavailable before interaction")
         return finish(false)
     end
 
-    Entity.Target:Interact()
     return finish(WaitForAR(true, deadline - os.time(), true))
 end
 
