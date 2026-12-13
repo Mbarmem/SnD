@@ -1742,10 +1742,10 @@ end
 
 --------------------------------------------------------------------
 
---- Waits until the specified condition becomes true or false, depending on expectedState, or until a timeout is reached
+--- Waits for the requested state and uses IsBoundByDuty for BoundByDuty so either duty flag counts
 --- @param name string              the name of the condition to wait for (case-insensitive)
 --- @param expectedState boolean    if true waits for the condition to become true; if false waits for it to clear
---- @param timeout number?          [optional] timeout in seconds (default 300)
+--- @param timeout number?          [optional] seconds to wait (default 300), nonpositive values fail immediately
 --- @return boolean success         true if the condition matched before timeout, false if it timed out or was not found
 --- @overload fun(name: string, expectedState: boolean): boolean
 function WaitForCondition(name, expectedState, timeout)
@@ -1767,15 +1767,23 @@ function WaitForCondition(name, expectedState, timeout)
         return false
     end
 
-    local startTime = os.time()
+    local function matches()
+        if conditionName == "boundbyduty" then
+            return IsBoundByDuty() == expectedState
+        end
+
+        return Svc.Condition[conditionKey] == expectedState
+    end
+
+    local deadline = os.time() + timeout
     repeat
-        if (os.time() - startTime) >= timeout then
+        if os.time() >= deadline then
             LogDebug(string.format("[MoLib] WaitForCondition: timeout while waiting for '%s' to become %s", tostring(name), tostring(expectedState)))
             return false
         end
 
         Wait(0.1)
-    until Svc.Condition[conditionKey] == expectedState
+    until matches()
     LogDebug(string.format("[MoLib] WaitForCondition: '%s' is now %s", tostring(name), tostring(expectedState)))
     Wait(0.1)
     return true
