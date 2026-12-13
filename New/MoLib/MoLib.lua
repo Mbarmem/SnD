@@ -3067,38 +3067,49 @@ end
 
 --------------------------------------------------------------------
 
---- Attempts to dismount if currently mounted
---- @return nil
-function Dismount()
-    if not IsMounted() then
-        return
+--- Dismounts and waits for player availability under one deadline including recovery movement
+--- @param timeout number?      [optional] seconds for the entire attempt (default 10), nonpositive values fail immediately
+--- @return boolean success     true when unmounted and available, false on timeout
+--- @overload fun(): boolean
+function Dismount(timeout)
+    timeout = timeout or 10
+    if timeout <= 0 then
+        LogDebug("[MoLib] Dismount: no time available")
+        return false
     end
 
-    LogDebug("[MoLib] Dismount: attempting to dismount")
-
     local startTime = os.time()
-    repeat
-        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-        Wait(1)
+    local deadline  = startTime + timeout
+    local nextMove  = startTime + 6
+    while true do
+        local mounted = IsMounted()
+        if mounted == false and IsPlayerAvailable() then
+            return true
+        end
 
-        if (os.time() - startTime) > 5 then
-            LogDebug("[MoLib] Dismount: taking too long, moving slightly to reset")
+        local remaining = deadline - os.time()
+        if remaining <= 0 then
+            break
+        end
+
+        if not mounted then
+            Wait(0.1)
+        elseif os.time() >= nextMove then
             local position = GetPlayerPosition()
-            if position then
-                MoveTo(position.X + 1, position.Y, position.Z)
-                Wait(2)
+            if position and position.X and position.Y and position.Z then
+                LogDebug("[MoLib] Dismount: moving slightly before retrying")
+                MoveTo(position.X + 1, position.Y, position.Z, 0.5, false, math.min(2, remaining))
             end
 
-            startTime = os.time()
+            nextMove = os.time() + 6
+        else
+            ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
+            Wait(math.min(1, remaining))
         end
-    until not IsMounted()
+    end
 
-    local landStart = os.time()
-    repeat
-        Wait(0.1)
-    until IsPlayerAvailable() or (os.time() - landStart) >= 10
-
-    LogDebug("[MoLib] Dismount: successfully dismounted")
+    LogDebug("[MoLib] Dismount: timed out waiting to dismount or become available")
+    return false
 end
 
 --------------------------------------------------------------------
