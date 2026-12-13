@@ -2434,7 +2434,7 @@ end
 --- Retrieves the text of a node from a ready addon
 --- @param addonName string    the name of the addon to query
 --- @param ... any             additional parameters passed to addon:GetNode(...)
---- @return string text        the text of the node as a string, or an empty string if the addon or node is not ready
+--- @return string text        the node text or an empty string if the addon, node or text is unavailable
 function GetNodeText(addonName, ...)
     if not IsAddonReady(addonName) then
         LogDebug(string.format("[MoLib] GetNodeText: addon '%s' is not ready", addonName))
@@ -2442,8 +2442,9 @@ function GetNodeText(addonName, ...)
     end
 
     local addon = Addons.GetAddon(addonName)
-    local node = addon and addon:GetNode(...)
-    local text = node and tostring(node.Text) or ""
+    local node  = addon and addon:GetNode(...)
+    local value = node and node.Text
+    local text  = node and value ~= nil and tostring(value) or ""
     LogDebug(string.format("[MoLib] GetNodeText: '%s' -> '%s'", addonName, text))
     return text
 end
