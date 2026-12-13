@@ -2474,11 +2474,13 @@ end
 
 --------------------------------------------------------------------
 
---- Closes all known blocking addons until the player is available
---- Iterates through a predefined list of blocking addons, closes them if found,
---- and waits until IsPlayerAvailable() returns true
---- @return nil
-function CloseAddons()
+--- Closes known blocking addons and waits for the player to become available
+--- @param timeout number?      [optional] seconds for all windows (default 60), nonpositive values fail immediately
+--- @return boolean success     true when no listed addon is ready and the player is available, false on timeout
+--- @overload fun(): boolean
+function CloseAddons(timeout)
+    local deadline       = os.time() + (timeout or 60)
+    local delay          = 0.1
     local closableAddons = {
         "Talk",
         "SelectYesno",
@@ -2492,22 +2494,30 @@ function CloseAddons()
         "InventoryRetainer"
     }
 
-    LogDebug(string.format("[MoLib] CloseAddons: started, waiting for player"))
-    repeat
-        Wait(0.1)
+    while os.time() < deadline do
+        Wait(delay)
+        delay = 0.5
 
+        local found = false
         for _, addon in ipairs(closableAddons) do
             if IsAddonReady(addon) then
-                LogDebug(string.format("[MoLib] CloseAddons: closing addon: %s", addon))
-                if addon == "Talk" then
-                    Execute(string.format("/callback %s true 0", addon))
-                else
-                    Execute(string.format("/callback %s true -1", addon))
+                found = true
+                if os.time() >= deadline then
+                    break
                 end
+
+                LogDebug(string.format("[MoLib] CloseAddons: closing %s", addon))
+                Execute(string.format("/callback %s true %d", addon, addon == "Talk" and 0 or -1))
             end
         end
-    until IsPlayerAvailable()
-    LogDebug(string.format("[MoLib] CloseAddons: player is now available"))
+
+        if not found and os.time() < deadline and IsPlayerAvailable() then
+            return true
+        end
+    end
+
+    LogDebug("[MoLib] CloseAddons: timed out waiting for windows to close and the player to become available")
+    return false
 end
 
 --============================= ZONE =============================--
