@@ -559,21 +559,35 @@ end
 
 --------------------------------------------------------------------
 
---- Checks if the player has a target, optionally matching a given name
---- @param targetName string?    [optional] target name to match
---- @return boolean hasTarget    true if a target exists and matches (if provided), false otherwise
+--- Checks the current target against an optional name and entity ID
+--- @param targetName string?      [optional] exact target name unless prefix matching is enabled
+--- @param allowPrefix boolean?    [optional] accept a case-insensitive prefix (default false)
+--- @param entityId number?        [optional] require the selected entity ID to match
+--- @return boolean hasTarget      true if the target matches all supplied checks, false otherwise
 --- @overload fun(): boolean
-function HasTarget(targetName)
-    local currentTarget = Entity and Entity.Player and Entity.Player.Target
-
-    if targetName then
-        local hasTarget = currentTarget and currentTarget.Name == targetName
-        LogDebug(string.format("[MoLib] HasTarget: '%s' -> %s", targetName, tostring(hasTarget)))
-        return hasTarget
+--- @overload fun(targetName: string): boolean
+--- @overload fun(targetName: string, allowPrefix: boolean): boolean
+function HasTarget(targetName, allowPrefix, entityId)
+    local target = Entity and Entity.Target
+    if not target or (entityId and target.EntityId ~= entityId) then
+        return false
     end
-    local hasTarget = currentTarget ~= nil
-    LogDebug(string.format("[MoLib] HasTarget: %s", tostring(hasTarget)))
-    return hasTarget
+
+    if targetName == nil then
+        return true
+    end
+
+    if type(targetName) ~= "string" or not targetName:find("%S") then
+        return false
+    end
+
+    local matches = target.Name == targetName
+    if allowPrefix and not matches then
+        matches = StringStartsWithIgnoreCase(target.Name, targetName)
+    end
+
+    LogDebug(string.format("[MoLib] HasTarget: '%s' -> %s", targetName, tostring(matches)))
+    return matches
 end
 
 --------------------------------------------------------------------
@@ -2213,21 +2227,22 @@ end
 
 --------------------------------------------------------------------
 
---- Attempts to acquire a target by (partial) name using in-game /target-like behavior
---- Scans all entities (incl. BNpc/EventNpc), prefers exact > prefix > contains,
---- Retries setting target, and falls back to /target Name if needed
---- @param name string           the full or partial name of the target (prefix match, case-insensitive)
---- @param maxRetries number?    [optional] maximum retry attempts (default 20)
---- @param sleepTime number?     [optional] wait time between retries in seconds (default 0.1)
---- @return boolean success      true if target was successfully acquired, false otherwise
+--- Acquires a target and verifies its name and available entity ID with HasTarget
+--- @param name string             target name or prefix
+--- @param maxRetries number?      [optional] maximum retry attempts (default 20)
+--- @param sleepTime number?       [optional] wait time between retries in seconds (default 0.1)
+--- @param allowPrefix boolean?    [optional] accept a case-insensitive prefix (default true), false for an exact name
+--- @return boolean success        true if the requested target was acquired, false otherwise
 --- @overload fun(name: string): boolean
 --- @overload fun(name: string, maxRetries: number): boolean
-function Target(name, maxRetries, sleepTime)
-    maxRetries = maxRetries or 20
-    sleepTime  = sleepTime or 0.1
+--- @overload fun(name: string, maxRetries: number, sleepTime: number): boolean
+function Target(name, maxRetries, sleepTime, allowPrefix)
+    maxRetries  = maxRetries or 20
+    sleepTime   = sleepTime or 0.1
+    allowPrefix = allowPrefix ~= false
 
-    if not name then
-        LogDebug("[MoLib] Target: name is nil")
+    if type(name) ~= "string" or not name:find("%S") then
+        LogDebug("[MoLib] Target: missing target name")
         return false
     end
 
@@ -2249,6 +2264,17 @@ function Target(name, maxRetries, sleepTime)
         return false
     end
 
+    local resolvedName = targetEntity.Name
+    if resolvedName ~= name and (not allowPrefix or not StringStartsWithIgnoreCase(resolvedName, name)) then
+        LogDebug(string.format("[MoLib] Target: resolved name does not match '%s'", name))
+        return false
+    end
+
+    local entityId = targetEntity.EntityId
+    if entityId == 0 or entityId == 0xE0000000 then
+        entityId = nil
+    end
+
     retries          = 0
     local didAttempt = false
     while retries < maxRetries do
@@ -2262,8 +2288,8 @@ function Target(name, maxRetries, sleepTime)
             didAttempt = false
         end
 
-        if Entity.Target and StringStartsWithIgnoreCase(Entity.Target.Name, name) then
-            LogDebug(string.format("[MoLib] Target: acquired -> %s [word: %s]", Entity.Target.Name, name))
+        if HasTarget(resolvedName, false, entityId) then
+            LogDebug(string.format("[MoLib] Target: acquired -> %s [word: %s]", resolvedName, name))
             return true
         end
         retries = retries + 1
