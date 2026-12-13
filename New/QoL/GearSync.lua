@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: Gear Synchronizer
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -21,76 +21,164 @@ LogPrefix = "[GearSync]"
 
 --============================ CONSTANT ==========================--
 
+-------------------
+--    Timings    --
+-------------------
+
+LoadTimeout    = 90
+JobTimeout     = 10
+PromptTimeout  = 1
+PromptDelay    = 0.5
+GearsetDelay   = 2.5
+RecommendDelay = 1.5
+SaveDelay      = 1
+
 ----------------
 --    Jobs    --
 ----------------
 
 Jobs = {
-    { name = "Paladin",      id = 1 },
-    { name = "Warrior",      id = 2 },
-    { name = "Dark Knight",  id = 3 },
-    { name = "Gunbreaker",   id = 4 },
-    { name = "White Mage",   id = 5 },
-    { name = "Scholar",      id = 6 },
-    { name = "Astrologian",  id = 7 },
-    { name = "Sage",         id = 8 },
-    { name = "Monk",         id = 9 },
-    { name = "Dragoon",      id = 10 },
-    { name = "Ninja",        id = 11 },
-    { name = "Samurai",      id = 12 },
-    { name = "Reaper",       id = 13 },
-    { name = "Viper",        id = 14 },
-    { name = "Bard",         id = 15 },
-    { name = "Machinist",    id = 16 },
-    { name = "Dancer",       id = 17 },
-    { name = "Black Mage",   id = 18 },
-    { name = "Summoner",     id = 19 },
-    { name = "Red Mage",     id = 20 },
-    { name = "Pictomancer",  id = 21 }
+    { name = "Paladin"      },
+    { name = "Warrior"      },
+    { name = "Dark Knight"  },
+    { name = "Gunbreaker"   },
+    { name = "White Mage"   },
+    { name = "Scholar"      },
+    { name = "Astrologian"  },
+    { name = "Sage"         },
+    { name = "Monk"         },
+    { name = "Dragoon"      },
+    { name = "Ninja"        },
+    { name = "Samurai"      },
+    { name = "Reaper"       },
+    { name = "Viper"        },
+    { name = "Bard"         },
+    { name = "Machinist"    },
+    { name = "Dancer"       },
+    { name = "Black Mage"   },
+    { name = "Summoner"     },
+    { name = "Red Mage"     },
+    { name = "Pictomancer"  }
 }
 
 --=========================== FUNCTIONS ==========================--
 
-function UpdateJobGear(job)
-    if not job or not job.id then
+-------------------
+--    Prepare    --
+-------------------
+
+function CanUpdateGear()
+    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None" and not IsAddonReady("SelectYesno")
+end
+
+function PrepareGearSync()
+    if not FindJobGearset or not EquipGearset or not IsGearsetActive or not SaveGearset or not DFGetQueueState then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not CanUpdateGear() then
+        Echo(string.format("Check player availability, duty status and open prompts before syncing gear..!!"), LogPrefix)
+        LogInfo(string.format("%s Check player availability, duty status and open prompts before syncing gear..!!", LogPrefix))
+        return false
+    end
+
+    return true
+end
+
+--------------------
+--    Gearsets    --
+--------------------
+
+function ConfirmGearPrompt()
+    if WaitForAddon("SelectYesno", PromptTimeout) then
+        Execute("/callback SelectYesno true 0")
+        Wait(PromptDelay)
+    end
+end
+
+function UpdateJobGear(job, gearset)
+    if not CanUpdateGear() or not EquipGearset(gearset, JobTimeout, ConfirmGearPrompt) then
+        Echo(string.format("Could not equip the gearset for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not equip the gearset for %s..!!", LogPrefix, job.name))
+        return false
+    end
+
+    Wait(GearsetDelay)
+
+    if not WaitForPlayer(LoadTimeout) or not CanUpdateGear() or not IsGearsetActive(gearset) then
+        Echo(string.format("Could not confirm the active gearset before equipping recommended gear for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm the active gearset before equipping recommended gear for %s..!!", LogPrefix, job.name))
+        return false
+    end
+
+    Execute("/equiprecommended")
+    Wait(RecommendDelay)
+
+    if not CanUpdateGear() or not SaveGearset(gearset) then
+        Echo(string.format("Could not save the gearset for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not save the gearset for %s..!!", LogPrefix, job.name))
+        return false
+    end
+
+    Wait(SaveDelay)
+
+    if not CanUpdateGear() or not IsGearsetActive(gearset) then
+        Echo(string.format("Check the active gearset after saving %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Check the active gearset after saving %s..!!", LogPrefix, job.name))
+        return false
+    end
+
+    LogInfo(string.format("%s Updated gear for %s..!!", LogPrefix, job.name))
+    return true
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunGearSync()
+    if not PrepareGearSync() then
+        return false
+    end
+
+    local skipped = {}
+    for _, job in ipairs(Jobs) do
+        local gearset = FindJobGearset(job.name)
+        if not gearset then
+            table.insert(skipped, job.name)
+        elseif not UpdateJobGear(job, gearset) then
+            return false
+        end
+    end
+
+    if #skipped == #Jobs then
+        Echo(string.format("No unambiguous gearsets found for GearSync..!!"), LogPrefix)
+        LogInfo(string.format("%s No unambiguous gearsets found for GearSync..!!", LogPrefix))
+        return false
+    end
+
+    if #skipped > 0 then
+        local names = table.concat(skipped, ", ")
+        Echo(string.format("Skipped jobs with missing or ambiguous gearsets: %s..!!", names), LogPrefix)
+        LogInfo(string.format("%s Skipped jobs with missing or ambiguous gearsets: %s..!!", LogPrefix, names))
+    end
+
+    return true
+end
+
+function Finish(success)
+    if not success then
         return
     end
 
-    -- 1. Switch to the Gear Set ID
-    Execute(string.format("/gs change %d", job.id))
-    Wait(2.5)
-
-    -- 2. Validate current job matches the table
-    local currentJobName = Player.Job.Name
-
-    if currentJobName:lower() ~= job.name:lower() then
-        LogInfo(string.format("%s [SKIP] ID #%d is %s, expected %s.", LogPrefix, job.id, currentJobName, job.name))
-        return -- Break out of this job update and move to the next
-    end
-
-    -- 3. If validation passes, proceed with update
-    LogInfo(string.format("%s [MATCH] Updating gear for %s...", LogPrefix, job.name))
-
-    Execute("/equiprecommended")
-    Wait(1.5)
-
-    Execute(string.format("/gs save %d", job.id))
-    LogInfo(string.format("%s [SUCCESS] %s (Set #%d) updated and saved.", LogPrefix, job.name, job.id))
-
-    Wait(1.0)
+    Echo(string.format("GearSync script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s GearSync script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-do
-    LogInfo(string.format("%s Starting batch gear synchronization...", LogPrefix))
-
-    for _, job in ipairs(Jobs) do
-        UpdateJobGear(job)
-    end
-end
-
-Echo("Gear synchronization complete!", LogPrefix)
-LogInfo(string.format("%s Process finished.", LogPrefix))
+Finish(RunGearSync())
 
 --============================== END =============================--
