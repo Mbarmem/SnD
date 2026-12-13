@@ -2293,7 +2293,7 @@ end
 --- @param maxRetries number?           [optional] number of target acquisition retries (default 20)
 --- @param sleepTime number?            [optional] wait time between retries in seconds (default 0.1)
 --- @param fly boolean?                 [optional] whether to enable flying movement (default false)
---- @return boolean success             true if move command was issued successfully, false otherwise
+--- @return boolean success             true on arrival, false if targeting, coordinates or movement failed
 --- @overload fun(targetName: string): boolean
 --- @overload fun(targetName: string, distanceThreshold: number): boolean
 --- @overload fun(targetName: string, distanceThreshold: number, maxRetries: number): boolean
@@ -2310,14 +2310,18 @@ function MoveToTarget(targetName, distanceThreshold, maxRetries, sleepTime, fly)
         return false
     end
 
-    local target = Entity.Target
-    if not target or not target.Position.X or not target.Position.Y or not target.Position.Z then
-        LogDebug(string.format("[MoLib] MoveToTarget: target entity position is nil"))
+    local target   = Entity and Entity.Target
+    local position = target and target.Position
+    local x        = position and position.X
+    local y        = position and position.Y
+    local z        = position and position.Z
+    if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        LogDebug("[MoLib] MoveToTarget: target coordinates unavailable")
         return false
     end
 
-    LogDebug(string.format("[MoLib] MoveToTarget: moving to target [%s] at (%.2f, %.2f, %.2f) with stop distance -> %.2f", target.Name, target.Position.X, target.Position.Y, target.Position.Z, distanceThreshold))
-    return MoveTo(target.Position.X, target.Position.Y, target.Position.Z, distanceThreshold, fly)
+    LogDebug(string.format("[MoLib] MoveToTarget: moving to target [%s] at (%.2f, %.2f, %.2f) with stop distance -> %.2f", targetName, x, y, z, distanceThreshold))
+    return MoveTo(x, y, z, distanceThreshold, fly)
 end
 
 --------------------------------------------------------------------
@@ -2352,21 +2356,24 @@ end
 --- @return number? distance    the distance in game units, or nil if player or target is unavailable
 function GetDistanceToTarget()
     local playerPos = GetPlayerPosition()
-    if not playerPos then
-        LogDebug(string.format("[MoLib] GetDistanceToTarget: player position is not available"))
+    if not playerPos or type(playerPos.X) ~= "number" or type(playerPos.Y) ~= "number" or type(playerPos.Z) ~= "number" then
+        LogDebug("[MoLib] GetDistanceToTarget: player coordinates unavailable")
         return nil
     end
 
-    if not Entity.Target then
-        LogDebug(string.format("[MoLib] GetDistanceToTarget: no valid target selected"))
+    local target   = Entity and Entity.Target
+    local position = target and target.Position
+    local x        = position and position.X
+    local y        = position and position.Y
+    local z        = position and position.Z
+    if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        LogDebug("[MoLib] GetDistanceToTarget: target coordinates unavailable")
         return nil
     end
 
-    local targetPos = Entity.Target.Position
-
-    local dx = playerPos.X - targetPos.X
-    local dy = playerPos.Y - targetPos.Y
-    local dz = playerPos.Z - targetPos.Z
+    local dx = playerPos.X - x
+    local dy = playerPos.Y - y
+    local dz = playerPos.Z - z
 
     local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
     LogDebug(string.format("[MoLib] GetDistanceToTarget: distance to target -> %.2f", distance))
