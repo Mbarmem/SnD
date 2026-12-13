@@ -362,7 +362,7 @@ end
 --- Switches to the given gearset and waits until the gearset or job matches, or until a timeout is reached
 --- Does nothing if the name is empty or the player is already on that gearset or job
 --- @param name string?            [optional] gearset or job name, blank to keep the current job
---- @param timeout number?         [optional] timeout in seconds (default 10)
+--- @param timeout number?         [optional] total seconds for both player waits and the job change (default 10)
 --- @param gearsetOnly boolean?    [optional] require a matching gearset name
 --- @param onChange function?      [optional] handle a prompt immediately after sending the change command
 --- @return boolean success        true for a blank request or a confirmed switch
@@ -378,26 +378,46 @@ function SwitchJob(name, timeout, gearsetOnly, onChange)
         return true
     end
 
-    if name:find('[%c"]') or not WaitForPlayer(timeout) then
+    if name:find('[%c"]') or timeout <= 0 then
         return false
     end
 
-    LogDebug(string.format("[MoLib] SwitchJob: switching to '%s' (timeout: %.0fs)", tostring(name), timeout))
+    local deadline = os.time() + timeout
+    if not WaitForPlayer(timeout) or os.time() >= deadline then
+        LogDebug(string.format("[MoLib] SwitchJob: timeout before switching to '%s'", name))
+        return false
+    end
+    if IsOnJob(name, gearsetOnly) then
+        return true
+    end
+
+    LogDebug(string.format("[MoLib] SwitchJob: switching to '%s' (timeout: %.0fs)", name, timeout))
     Execute(string.format('/gs change "%s"', name))
     if onChange then
         onChange()
     end
 
-    local startTime = os.time()
     repeat
-        if (os.time() - startTime) >= timeout then
-            LogDebug(string.format("[MoLib] SwitchJob: timeout while switching to '%s'", tostring(name)))
+        if os.time() >= deadline then
+            LogDebug(string.format("[MoLib] SwitchJob: timeout while switching to '%s'", name))
             return false
         end
         Wait(0.5)
     until IsOnJob(name, gearsetOnly)
-    LogDebug(string.format("[MoLib] SwitchJob: now on '%s'", tostring(name)))
-    return WaitForPlayer(timeout)
+
+    local remaining = deadline - os.time()
+    if remaining <= 0 or not WaitForPlayer(remaining) or os.time() > deadline then
+        LogDebug(string.format("[MoLib] SwitchJob: timeout waiting for player after switching to '%s'", name))
+        return false
+    end
+
+    if not IsOnJob(name, gearsetOnly) then
+        LogDebug(string.format("[MoLib] SwitchJob: no longer on '%s' after waiting for player", name))
+        return false
+    end
+
+    LogDebug(string.format("[MoLib] SwitchJob: now on '%s'", name))
+    return true
 end
 
 --------------------------------------------------------------------
