@@ -3975,7 +3975,10 @@ end
 --    Inventory    --
 --=================--
 
+--- Triple Triad card item IDs, filled on the first call to CountTripleTriadCards
 TripleTriadCardIds = {}
+
+--------------------------------------------------------------------
 
 --- Returns the number of free inventory slots the player currently has
 --- @return number freeSlots    the count of free inventory slots
