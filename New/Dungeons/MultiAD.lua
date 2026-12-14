@@ -99,9 +99,9 @@ StartTimeout      = 15
 PollDelay         = 0.2
 RetryDelay        = 5
 PartyTimeout      = 300
-BoundTimeout    = 60
-RunTimeout      = 1800
-PartyCheckDelay = 2
+BoundTimeout      = 60
+RunTimeout        = 1800
+PartyCheckDelay   = 2
 StartGrace        = 2
 PluginTimeout     = 5
 
