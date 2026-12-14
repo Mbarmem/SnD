@@ -2007,6 +2007,23 @@ end
 
 --------------------------------------------------------------------
 
+--- Stops an owned Questionable session and waits for idle
+--- @param label string        caller name
+--- @param timeout number?     [optional] seconds to wait (default 10), nonpositive values only check
+--- @return boolean stopped    true if idle, false otherwise
+--- @overload fun(label: string): boolean
+function QuestionableStop(label, timeout)
+    if QuestionableIsRunning() and (timeout or 10) > 0 then
+        CallIpc("Questionable.Stop", { "string", "bool" }, label)
+    end
+
+    local stopped = WaitUntil(function() return QuestionableIsRunning() == false end, timeout or 10)
+    LogDebug(string.format("[MoLib] QuestionableStop: %s -> %s", label, tostring(stopped)))
+    return stopped
+end
+
+--------------------------------------------------------------------
+
 --- Checks whether the Questionable plugin is currently running
 --- @return boolean running    true if Questionable is running, false otherwise
 function QuestionableIsRunning()
