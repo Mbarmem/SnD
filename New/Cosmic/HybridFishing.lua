@@ -196,6 +196,7 @@ function OnCleanup()
     if CraftStarted then
         ArtisanSetEnduranceStatus(false)
         CraftStarted = not WaitUntil(function() return ArtisanGetEnduranceStatus() == false end, QuitTimeout, PollDelay)
+
         if CraftStarted then
             Echo(string.format("Check Artisan. Endurance may still be on..!!"), LogPrefix)
             LogInfo(string.format("%s Check Artisan. Endurance may still be on..!!", LogPrefix))
@@ -401,8 +402,10 @@ function SelectMission()
     end
 
     Preset = Mission.preset
+
     if Preset ~= "" then
         PreviousPreset = AutoHookGetSelectedPreset()
+
         if PreviousPreset == nil or AutoHookCountPresets(Preset) ~= 1 then
             Echo(string.format("Check the AutoHook preset %s and your previous selection..!!", Preset), LogPrefix)
             LogInfo(string.format("%s Check the AutoHook preset %s and your previous selection..!!", LogPrefix, Preset))
@@ -482,6 +485,7 @@ function CatchFish()
         end
 
         FishingStarted = true
+
         if not AutoHookStartFishing() then
             FishingStarted = false
             break
