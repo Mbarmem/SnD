@@ -1711,6 +1711,20 @@ end
 
 --------------------------------------------------------------------
 
+--===========--
+--    ICE    --
+--===========--
+
+--- Reads the ICE scheduler state
+--- @return boolean|nil running    true while running, false while idle or nil when unavailable
+function IceIsRunning()
+    local running = CallIpc("ICE.IsRunning", { "bool" })
+    LogDebug(string.format("[MoLib] IceIsRunning: %s", tostring(running)))
+    return running
+end
+
+--------------------------------------------------------------------
+
 --==================--
 --    Lifestream    --
 --==================--
