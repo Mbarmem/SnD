@@ -3560,6 +3560,44 @@ end
 
 --------------------------------------------------------------------
 
+--- Resolves a type from the assembly currently loaded by Dalamud for this plugin
+--- @param assemblyName string    plugin internal name and assembly name
+--- @param typeName string        fully qualified type name
+--- @return userdata|nil found    reflected type or nil if missing or ambiguous
+function GetLoadedPluginType(assemblyName, typeName)
+    local plugins = Svc and Svc.PluginInterface
+    if not plugins or not plugins.GetPlugin or not luanet or not luanet.import_type or not luanet.each then
+        LogDebug("[MoLib] GetLoadedPluginType: plugin lookup unavailable")
+        return nil
+    end
+
+    local domain = luanet.import_type("System.AppDomain")
+    if not domain then
+        return nil
+    end
+
+    local current
+    for assembly in luanet.each(domain.CurrentDomain:GetAssemblies()) do
+        if assembly:GetName().Name == assemblyName then
+            local plugin = plugins:GetPlugin(assembly)
+            if plugin and plugin.IsLoaded and plugin.InternalName == assemblyName then
+                if current then
+                    LogDebug(string.format("[MoLib] GetLoadedPluginType: multiple active copies of %s", assemblyName))
+                    return nil
+                end
+
+                current = assembly
+            end
+        end
+    end
+
+    local found = current and current:GetType(typeName)
+    LogDebug(string.format("[MoLib] GetLoadedPluginType: %s -> %s", typeName, tostring(found ~= nil)))
+    return found
+end
+
+--------------------------------------------------------------------
+
 --- Resolves the internal Dalamud ProfileManager through CLR reflection
 --- Dalamud does not expose plugin collections to plugins, so the manager is reached through its service container
 --- The result is cached in ProfileReader; a failed lookup is cached too and never retried
