@@ -1128,16 +1128,35 @@ end
 
 --------------------------------------------------------------------
 
---- Reads the selected fishing preset from the loaded AutoHook configuration
---- @return string|nil name    preset name, an empty string if none is selected or nil if the selection cannot be read
-function AutoHookGetSelectedPreset()
+--- @class AutoHookFishingPresets
+--- @field DefaultPreset { PresetName: string }         default fishing preset
+--- @field CustomPresets { Count: integer }             collection of custom fishing presets
+--- @field SelectedGuid string                          empty when no preset is selected
+--- @field SelectedPreset { PresetName: string }|nil    selected fishing preset or nil when unavailable
+
+--- Reads the fishing presets from the loaded AutoHook configuration
+--- @return AutoHookFishingPresets|nil presets    live fishing presets or nil if the configuration cannot be read
+function AutoHookGetFishingPresets()
     local configType = GetLoadedPluginType("AutoHook", "AutoHook.Presets.Config.Configuration")
     --- @cast configType +{ GetProperty: function }
     local property   = configType and configType:GetProperty("C")
     local config     = property and property.CanRead and property.GetMethod and property.GetMethod.IsStatic and property:GetValue(nil)
-    --- @type { SelectedGuid: string, SelectedPreset: { PresetName: string }|nil }|nil
     local presets    = config and config.HookPresets
-    local selected   = presets and presets.SelectedGuid
+    if not presets then
+        LogDebug("[MoLib] AutoHookGetFishingPresets: configuration unavailable")
+        return nil
+    end
+
+    return presets
+end
+
+--------------------------------------------------------------------
+
+--- Reads the selected fishing preset from the loaded AutoHook configuration
+--- @return string|nil name    preset name, an empty string if none is selected or nil if the selection cannot be read
+function AutoHookGetSelectedPreset()
+    local presets  = AutoHookGetFishingPresets()
+    local selected = presets and presets.SelectedGuid
     if not presets or type(selected) ~= "string" then
         LogDebug("[MoLib] AutoHookGetSelectedPreset: selection unavailable")
         return nil
@@ -1157,6 +1176,50 @@ function AutoHookGetSelectedPreset()
 
     LogDebug(string.format("[MoLib] AutoHookGetSelectedPreset: selected -> %s", name))
     return name
+end
+
+--------------------------------------------------------------------
+
+--- Counts exact name matches among the default and custom AutoHook fishing presets
+--- @param name string           case-sensitive preset name including any surrounding spaces
+--- @return integer|nil count    number of matches, 0 for none or nil if the name or presets cannot be read
+function AutoHookCountPresets(name)
+    if type(name) ~= "string" then
+        LogDebug("[MoLib] AutoHookCountPresets: invalid preset name")
+        return nil
+    end
+
+    local presets = AutoHookGetFishingPresets()
+    local default = presets and presets.DefaultPreset
+    local custom  = presets and presets.CustomPresets
+    if not default or type(default.PresetName) ~= "string" or not custom or not luanet or not luanet.each then
+        LogDebug("[MoLib] AutoHookCountPresets: fishing presets unavailable")
+        return nil
+    end
+
+    local seen  = 0
+    local count = default.PresetName == name and 1 or 0
+
+    for preset in luanet.each(custom) do
+        if not preset or type(preset.PresetName) ~= "string" then
+            LogDebug("[MoLib] AutoHookCountPresets: custom preset unavailable")
+            return nil
+        end
+
+        seen = seen + 1
+
+        if preset.PresetName == name then
+            count = count + 1
+        end
+    end
+
+    if custom.Count and seen ~= custom.Count then
+        LogDebug("[MoLib] AutoHookCountPresets: incomplete preset list")
+        return nil
+    end
+
+    LogDebug(string.format("[MoLib] AutoHookCountPresets: matches -> %d", count))
+    return count
 end
 
 --------------------------------------------------------------------
