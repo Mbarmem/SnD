@@ -13,13 +13,13 @@ import("FFXIVClientStructs.FFXIV.Client.UI.Info")
 --- Defines character action constants
 CharacterAction = {
     Actions = {
-        defiance           =     48,
-        castFishing        =    289,
-        quitFishing        =    299,
-        feint              =   7549,
-        dokumori           =  36957,
-        occultReturn       =  41343,
-        stellarReturn      =  42149,
+        defiance      =     48,
+        castFishing   =    289,
+        quitFishing   =    299,
+        feint         =   7549,
+        dokumori      =  36957,
+        occultReturn  =  41343,
+        stellarReturn =  42149,
     },
 
     ChocoboRaceAbility = {
@@ -53,34 +53,34 @@ CharacterAction = {
 
 --- Defines character condition constants
 CharacterCondition = {
-    normalConditions        =  1,
-    dead                    =  2,
-    mounted                 =  4,
-    crafting                =  5,
-    gathering               =  6,
-    chocoboRacing           = 12,
-    playingMiniGame         = 13,
-    playingLordOfVerminion  = 14,
-    occupied                = 25,
-    inCombat                = 26,
-    casting                 = 27,
-    occupiedInEvent         = 31,
-    occupiedInQuestEvent    = 32,
-    boundByDuty             = 34,
-    occupiedInCutscene      = 35,
-    tradeOpen               = 37,
-    occupied39              = 39,
-    gathering42             = 42,
-    fishing                 = 43,
-    betweenAreas            = 45,
-    occupiedSummoningBell   = 50,
-    betweenArea51           = 51,
-    boundByDuty56           = 56,
-    jumping                 = 61,
-    beingMoved              = 70,
-    inFlight                = 77,
-    diving                  = 81,
-    inDutyQueue             = 91
+    normalConditions       =  1,
+    dead                   =  2,
+    mounted                =  4,
+    crafting               =  5,
+    gathering              =  6,
+    chocoboRacing          = 12,
+    playingMiniGame        = 13,
+    playingLordOfVerminion = 14,
+    occupied               = 25,
+    inCombat               = 26,
+    casting                = 27,
+    occupiedInEvent        = 31,
+    occupiedInQuestEvent   = 32,
+    boundByDuty            = 34,
+    occupiedInCutscene     = 35,
+    tradeOpen              = 37,
+    occupied39             = 39,
+    gathering42            = 42,
+    fishing                = 43,
+    betweenAreas           = 45,
+    occupiedSummoningBell  = 50,
+    betweenArea51          = 51,
+    boundByDuty56          = 56,
+    jumping                = 61,
+    beingMoved             = 70,
+    inFlight               = 77,
+    diving                 = 81,
+    inDutyQueue            = 91
 }
 
 --========================== FUNCTIONS ===========================--
@@ -434,9 +434,9 @@ end
 --------------------------------------------------------------------
 
 --- Finds a unique gearset for a job, preferring an exact job name over custom names
---- @param jobName string      the job to look up
---- @return table? gearset     the selected wrapper and its original name, job and banner
---- @return number? level      the current job level
+--- @param jobName string     the job to look up
+--- @return table? gearset    the selected wrapper and its original name, job and banner
+--- @return number? level     the current job level
 function FindJobGearset(jobName)
     if not jobName or not jobName:match("%S") then
         return nil
@@ -1811,9 +1811,9 @@ end
 
 --- Waits for casting and zoning to finish and optionally verifies arrival
 --- Without an arrival check, readiness alone does not prove travel occurred
---- @param timeout number?                  [optional] seconds to wait (default 300), nonpositive values fail immediately
---- @param arrival (number|fun():boolean)?  [optional] destination zone ID or landmark check, nil checks readiness only
---- @return boolean success                 true when ready and any supplied check passes, false on timeout
+--- @param timeout number?                    [optional] seconds to wait (default 300), nonpositive values fail immediately
+--- @param arrival (number|fun():boolean)?    [optional] destination zone ID or landmark check, nil checks readiness only
+--- @return boolean success                   true when ready and any supplied check passes, false on timeout
 --- @overload fun(): boolean
 --- @overload fun(timeout: number): boolean
 function WaitForTeleport(timeout, arrival)
@@ -2371,10 +2371,10 @@ end
 --------------------------------------------------------------------
 
 --- Interacts with the current target without selecting another entity
---- @param name string         exact target name
---- @param entityId number     positive entity ID excluding the placeholder 0xE0000000
---- @param range number        maximum distance in yalms, 0 requires the same position
---- @return boolean sent       true if the interaction was sent, the caller must confirm the result
+--- @param name string        exact target name
+--- @param entityId number    positive entity ID excluding the placeholder 0xE0000000
+--- @param range number       maximum distance in yalms, 0 requires the same position
+--- @return boolean sent      true if the interaction was sent, the caller must confirm the result
 function InteractTarget(name, entityId, range)
     if type(name) ~= "string" or not name:find("%S") or type(entityId) ~= "number" or entityId <= 0 or entityId == 0xE0000000 or entityId % 1 ~= 0 or not HasTarget(name, false, entityId) then
         LogDebug("[MoLib] InteractTarget: invalid or mismatched target name or entity ID")
@@ -2528,8 +2528,8 @@ end
 --------------------------------------------------------------------
 
 --- Closes known blocking addons and waits for the player to become available
---- @param timeout number?      [optional] seconds for all windows (default 60), nonpositive values fail immediately
---- @return boolean success     true when no listed addon is ready and the player is available, false on timeout
+--- @param timeout number?     [optional] seconds for all windows (default 60), nonpositive values fail immediately
+--- @return boolean success    true when no listed addon is ready and the player is available, false on timeout
 --- @overload fun(): boolean
 function CloseAddons(timeout)
     local deadline       = os.time() + (timeout or 60)
@@ -2612,10 +2612,10 @@ end
 --------------------------------------------------------------------
 
 --- Shares one deadline across Lifestream, casting, zoning and optional arrival verification
---- @param location string                  destination location name
---- @param timeout number?                  [optional] seconds to wait (default 300), nonpositive values fail before travel
---- @param arrival (number|fun():boolean)?  [optional] destination zone ID or landmark check, nil checks readiness only
---- @return boolean success                 true when ready and any supplied check passes, false on refusal or timeout
+--- @param location string                    destination location name
+--- @param timeout number?                    [optional] seconds to wait (default 300), nonpositive values fail before travel
+--- @param arrival (number|fun():boolean)?    [optional] destination zone ID or landmark check, nil checks readiness only
+--- @return boolean success                   true when ready and any supplied check passes, false on refusal or timeout
 --- @overload fun(location: string): boolean
 --- @overload fun(location: string, timeout: number): boolean
 function Teleport(location, timeout, arrival)
@@ -2637,12 +2637,12 @@ end
 --------------------------------------------------------------------
 
 --- Retries travel after 15 seconds and checks for late arrival before each attempt
---- @param destination string            destination name
---- @param arrival number|fun():boolean  expected zone ID or destination check
---- @param logPrefix string              script prefix for the first retry notice
---- @param options table?                [optional] travel and canContinue callbacks, attempts and readyTimeout
----                                      attempts defaults to unlimited, limited runs wait up to readyTimeout seconds for readiness per attempt (default 90)
---- @return boolean success              true on arrival, false on a limit or when the caller defers travel
+--- @param destination string              destination name
+--- @param arrival number|fun():boolean    expected zone ID or destination check
+--- @param logPrefix string                script prefix for the first retry notice
+--- @param options table?                  [optional] travel and canContinue callbacks, attempts and readyTimeout
+---                                        attempts defaults to unlimited, limited runs wait up to readyTimeout seconds for readiness per attempt (default 90)
+--- @return boolean success                true on arrival, false on a limit or when the caller defers travel
 --- @overload fun(destination: string, arrival: number|fun():boolean, logPrefix: string): boolean
 function TravelWithRetry(destination, arrival, logPrefix, options)
     options            = options or {}
@@ -3121,8 +3121,8 @@ end
 --------------------------------------------------------------------
 
 --- Dismounts and waits for player availability under one deadline including recovery movement
---- @param timeout number?      [optional] seconds for the entire attempt (default 10), nonpositive values fail immediately
---- @return boolean success     true when unmounted and available, false on timeout
+--- @param timeout number?     [optional] seconds for the entire attempt (default 10), nonpositive values fail immediately
+--- @return boolean success    true when unmounted and available, false on timeout
 --- @overload fun(): boolean
 function Dismount(timeout)
     timeout = timeout or 10
@@ -3972,10 +3972,10 @@ end
 --------------------------------------------------------------------
 
 --- Waits for an existing macro to finish and leaves it running on timeout
---- @param macroName string        exact name of the running macro
---- @param opts? RunMacroOptions   [optional] runTimeout and pollInterval in seconds (nil or 0 means no run limit here)
---- @param logPrefix string?       [optional] log prefix of the caller
---- @return boolean finished       false if the wait timed out
+--- @param macroName string         exact name of the running macro
+--- @param opts? RunMacroOptions    [optional] runTimeout and pollInterval in seconds (nil or 0 means no run limit here)
+--- @param logPrefix string?        [optional] log prefix of the caller
+--- @return boolean finished        false if the wait timed out
 --- @overload fun(macroName: string): boolean
 --- @overload fun(macroName: string, opts: RunMacroOptions): boolean
 function WaitForExistingMacro(macroName, opts, logPrefix)
@@ -4279,7 +4279,6 @@ function MateriaExtraction(extractMateria, timeout)
     end
 
     local deadline = os.time() + timeout
-
     if not WaitForPlayer(timeout) or os.time() >= deadline or IsBetweenAreas() or IsDead() or IsOccupied() then
         LogDebug("[MoLib] MateriaExtraction: player unavailable before extraction")
         return false
