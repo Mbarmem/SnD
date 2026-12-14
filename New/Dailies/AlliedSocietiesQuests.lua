@@ -258,14 +258,14 @@ PollDelay     = 0.2
 --    Allied Data    --
 -----------------------
 
-FullAllowances = 12
-SocietyLimit   = 3
-GiverRange     = 2
-InteractRange  = 4
-TravelAttempts = 3
-TargetAttempts = 20
+FullAllowances  = 12
+SocietyLimit    = 3
+GiverRange      = 2
+InteractRange   = 4
+TravelAttempts  = 3
+TargetAttempts  = 20
 InvalidEntityId = 0xE0000000
-QuestRowOffset = 65536
+QuestRowOffset  = 65536
 
 if type(GetNPCName) ~= "function" or type(GetPlaceName) ~= "function" then
     if type(Echo) ~= "function" or type(LogInfo) ~= "function" then
@@ -848,6 +848,7 @@ function OnCleanup()
 
     if MountOwned and not IsBetweenAreas() then
         MountOwned = IsMounted() and not Dismount(MenuTimeout)
+
         if MountOwned and not MountReported then
             MountReported = true
             Echo(string.format("Could not dismount after travel..!!"), LogPrefix)
@@ -960,6 +961,7 @@ function PrepareQuests()
         end
 
         AdvanceStarted = true
+
         if not TextAdvanceSetControl(LogPrefix, true) then
             Echo(string.format("Could not acquire TextAdvance control..!!"), LogPrefix)
             LogInfo(string.format("%s Could not acquire TextAdvance control..!!", LogPrefix))
@@ -1049,6 +1051,7 @@ function TravelToSociety(entry)
 
     if GetDistanceToPoint(society.x, society.y, society.z) > GiverRange then
         MountOwned = not IsMounted()
+
         if not Mount(nil, MenuTimeout) or not IsInZone(society.zoneId) or not IdleForTravel() or not MoveTo(society.x, society.y, society.z, GiverRange, true) then
             Echo(string.format("Could not reach the quest giver for %s..!!", entry.name), LogPrefix)
             LogInfo(string.format("%s Could not reach the quest giver for %s..!!", LogPrefix, entry.name))
@@ -1174,6 +1177,7 @@ function ManualPickup(entry, before)
     end
 
     MenuOpened = true
+
     if not InteractTarget(entry.giver, id, InteractRange) then
         MenuOpened = false
         Echo(string.format("Could not interact with %s..!!", entry.giver), LogPrefix)
@@ -1282,6 +1286,7 @@ function RunQuest(id, pickup, deadline, pending)
 
             if accepted ~= nil and os.time() >= retryAt and IdleForTravel() and IsPlayerAvailable() and not DialogueOpen() then
                 OwnedQuestId = id
+
                 if not QuestionableStartSingleQuest(id) then
                     OwnedQuestId = nil
                     LogDebug(string.format("%s Questionable declined quest %d. Retrying..!!", LogPrefix, id))
