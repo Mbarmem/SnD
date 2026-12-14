@@ -83,6 +83,15 @@ CharacterCondition = {
     inDutyQueue            = 91
 }
 
+--==============--
+--    Status    --
+--==============--
+
+--- Defines character status IDs
+CharacterStatus = {
+    defiance = 91
+}
+
 --========================== FUNCTIONS ===========================--
 
 --==============--
@@ -5169,6 +5178,32 @@ end
 function ExecuteGeneralAction(actionID)
     LogDebug(string.format("[MoLib] ExecuteGeneralAction: ID = %s", tostring(actionID)))
     Actions.ExecuteGeneralAction(actionID)
+end
+
+--------------------------------------------------------------------
+
+--- Turns off an active stance using its matching status and action keys
+--- @param delay number      seconds to pause after requesting the action
+--- @param stance string?    [optional] shared key in CharacterStatus and CharacterAction.Actions (default defiance)
+--- @return nil
+--- @overload fun(delay: number): nil
+function ExecuteStanceAction(delay, stance)
+    if stance == nil then
+        stance = "defiance"
+    end
+
+    local status = CharacterStatus[stance]
+    local action = CharacterAction.Actions[stance]
+    if not status or not action then
+        LogDebug(string.format("[MoLib] ExecuteStanceAction: unknown stance %s", tostring(stance)))
+        return
+    end
+
+    if IsPlayerAvailable() and HasStatusId(status) then
+        LogDebug(string.format("[MoLib] ExecuteStanceAction: turning off %s", stance))
+        ExecuteAction(action)
+        Wait(delay)
+    end
 end
 
 --=========================== INVENTORY ==========================--
