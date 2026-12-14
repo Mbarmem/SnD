@@ -1478,6 +1478,42 @@ end
 
 --------------------------------------------------------------------
 
+--- Tracks confirmed BossModReborn AI changes and pending cleanup in caller state
+--- @param state table         caller state with ai and aiPending fields
+--- @param enabled boolean     desired AI state
+--- @param delay number        settling delay in seconds after a change
+--- @param timeout number?     [optional] seconds to confirm (default 3), nonpositive values only check
+--- @return boolean success    true if confirmed or no change is needed
+--- @overload fun(state: table, enabled: boolean, delay: number): boolean
+function BossModRebornSetAIWithState(state, enabled, delay, timeout)
+    if type(enabled) ~= "boolean" then
+        LogDebug("[MoLib] BossModRebornSetAIWithState: invalid state")
+        return false
+    end
+
+    if state.ai == enabled and not state.aiPending then
+        return true
+    end
+
+    if enabled and not state.aiPending and BossModRebornIsAIEnabled() ~= false then
+        LogDebug("[MoLib] BossModRebornSetAIWithState: AI unavailable or already active")
+        return false
+    end
+
+    state.aiPending = true
+    if not BossModRebornEnableAI(enabled, timeout) then
+        LogDebug("[MoLib] BossModRebornSetAIWithState: state unconfirmed")
+        return false
+    end
+
+    state.ai        = enabled
+    state.aiPending = false
+    Wait(delay)
+    return true
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
