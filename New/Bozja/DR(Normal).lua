@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 0.7.0
+version: 1.0.0
 description: Delubrum Reginae - Coordinates party entry, boss fights and recovery after wipes
 plugin_dependencies:
 - AntiAfkKick-Dalamud
