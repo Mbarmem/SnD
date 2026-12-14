@@ -2201,6 +2201,27 @@ end
 
 --------------------------------------------------------------------
 
+--=============--
+--    Saucy    --
+--=============--
+
+--- Reads the active Triple Triad session flag from Saucy
+--- @return boolean|nil enabled    true if enabled, false if idle, nil if unavailable
+function SaucyIsTriadEnabled()
+    local session = GetLoadedPluginType("Saucy", "Saucy.TripleTriad.TriadRunSession")
+    local field   = session and session:GetField("ModuleEnabled")
+    if not field then
+        LogDebug("[MoLib] SaucyIsTriadEnabled: session unavailable")
+        return nil
+    end
+
+    local enabled = field:GetValue(nil)
+    LogDebug(string.format("[MoLib] SaucyIsTriadEnabled: %s", tostring(enabled)))
+    return enabled
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
