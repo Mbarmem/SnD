@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.3
+version: 3.1.4
 description: Macro Chainer - Script for running multiple macros in sequence for weekly tasks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -222,8 +222,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("Macro Chainer (Weeklies) script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s Macro Chainer (Weeklies) script completed successfully..!!", LogPrefix))
+    Echo(string.format("MacroChainer(Weeklies) script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s MacroChainer(Weeklies) script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
