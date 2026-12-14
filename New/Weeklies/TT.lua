@@ -66,19 +66,19 @@ OwnedTarget           = nil
 --    Timings    --
 -------------------
 
-LoadTimeout    = 90
-QueueTimeout   = 60
-MenuTimeout    = 30
-StartTimeout   = 30
-IdleTimeout    = 15
-MatchSeconds   = 120
-MinimumTimeout = 1800
-PollDelay      = 0.2
-MenuDelay      = 1
-SettleSeconds  = 2
-SubmitTimeout  = 5
+LoadTimeout     = 90
+QueueTimeout    = 60
+MenuTimeout     = 30
+StartTimeout    = 30
+IdleTimeout     = 15
+MatchSeconds    = 120
+MinimumTimeout  = 1800
+PollDelay       = 0.2
+MenuDelay       = 1
+SettleSeconds   = 2
+SubmitTimeout   = 5
 WithdrawTimeout = 10
-MoveTimeout    = 120
+MoveTimeout     = 120
 
 --------------------
 --    Schedule    --
@@ -104,31 +104,31 @@ TournamentCap  = 20
 --    Travel    --
 ------------------
 
-TravelAttempts = 3
-QueueAttempts  = 2
+TravelAttempts    = 3
+QueueAttempts     = 2
 KeeperDestination = "Entrance & Card Squares"
-BattleHallDuty = 195
-KeeperRange    = 3
-OpponentRange  = 1.5
-ChallengeRange = 2
-BattleHallZone = 579
-SaucerZone     = 144
+BattleHallDuty    = 195
+KeeperRange       = 3
+OpponentRange     = 1.5
+ChallengeRange    = 2
+BattleHallZone    = 579
+SaucerZone        = 144
 
 ----------------
 --    NPCs    --
 ----------------
 
 InvalidEntityId = 0xE0000000
-Recordkeeper   = "Tournament Recordkeeper"
-TournamentNpc = "Flichoirel the Lordling"
-RegularNpc = "Nell Half-full"
+Recordkeeper    = "Tournament Recordkeeper"
+TournamentNpc   = "Flichoirel the Lordling"
+RegularNpc      = "Nell Half-full"
 
 -------------------
 --    Plugins    --
 -------------------
 
-Collection = "Weeklies"
-WaitPlugins    = { "TextAdvance", "YesAlready", "Lifestream", "Saucy", "vnavmesh" }
+Collection  = "Weeklies"
+WaitPlugins = { "TextAdvance", "YesAlready", "Lifestream", "Saucy", "vnavmesh" }
 
 --=========================== FUNCTIONS ==========================--
 
@@ -161,6 +161,7 @@ end
 function StopSaucy()
     if SaucyStarted then
         SaucyStarted = not SaucySetTriad(0)
+
         if SaucyStarted then
             if not StopFailed then
                 StopFailed = true
@@ -194,6 +195,7 @@ function WithdrawQueue()
     end
 
     QueueRequested = false
+
     if not DFCancelQueue() or not WaitUntil(function() return DFGetQueueState() == "None" end, WithdrawTimeout, PollDelay) then
         Echo(string.format("Could not confirm withdrawal from the Battle Hall queue..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm withdrawal from the Battle Hall queue..!!", LogPrefix))
@@ -226,6 +228,7 @@ function ReleaseNpc()
     end
 
     DialogueTarget = nil
+
     if OwnedTarget and not IsBetweenAreas() and HasTarget(OwnedTarget.name, false, OwnedTarget.id) then
         ClearTarget()
     end
@@ -241,6 +244,7 @@ function OnCleanup()
 
     if CollectionStarted then
         CollectionStarted = not EndCollection()
+
         if CollectionStarted then
             Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
             LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
@@ -254,7 +258,6 @@ end
 
 function ParseDate(dateText)
     local year, month, day = tostring(dateText):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
-
     if not year then
         return nil
     end
@@ -272,7 +275,7 @@ function ParseDate(dateText)
     end
 
     local priorYears = year - 1
-    local total = priorYears * DaysPerYear + priorYears // LeapInterval - priorYears // Century + priorYears // LeapCycle - EpochDays + day - 1
+    local total      = priorYears * DaysPerYear + priorYears // LeapInterval - priorYears // Century + priorYears // LeapCycle - EpochDays + day - 1
     for index = 1, month - 1 do
         total = total + MonthDays[index]
     end
@@ -377,6 +380,7 @@ function ApproachNpc(name, range)
 
     if not HasTarget(name, false, id) then
         OwnedTarget = { name = name, id = id }
+
         if not Target(name, nil, nil, false) then
             return nil
         end
@@ -434,6 +438,7 @@ function VisitRecordkeeper()
 
         if IsAddonReady("SelectYesno") then
             idleSince = nil
+
             if selected and not confirmed then
                 confirmed = true
                 Execute("/callback SelectYesno true 0")
@@ -449,6 +454,7 @@ function VisitRecordkeeper()
             ranking = true
         elseif IsAddonReady("SelectString") then
             idleSince = nil
+
             if not selected then
                 selected = true
                 DialogueTarget.prompt = true
@@ -488,6 +494,7 @@ function PlayMatchesAgainst(name, matches, option)
     end
 
     SaucyStarted = true
+
     if not SaucySetTriad(matches) then
         SaucyStarted = false
         Echo(string.format("Could not start Saucy Triple Triad..!!"), LogPrefix)
@@ -519,9 +526,10 @@ function PlayMatchesAgainst(name, matches, option)
         if active then
             playing = true
         elseif playing then
-            playing = false
-            played  = played + 1
+            playing   = false
+            played    = played + 1
             idleUntil = os.time() + IdleTimeout
+
             if played >= matches then
                 break
             end
@@ -570,7 +578,7 @@ function BattleHall()
             break
         end
 
-        OfferVerified = false
+        OfferVerified  = false
         QueueRequested = true
         if not DFQueueDuty(BattleHallDuty) then
             QueueRequested = false
@@ -585,6 +593,7 @@ function BattleHall()
             local state = DFGetQueueState()
             if IsBoundByDuty() or IsBetweenAreas() or state == "InContent" then
                 QueueRequested = false
+
                 if WaitUntil(InBattleHall, LoadTimeout, PollDelay) and WaitForPlayer(LoadTimeout) and InBattleHall() then
                     return true
                 end
@@ -603,7 +612,7 @@ function BattleHall()
 
             if state == "Ready" and IsAddonReady("ContentsFinderConfirm") then
                 OfferVerified = DFConfirmDuty(BattleHallZone, OfferVerified)
-                verifyBy = verifyBy or os.time() + SubmitTimeout
+                verifyBy      = verifyBy or os.time() + SubmitTimeout
                 if not OfferVerified and os.time() >= verifyBy then
                     QueueRequested = false
                     Echo(string.format("Could not verify the Battle Hall duty offer. Check Duty Finder..!!"), LogPrefix)
@@ -612,7 +621,7 @@ function BattleHall()
                 end
             else
                 OfferVerified = false
-                verifyBy = nil
+                verifyBy      = nil
             end
 
             Wait(PollDelay)
@@ -645,8 +654,8 @@ function RunTT()
     end
 
     local plugins = type(SaucyIsTriadEnabled) == "function" and type(SaucySetTriad) == "function" and type(StartCollection) == "function" and type(EndCollection) == "function"
-    local travel = type(InteractTarget) == "function" and type(TravelWithRetry) == "function" and type(CanTravel) == "function" and type(WaitUntil) == "function"
-    local duty = type(DFConfirmDuty) == "function" and type(DFGetQueueState) == "function" and type(DFQueueDuty) == "function" and type(DFCancelQueue) == "function"
+    local travel  = type(InteractTarget) == "function" and type(TravelWithRetry) == "function" and type(CanTravel) == "function" and type(WaitUntil) == "function"
+    local duty    = type(DFConfirmDuty) == "function" and type(DFGetQueueState) == "function" and type(DFQueueDuty) == "function" and type(DFCancelQueue) == "function"
     if not plugins or not travel or not duty then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
