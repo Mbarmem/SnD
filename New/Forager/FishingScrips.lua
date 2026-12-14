@@ -297,6 +297,7 @@ HubCities = {
 function StopMoving()
     if Moving then
         Moving = false
+
         if PathfindInProgress() or PathIsRunning() then
             PathStop()
         end
@@ -316,6 +317,7 @@ function StopFishing()
 
     if FishingStarted then
         FishingStarted = false
+
         if IsGathering() or IsFishing() then
             ExecuteAction(CharacterAction.Actions.quitFishing)
         end
@@ -534,8 +536,10 @@ function WalkTo(point, range, fly, retrySpot)
 
     Moving = true
     PathfindAndMoveTo(point.x, point.y, point.z, fly)
+
     while os.time() < deadline do
         Wait(PollSeconds)
+
         if GetDistanceToPoint(point.x, point.y, point.z) <= range then
             StopMoving()
             return true
@@ -552,6 +556,7 @@ function WalkTo(point, range, fly, retrySpot)
                 end
 
                 StopMoving()
+
                 if GetDistanceToPoint(point.x, point.y, point.z) <= 10 then
                     return true
                 end
@@ -629,8 +634,10 @@ function BuySupplies(vendor, itemId, command)
     local deadline  = os.time() + ShopTimeout
     local confirmed = false
     Execute(command)
+
     repeat
         Wait(PollSeconds)
+
         if not confirmed and IsAddonReady("SelectYesno") then
             Execute("/callback SelectYesno true 0")
             confirmed = true
@@ -702,8 +709,10 @@ function RepairGear()
     local deadline  = os.time() + ShopTimeout
     local confirmed = false
     Execute("/callback Repair true 0")
+
     repeat
         Wait(PollSeconds)
+
         if not confirmed and IsAddonReady("SelectYesno") then
             Execute("/callback SelectYesno true 0")
             confirmed = true
@@ -733,8 +742,10 @@ function ExtractBondedMateria()
     local deadline  = os.time() + ShopTimeout
     local confirmed = false
     Execute("/callback Materialize true 2")
+
     repeat
         Wait(PollSeconds)
+
         if not confirmed and IsAddonReady("MaterializeDialog") then
             Execute("/callback MaterializeDialog true 0")
             confirmed = true
@@ -814,6 +825,7 @@ function ScripExchange()
         local current
         repeat
             Wait(PollSeconds)
+
             if not confirmed and IsAddonReady("ShopExchangeItemDialog") then
                 Execute("/callback ShopExchangeItemDialog true 0")
                 confirmed = true
@@ -876,6 +888,7 @@ function ProcessRetainers()
     end
 
     BellOpened = true
+
     if not Interact("Summoning Bell") then
         BellOpened = false
         Echo(string.format("Could not interact with the summoning bell..!!"), LogPrefix)
@@ -899,6 +912,7 @@ function ProcessRetainers()
             started = true
         elseif not ready or GetInventoryFreeSlotCount() <= 1 then
             CloseBell()
+
             if not IsOccupiedSummoningBell() and not IsAddonReady("RetainerList") and IsPlayerAvailable() then
                 BellOpened = false
                 return true
@@ -924,8 +938,10 @@ function DeliverGear()
     local before   = GetInventoryFreeSlotCount()
     local deadline = os.time() + RetainerTimeout
     Execute("/ays deliver")
+
     repeat
         Wait(ActionDelay)
+
         if ARIsBusy() == false and IsPlayerAvailable() and GetInventoryFreeSlotCount() > before then
             return true
         end
@@ -961,6 +977,7 @@ function SelectFishingSpot()
     end
 
     local remaining = math.random() * total
+
     for index, length in ipairs(lengths) do
         if length > 0 and remaining <= length then
             local first = waypoints[index]
@@ -1031,6 +1048,7 @@ function MoveToFishingSpot()
     end
 
     deadline = os.time() + StopTimeout
+
     while IsMounted() do
         if os.time() >= deadline then
             Echo(string.format("Could not dismount at the fishing spot..!!"), LogPrefix)
@@ -1095,6 +1113,7 @@ function FishAtSpot()
     FishAmiss      = false
     SetAutoHookState(true)
     Wait(ActionDelay)
+
     if AutoHookIsEnabled() ~= true then
         Echo(string.format("Could not enable AutoHook..!!"), LogPrefix)
         LogInfo(string.format("%s Could not enable AutoHook..!!", LogPrefix))
@@ -1124,6 +1143,7 @@ function FishAtSpot()
 
     StopFishing()
     deadline = os.time() + FishingTimeout
+
     while IsGathering() or IsFishing() do
         if os.time() >= deadline then
             Echo(string.format("Could not stop fishing..!!"), LogPrefix)
@@ -1185,6 +1205,7 @@ function RunCycle()
 
     if ResetAt and os.time() >= ResetAt then
         ResetAt = nil
+
         if GetItemCount(SelectedFish.fishId) > 0 then
             return RunShops()
         end
