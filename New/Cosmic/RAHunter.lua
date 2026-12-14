@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.3
-description: Red Alert Hunter
+version: 2.2.4
+description: Cosmic Exploration - Hunt red alerts with ICE
 plugin_dependencies:
 - Artisan
 - AutoHook
@@ -27,7 +27,7 @@ configs:
     description: Enable Auxesia in the zone rotation.
     default: true
   Zone Wait:
-    description: Seconds to wait in each enabled zone before swapping to the next enabled zone.
+    description: Seconds to scan each enabled zone. Announcements and active alerts can extend the visit.
     default: 180
     min: 10
     max: 3600
@@ -48,17 +48,36 @@ AuxesiaEnabledConfig    = Config.Get("Auxesia Enabled")
 ZoneWaitConfig          = Config.Get("Zone Wait")
 LogPrefix               = "[RAHunter]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+TravelBlocked   = false
+TravelMenuOwned = false
+IceStopReported = false
+IceState        = { started = false }
+
 --============================ CONSTANT ==========================--
 
 -------------------
---    General    --
+--    Timings    --
 -------------------
 
-UseICE                  = true
-UseStellarReturn        = true
-UseCruisingwayCoords    = true
-RunScript               = true
-TravelOption            = 0
+MenuTimeout        = 10
+WindowTimeout      = 5
+DefaultZoneWait    = 180
+MinimumZoneWait    = 10
+AlertPollDelay     = 6
+ZonePollDelay      = 11
+TravelTimeout      = 120
+ReturnTimeout      = 60
+TargetPollDelay    = 0.2
+ReturnStartTimeout = 5
+IceTimeout         = 10
+AlertReadyTimeout  = 5
+TravelRetryDelay   = 15
+AlertGrace         = 120
+AnnouncementGrace  = 60
 CallbackDelay           = 1.5       -- delay after UI callbacks to reduce addon/client instability
 TalkAdvanceDelay        = 1.0       -- delay between Talk callbacks
 PostInteractDelay       = 2.0       -- allow menu addons time to settle after interacting
@@ -66,9 +85,23 @@ AddonPollInterval       = 0.5       -- polling interval for addon readiness/stat
 NodePollInterval        = 1.0       -- polling interval for UI text reads
 StartupDelay            = 3.0       -- grace period after pressing Start before doing anything
 
-----------------
---    Zone    --
-----------------
+-------------------
+--    General    --
+-------------------
+
+UseIce               = true
+UseStellarReturn        = true
+UseCruisingwayCoords    = true
+TravelOption            = 0
+TravelWindows        = {"SelectYesno", "WKSPlanetSelect", "SelectString", "Talk"}
+TargetRetries        = 20
+MissingTimerChecks   = 3
+InteractRange        = 4
+ArrivalRange         = 3
+
+-----------------
+--    Zones    --
+-----------------
 
 SinusTerritory   = 1237
 PhaennaTerritory = 1291
@@ -108,50 +141,77 @@ ZoneCycle = {
 
 --=========================== FUNCTIONS ==========================--
 
-function WaitUntil(predicate, timeout, interval)
-    timeout  = timeout or 30
-    interval = interval or AddonPollInterval
+-------------------
+--    Cleanup    --
+-------------------
 
-    local startTime = os.time()
-
-    while (os.time() - startTime) < timeout do
-        if predicate() then
-            return true
-        end
-        Wait(interval)
-    end
-
-    return false
-end
-
-function ZoneByTerritory(tt)
-    for _, z in ipairs(ZoneCycle) do
-        if z.territory == tt then
-            return z
+function TravelWindow()
+    for _, name in ipairs(TravelWindows) do
+        if IsAddonReady(name) then
+            return name
         end
     end
+
     return nil
 end
 
-function CallbackWhenReady(addonName, callback, timeout)
-    if not WaitForAddon(addonName, timeout or 10) then
-        LogInfo(string.format("%s %s did not appear.", LogPrefix, addonName))
+function CloseTravelMenu()
+    if not TravelMenuOwned then
+        return true
+    end
+
+    local deadline = os.time() + MenuTimeout
+    repeat
+        local name = TravelWindow()
+        if not name then
+            TravelMenuOwned = false
+            return true
+        end
+
+        Execute(string.format("/callback %s true %d", name, name == "Talk" and 0 or -1))
+        Wait(CallbackDelay)
+    until os.time() >= deadline
+
+    TravelMenuOwned = TravelWindow() ~= nil
+    if TravelMenuOwned and not TravelBlocked then
+        TravelBlocked = true
+        Echo(string.format("Could not close the Cruisingway menu..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not close the Cruisingway menu..!!", LogPrefix))
+    end
+
+    return not TravelMenuOwned
+end
+
+function StopOwnedIce()
+    if IceState.started and not IceStop(IceState, IceTimeout) then
+        if not IceStopReported then
+            IceStopReported = true
+            Echo(string.format("Could not confirm ICE stopped..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not confirm ICE stopped..!!", LogPrefix))
+        end
+
         return false
     end
 
-    Execute(callback)
-    Wait(CallbackDelay)
     return true
 end
 
-function WaitForAddonStateChange(addonName, timeout)
-    return WaitUntil(function()
-        return not IsAddonReady(addonName)
-    end, timeout or 5, AddonPollInterval)
+function OnCleanup()
+    StopOwnedIce()
+    CloseTravelMenu()
 end
 
-function ConfirmYesNo(timeout)
-    return CallbackWhenReady("SelectYesno", "/callback SelectYesno true 0", timeout)
+-------------------
+--    Prepare    --
+-------------------
+
+function ZoneByTerritory(territory)
+    for _, zone in ipairs(ZoneCycle) do
+        if zone.territory == territory then
+            return zone
+        end
+    end
+    return nil
 end
 
 function ParseCountdown(text)
@@ -159,161 +219,144 @@ function ParseCountdown(text)
         return nil
     end
 
-    local normalized = tostring(text)
-    normalized = normalized:gsub("[%z\1-\31]", "")
-    normalized = normalized:gsub("^%s+", ""):gsub("%s+$", "")
-    normalized = normalized:lower()
-
+    local normalized = tostring(text):gsub("[%z\1-\31]", ""):lower()
     if normalized:find("less than 1m", 1, true) then
         return 59
     end
 
-    local minsOnly = normalized:match("(%d+)%s*m")
-    if minsOnly and not normalized:find(":") then
-        return tonumber(minsOnly) * 60
+    local minutes, seconds = normalized:match("(%d+):(%d%d)")
+    if minutes and tonumber(seconds) < 60 then
+        return tonumber(minutes) * 60 + tonumber(seconds)
     end
 
-    local m, s = normalized:match("(%d+):(%d%d)")
-    if not m then
-        return nil
-    end
-
-    local secs = tonumber(m) * 60 + tonumber(s)
-
-    if secs < 0 then
-        return nil
-    end
-
-    return secs
-end
-
-function GetFirstNodeText(addonName, paths)
-    for _, path in ipairs(paths) do
-        local text = GetNodeText(addonName, table.unpack(path))
-        if text and text ~= "" then
-            return tostring(text)
-        end
+    local minutesOnly = normalized:match("(%d+)%s*m")
+    if minutesOnly and not normalized:find(":") then
+        return tonumber(minutesOnly) * 60
     end
 
     return nil
 end
 
-function RedAlertTitleVisible()
-    local title = GetFirstNodeText("WKSAnnounce", {
-        {1, 9, 11},
-        {1, 2, 4},
-    })
-    return title and tostring(title):find("RED ALERT", 1, true) ~= nil
-end
-
 function RedAlertCountdown()
-    if not RedAlertTitleVisible() then
-        return nil
+    if IsRedAlertVisible(9) then
+        return ParseCountdown(GetNodeText("WKSAnnounce", 1, 9, 19))
     end
 
-    return ParseCountdown(GetFirstNodeText("WKSAnnounce", {
-        {1, 9, 19},
-    }))
+    return nil
 end
 
 function RedAlertAnnouncementCountdown()
-    if not RedAlertTitleVisible() then
-        return nil
+    if IsRedAlertVisible(2) then
+        return ParseCountdown(GetNodeText("WKSAnnounce", 1, 2, 6))
     end
 
-    return ParseCountdown(GetFirstNodeText("WKSAnnounce", {
-        {1, 2, 6},
-    }))
+    return nil
 end
 
-function MoveToCruisingway(zone)
+------------------
+--    Travel    --
+------------------
+
+function MoveToCruisingway(zone, target)
+    local moved
     if UseCruisingwayCoords and zone.cruisingway then
-        local p = zone.cruisingway
-        local x, y, z = p[1], p[2], p[3]
-
-        -- If coordinates are still TODO / 0,0,0, fallback to target pathing.
-        if x and y and z and not (x == 0 and y == 0 and z == 0) then
-            if GetDistanceToPoint(x, y, z) > 4 then
-                LogInfo(string.format("%s Moving to Cruisingway coords in %s.", LogPrefix, zone.display))
-                return MoveTo(x, y, z, 3, false)
-            end
-
+        local x, y, z = table.unpack(zone.cruisingway)
+        if GetDistanceToPoint(x, y, z) <= InteractRange then
             return true
         end
+
+        moved = MoveTo(x, y, z, ArrivalRange, false)
+    else
+        moved = MoveToTarget("Cruisingway", InteractRange)
     end
 
-    -- Fallback: path to nearest object named Cruisingway.
-    LogInfo(string.format("%s Cruisingway coordinates missing; using MoveToTarget fallback.", LogPrefix))
-    return MoveToTarget("Cruisingway", 4)
+    if not moved then
+        Echo(string.format("Could not reach Cruisingway for travel to %s..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Could not reach Cruisingway for travel to %s..!!", LogPrefix, target.display))
+        return false
+    end
+
+    return true
 end
 
-function OpenCruisingwayMenu()
-    if not Interact("Cruisingway", 20, 0.2) then
-        LogInfo(string.format("%s Failed to interact with Cruisingway.", LogPrefix))
+function OpenCruisingwayMenu(target)
+    if TravelWindow() then
+        Echo(string.format("Close the existing dialogue before travel to %s..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Close the existing dialogue before travel to %s..!!", LogPrefix, target.display))
+        return false
+    end
+
+    local targeted = Target("Cruisingway", TargetRetries, TargetPollDelay, false)
+    local npc      = targeted and Entity.Target
+    if not npc or TravelWindow() or not IsPlayerAvailable() then
+        Echo(string.format("Could not target Cruisingway for travel to %s..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Could not target Cruisingway for travel to %s..!!", LogPrefix, target.display))
+        return false
+    end
+
+    TravelMenuOwned = true
+    if not InteractTarget("Cruisingway", npc.EntityId, InteractRange) then
+        TravelMenuOwned = false
+        Echo(string.format("Could not interact with Cruisingway for travel to %s..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Could not interact with Cruisingway for travel to %s..!!", LogPrefix, target.display))
         return false
     end
 
     Wait(PostInteractDelay)
 
-    WaitUntil(function()
-        return IsAddonReady("Talk")
-            or IsAddonReady("SelectString")
-            or IsAddonReady("WKSPlanetSelect")
-    end, 10, AddonPollInterval)
-
-    local talkStart = os.time()
-    while IsAddonReady("Talk") and (os.time() - talkStart) < 10 do
-        Execute("/callback Talk true 0")
-        Wait(TalkAdvanceDelay)
-
-        if WaitUntil(function() return not IsAddonReady("Talk") or IsAddonReady("SelectString") or IsAddonReady("WKSPlanetSelect") end, 3, AddonPollInterval) and not IsAddonReady("Talk") then
+    local deadline = os.time() + MenuTimeout
+    local selected = false
+    while os.time() < deadline do
+        if IsAddonReady("SelectYesno") then
             break
+        elseif IsAddonReady("WKSPlanetSelect") then
+            return true
+        elseif IsAddonReady("SelectString") and not selected then
+            selected = true
+            Execute(string.format("/callback SelectString true %d", TravelOption))
+            Wait(CallbackDelay)
+        elseif IsAddonReady("Talk") then
+            Execute("/callback Talk true 0")
+            Wait(TalkAdvanceDelay)
+        else
+            Wait(AddonPollInterval)
         end
     end
 
-    if IsAddonReady("WKSPlanetSelect") then
-        return true
-    end
-
-    -- Select travel option.
-    if not WaitUntil(function() return IsAddonReady("SelectString") or IsAddonReady("WKSPlanetSelect") end, 10, AddonPollInterval) then
-        LogInfo(string.format("%s SelectString did not appear.", LogPrefix))
-        return false
-    end
-
-    if IsAddonReady("WKSPlanetSelect") then
-        return true
-    end
-
-    Execute("/callback SelectString true " .. tostring(TravelOption))
-    Wait(CallbackDelay)
-
-    WaitUntil(function()
-        return IsAddonReady("WKSPlanetSelect")
-            or IsAddonReady("SelectYesno")
-            or not IsAddonReady("SelectString")
-    end, 5, AddonPollInterval)
-
-    return true
+    Echo(string.format("Could not open planet selection for %s..!!", target.display), LogPrefix)
+    LogInfo(string.format("%s Could not open planet selection for %s..!!", LogPrefix, target.display))
+    return false
 end
 
 function SelectDestinationPlanet(target)
-    if not CallbackWhenReady("WKSPlanetSelect", string.format("/callback WKSPlanetSelect true 11 %d %d", target.planet[1], target.planet[2]), 10) then
-        return false
-    end
-
-    if not ConfirmYesNo(10) then
-        LogInfo(string.format("%s SelectYesno did not appear after destination selection.", LogPrefix))
-        return false
-    end
-
-    WaitForAddonStateChange("SelectYesno", 5)
+    Execute(string.format("/callback WKSPlanetSelect true 11 %d %d", target.planet[1], target.planet[2]))
     Wait(CallbackDelay)
+
+    if not WaitForAddon("SelectYesno", MenuTimeout) then
+        Echo(string.format("Travel confirmation for %s did not appear..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Travel confirmation for %s did not appear..!!", LogPrefix, target.display))
+        return false
+    end
+
+    Execute("/callback SelectYesno true 0")
+    Wait(CallbackDelay)
+
+    if not WaitUntil(function() return not IsAddonReady("SelectYesno") end, WindowTimeout, AddonPollInterval) then
+        Echo(string.format("Travel confirmation for %s did not close..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Travel confirmation for %s did not close..!!", LogPrefix, target.display))
+        return false
+    end
 
     return true
 end
 
-function TravelToZone(target)
+function TravelViaCruisingway(target)
+    if TravelWindow() or not WaitForPlayer() then
+        Echo(string.format("Player unavailable for travel to %s..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Player unavailable for travel to %s..!!", LogPrefix, target.display))
+        return false
+    end
+
     if IsInZone(target.territory) then
         return true
     end
@@ -321,200 +364,224 @@ function TravelToZone(target)
     local here = ZoneByTerritory(GetZoneID())
 
     if not here then
-        LogInfo(string.format("%s Not in a known cosmic zone. Current zone: %s", LogPrefix, tostring(GetZoneID())))
+        Echo(string.format("Enter a Cosmic Exploration sector before travelling to %s..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Enter a Cosmic Exploration sector before travelling to %s..!!", LogPrefix, target.display))
         return false
     end
 
-    LogInfo(string.format("%s Travelling from %s to %s.", LogPrefix, here.display, target.display))
-    WaitForPlayer()
-
-    if not MoveToCruisingway(here) then
-        LogInfo(string.format("%s Could not move to Cruisingway.", LogPrefix))
+    LogInfo(string.format("%s Travelling from %s to %s..!!", LogPrefix, here.display, target.display))
+    if not MoveToCruisingway(here, target) then
         return false
     end
 
-    WaitForPlayer()
-
-    if not OpenCruisingwayMenu() then
-        CloseAddons()
+    if not WaitForPlayer() or not IsInZone(here.territory) then
+        Echo(string.format("Cannot start travel to %s from %s..!!", target.display, here.display), LogPrefix)
+        LogInfo(string.format("%s Cannot start travel to %s from %s..!!", LogPrefix, target.display, here.display))
         return false
     end
 
-    if not SelectDestinationPlanet(target) then
-        CloseAddons()
+    if not OpenCruisingwayMenu(target) or not SelectDestinationPlanet(target) then
+        CloseTravelMenu()
         return false
     end
 
-    local startedZoning = WaitUntil(function()
-        return IsBetweenAreas() or IsPlayerCasting() or IsInZone(target.territory)
-    end, 20, AddonPollInterval)
-
-    if startedZoning then
-        WaitForPlayer()
-    else
-        LogInfo(string.format("%s Travel confirmation sent, but zoning did not start within timeout.", LogPrefix))
+    if not CloseTravelMenu() then
+        return false
     end
 
     local arrived = WaitUntil(function()
-        return IsInZone(target.territory)
-    end, 120, 1)
-
-    CloseAddons()
-    LogInfo(string.format("%s Travel to %s: %s", LogPrefix, target.display, arrived and "Arrived" or "Failed"))
-    return arrived
-end
-
-function StartICE()
-    if not UseICE then
+        return IsInZone(target.territory) and not IsBetweenAreas() and IsPlayerAvailable()
+    end, TravelTimeout, NodePollInterval)
+    if not arrived then
+        Echo(string.format("Could not confirm arrival in %s..!!", target.display), LogPrefix)
+        LogInfo(string.format("%s Could not confirm arrival in %s..!!", LogPrefix, target.display))
         return false
     end
-
-    Execute("/ice start")
-    Wait(1)
 
     return true
 end
 
-function StopICE()
-    if not UseICE then
-        return
-    end
+------------------
+--    Alerts    --
+------------------
 
-    Execute("/ice stop")
-    Wait(1)
-end
-
-function StellarReturn()
+function StellarReturn(zone)
     if not UseStellarReturn then
-        return
+        return true
     end
 
-    LogInfo(string.format("%s Stellar Return.", LogPrefix))
+    if not WaitForPlayer(ReturnTimeout) or not IsInZone(zone.territory) then
+        Echo(string.format("Cannot use Stellar Return in %s right now..!!", zone.display), LogPrefix)
+        LogInfo(string.format("%s Cannot use Stellar Return in %s right now..!!", LogPrefix, zone.display))
+        return false
+    end
+
+    local x, y, z = table.unpack(zone.cruisingway)
+    if GetDistanceToPoint(x, y, z) <= InteractRange then
+        return true
+    end
+
+    LogInfo(string.format("%s Stellar Return..!!", LogPrefix))
     ExecuteAction(CharacterAction.Actions.stellarReturn)
-    Wait(1)
 
-    WaitUntil(function()
-        return not IsBetweenAreas()
-            and not IsPlayerCasting()
-            and IsPlayerAvailable()
-    end, 60, 0.5)
+    local started  = WaitUntil(function()
+        return IsBetweenAreas() or IsPlayerCasting() or GetDistanceToPoint(x, y, z) <= InteractRange
+    end, ReturnStartTimeout, TargetPollDelay)
+    local finished = started and WaitUntil(function()
+        return not IsBetweenAreas() and not IsPlayerCasting() and IsInZone(zone.territory) and IsPlayerAvailable()
+    end, ReturnTimeout, AddonPollInterval)
+    if not finished then
+        Echo(string.format("Could not confirm Stellar Return in %s..!!", zone.display), LogPrefix)
+        LogInfo(string.format("%s Could not confirm Stellar Return in %s..!!", LogPrefix, zone.display))
+        return false
+    end
+
+    return true
 end
 
-function HandleRedAlert(zone, secs)
-    local mss = string.format("%d:%02d", math.floor(secs / 60), secs % 60)
+function ReadyForAlert(zone)
+    return not IsBetweenAreas() and IsInZone(zone.territory) and IsPlayerAvailable() and not IsPlayerCasting() and not TravelWindow()
+end
 
-    LogInfo(string.format("%s RED ALERT active in %s - %s remaining. Starting ICE.", LogPrefix, zone.display, mss))
+function HandleRedAlert(zone, seconds)
+    if not ReadyForAlert(zone) then
+        if not WaitUntil(function() return ReadyForAlert(zone) end, AlertReadyTimeout, AddonPollInterval) then
+            LogInfo(string.format("%s Player unavailable for the red alert in %s. Skipping this visit..!!", LogPrefix, zone.display))
+            return true
+        end
 
-    local iceStarted = StartICE()
-    local deadline = os.time() + secs + 120
+        seconds = RedAlertCountdown()
+        if not seconds or seconds <= 0 then
+            LogInfo(string.format("%s Red alert timer no longer active in %s. Skipping this visit..!!", LogPrefix, zone.display))
+            return true
+        end
+    end
 
-    while RunScript do
+    LogInfo(string.format("%s RED ALERT active in %s - %d:%02d remaining..!!", LogPrefix, zone.display, math.floor(seconds / 60), seconds % 60))
+
+    local deadline = os.time() + seconds + AlertGrace
+
+    if UseIce and not IceStart(IceState, IceTimeout) then
+        Echo(string.format("Could not confirm ICE started..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm ICE started..!!", LogPrefix))
+        return false
+    end
+
+    local missing = 0
+    local ended   = false
+    while os.time() < deadline do
         local remaining = RedAlertCountdown()
-
         if remaining == nil then
-            Wait(5 + NodePollInterval)
-            remaining = RedAlertCountdown()
-
-            if remaining == nil then
-                Wait(5 + NodePollInterval)
-                remaining = RedAlertCountdown()
-            end
-
-            if not (remaining and remaining > 0) then
-                break
-            end
-        end
-
-        if os.time() >= deadline then
-            Wait(5 + NodePollInterval)
-            remaining = RedAlertCountdown()
-
-            if not remaining or remaining <= 0 then
-                Wait(5 + NodePollInterval)
-                remaining = RedAlertCountdown()
-            end
-
-            if remaining and remaining > 0 then
-                deadline = os.time() + remaining + 120
-            else
-                LogInfo(string.format("%s Red Alert grace window ended in %s and timer is %s. Stopping ICE.", LogPrefix, zone.display, remaining == 0 and "0:00" or "gone"))
-                break
-            end
-        end
-
-        if remaining and remaining <= 0 then
-            Wait(10 + NodePollInterval)
+            missing = missing + 1
         else
-            Wait(5 + NodePollInterval)
+            missing = 0
         end
+
+        if remaining == 0 or (missing >= MissingTimerChecks and (IsRedAlertVisible(9) == false or not IsAddonReady("WKSAnnounce"))) then
+            ended = true
+            break
+        end
+
+        Wait(math.max(0, math.min(AlertPollDelay, deadline - os.time())))
     end
 
-    if iceStarted then
-        StopICE()
+    if not StopOwnedIce() then
+        return false
     end
 
-    LogInfo(string.format("%s %s alert ended - ICE stopped.", LogPrefix, zone.display))
-
-    if RunScript then
-        StellarReturn()
+    if not ended then
+        Echo(string.format("Timed out waiting for the red alert in %s to end..!!", zone.display), LogPrefix)
+        LogInfo(string.format("%s Timed out waiting for the red alert in %s to end..!!", LogPrefix, zone.display))
+        return false
     end
+
+    LogInfo(string.format("%s %s alert ended..!!", LogPrefix, zone.display))
+    if not StellarReturn(zone) then
+        Wait(TravelRetryDelay)
+    end
+
+    return true
 end
 
-function HandleRedAlertAnnouncement(zone, secs)
-    local mss = string.format("%d:%02d", math.floor(secs / 60), secs % 60)
-    local waitSecs = secs + 60
+function ScanZone(zone)
+    local zoneWait  = math.max(MinimumZoneWait, ZoneWaitConfig or DefaultZoneWait)
+    local deadline  = os.time() + zoneWait
+    local announced = false
+    while os.time() < deadline and IsInZone(zone.territory) do
+        local seconds = RedAlertCountdown()
+        if seconds and seconds > 0 then
+            return HandleRedAlert(zone, seconds)
+        end
 
-    LogInfo(string.format("%s RED ALERT announcement in %s - %s remaining. Waiting %ds before rechecking active timer.", LogPrefix, zone.display, mss, waitSecs))
-    Wait(waitSecs)
+        if not announced then
+            local countdown = RedAlertAnnouncementCountdown()
+            if countdown and countdown > 0 then
+                announced = true
+                deadline  = math.max(deadline, os.time() + countdown + AnnouncementGrace)
+                LogInfo(string.format("%s RED ALERT announcement in %s - %d:%02d remaining..!!", LogPrefix, zone.display, math.floor(countdown / 60), countdown % 60))
+            end
+        end
+
+        local delay = announced and NodePollInterval or ZonePollDelay
+        Wait(math.max(0, math.min(delay, deadline - os.time())))
+    end
+
+    return true
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunRAHunter()
+    if type(InteractTarget) ~= "function" or type(WaitUntil) ~= "function" or type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function" or type(IsRedAlertVisible) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if not SinusEnabledConfig and not PhaennaEnabledConfig and not OizysEnabledConfig and not AuxesiaEnabledConfig then
+        Echo(string.format("Enable at least one Cosmic Exploration sector..!!"), LogPrefix)
+        LogInfo(string.format("%s Enable at least one Cosmic Exploration sector..!!", LogPrefix))
+        return false
+    end
+
+    Wait(StartupDelay)
+
+    if TravelWindow() or not WaitForPlayer() or not ZoneByTerritory(GetZoneID()) then
+        Echo(string.format("Start in a Cosmic Exploration sector with the player available..!!"), LogPrefix)
+        LogInfo(string.format("%s Start in a Cosmic Exploration sector with the player available..!!", LogPrefix))
+        return false
+    end
+
+    LogInfo(string.format("%s Red Alert hunter started..!!", LogPrefix))
+
+    while true do
+        for _, zone in ipairs(ZoneCycle) do
+            if zone.enabled then
+                if UseIce and IceIsRunning() ~= false then
+                    Echo(string.format("Check that ICE is idle and available..!!"), LogPrefix)
+                    LogInfo(string.format("%s Check that ICE is idle and available..!!", LogPrefix))
+                    return false
+                end
+
+                if TravelViaCruisingway(zone) then
+                    if not ScanZone(zone) then
+                        return false
+                    end
+                elseif TravelBlocked then
+                    return false
+                else
+                    LogDebug(string.format("%s Skipping this visit to %s..!!", LogPrefix, zone.display))
+                    Wait(TravelRetryDelay)
+                end
+            end
+        end
+    end
 end
 
 --=========================== EXECUTION ==========================--
 
-LogInfo(string.format("%s Red Alert hunter started.", LogPrefix))
-Wait(StartupDelay)
-
-while RunScript do
-    for _, zone in ipairs(ZoneCycle) do
-        if not RunScript then
-            break
-        end
-
-        if zone.enabled then
-            if TravelToZone(zone) then
-                local zoneWait = ZoneWaitConfig or 180
-
-                local dwellEnd = os.time() + zoneWait
-
-                while os.time() < dwellEnd and RunScript do
-                    local secs = RedAlertCountdown()
-
-                    if secs and secs > 0 then
-                        HandleRedAlert(zone, secs)
-                        break
-                    end
-
-                    local announcementSecs = RedAlertAnnouncementCountdown()
-                    if announcementSecs and announcementSecs > 0 then
-                        HandleRedAlertAnnouncement(zone, announcementSecs)
-
-                        local activeSecs = RedAlertCountdown()
-                        if activeSecs and activeSecs > 0 then
-                            HandleRedAlert(zone, activeSecs)
-                            break
-                        end
-                    end
-
-                    Wait(10 + NodePollInterval)
-                end
-            else
-                LogInfo(string.format("%s Could not reach %s, skipping.", LogPrefix, zone.display))
-            end
-        end
-    end
-end
-
-StopICE()
-CloseAddons()
-LogInfo(string.format("%s Red Alert hunter stopped.", LogPrefix))
+RunRAHunter()
 
 --============================== END =============================--
