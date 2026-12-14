@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Cosmic Exploration - Repeat the selected critical mission and report to the Collection Point
 plugin_dependencies:
 - Artisan
@@ -12,7 +12,7 @@ dependencies:
   type: unknown
 configs:
   MissionName:
-    description: Name of the mission to accept.
+    description: Critical mission to repeat during a red alert. Choose a mission before starting.
     is_choice: true
     default: "Select a mission"
     choices:
@@ -61,6 +61,10 @@ LogPrefix   = "[RedAlerts]"
 StartZone      = nil
 EnduranceOwned = false
 OwnedTargetId  = nil
+StopReported   = false
+ListOwned      = false
+NotebookOwned  = false
+PromptDeadline = nil
 
 --============================ CONSTANT ==========================--
 
@@ -78,9 +82,11 @@ CraftDelay      = 5
 StopTimeout     = 5
 ReportDelay     = 3
 ReportTimeout   = 15
+MovementTimeout = 5
 NextDelay       = 0.5
 PollDelay       = 0.1
-TargetAttempts  = 20
+EndCheckDelay   = 3
+AlertTimeout    = 15
 
 ---------------
 --    Run    --
@@ -88,6 +94,7 @@ TargetAttempts  = 20
 
 ReportTarget = "Collection Point"
 ReportRange  = 4
+TargetAttempts = 20
 
 --------------------
 --    Missions    --
@@ -127,24 +134,79 @@ Missions = {
 -------------------
 
 function StopEndurance()
-    if EnduranceOwned then
+    if not EnduranceOwned then
+        return true
+    end
+
+    if ArtisanGetEnduranceStatus() ~= false then
         ArtisanSetEnduranceStatus(false)
+    end
 
-        local deadline = os.time() + StopTimeout
-        while ArtisanGetEnduranceStatus() ~= false and os.time() < deadline do
-            Wait(PollDelay)
+    if WaitUntil(function() return ArtisanGetEnduranceStatus() == false end, StopTimeout, PollDelay) then
+        EnduranceOwned = false
+        return true
+    end
+
+    if not StopReported then
+        StopReported = true
+        Echo(string.format("Could not confirm Artisan endurance stopped..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm Artisan endurance stopped..!!", LogPrefix))
+    end
+
+    return false
+end
+
+function ReleaseTarget()
+    if OwnedTargetId and IsInZone(StartZone) and HasTarget(ReportTarget, false, OwnedTargetId) then
+        ClearTarget()
+    end
+
+    OwnedTargetId = nil
+end
+
+function CloseMissionWindows()
+    if not StartZone or not CanContinue() or (not ListOwned and not NotebookOwned and not PromptDeadline) then
+        return
+    end
+
+    if PromptDeadline and os.time() < PromptDeadline and IsAddonReady("SelectYesno") then
+        Execute("/callback SelectYesno true -1")
+
+        if not WaitUntil(function() return not IsAddonReady("SelectYesno") end, StopTimeout, PollDelay) then
+            Echo(string.format("Could not close the mission prompt..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not close the mission prompt..!!", LogPrefix))
+            return
         end
+    end
 
-        EnduranceOwned = ArtisanGetEnduranceStatus() ~= false
+    if IsAddonReady("SelectYesno") or not CanContinue() then
+        return
+    end
+
+    if NotebookOwned and IsAddonReady("WKSRecipeNotebook") and MissionMatches() and ArtisanIsIdle() then
+        Execute("/callback WKSMissionInfomation true 14 1")
+
+        if not WaitUntil(function() return not IsAddonReady("WKSRecipeNotebook") end, StopTimeout, PollDelay) then
+            Echo(string.format("Could not close the mission recipe notebook..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not close the mission recipe notebook..!!", LogPrefix))
+            return
+        end
+    end
+
+    if ListOwned and CanContinue() and not IsAddonReady("SelectYesno") and IsAddonReady("WKSMission") then
+        Execute("/callback WKSMission true -1")
+
+        if not WaitUntil(function() return not IsAddonReady("WKSMission") end, StopTimeout, PollDelay) then
+            Echo(string.format("Could not close the mission list..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not close the mission list..!!", LogPrefix))
+        end
     end
 end
 
 function OnCleanup()
     StopEndurance()
-
-    if OwnedTargetId and IsInZone(StartZone) and HasTarget(ReportTarget, false, OwnedTargetId) then
-        ClearTarget()
-    end
+    ReleaseTarget()
+    CloseMissionWindows()
 end
 
 -------------------
@@ -155,18 +217,26 @@ function CanContinue()
     return not IsBetweenAreas() and IsInZone(StartZone) and not IsDead() and not IsInCombat() and not IsOccupiedInCutScene()
 end
 
-function ArtisanIdle()
-    return ArtisanGetEnduranceStatus() == false and not ArtisanIsListRunning() and not ArtisanIsListPaused() and not IsCrafting() and not IsAddonReady("Synthesis")
+function MissionMatches()
+    return IsAddonReady("WKSMissionInfomation") and GetNodeText("WKSMissionInfomation", 1, 3):find(MissionName, 1, true) ~= nil
+end
+
+function MissionChanged()
+    return IsAddonReady("WKSMissionInfomation") and not MissionMatches()
+end
+
+function MissionWindowsClear()
+    return not IsAddonReady("WKSMissionInfomation") and not IsAddonReady("SelectYesno") and not IsAddonReady("WKSRecipeNotebook") and not IsAddonReady("WKSReward")
 end
 
 function CanStartMission()
-    if not CanContinue() or not IsPlayerAvailable() or PathIsRunning() or PathfindInProgress() or IsAddonReady("SelectYesno") or IsAddonReady("WKSRecipeNotebook") or IsAddonReady("WKSReward") then
+    if not CanContinue() or not IsPlayerAvailable() or PathIsRunning() or PathfindInProgress() or not MissionWindowsClear() then
         Echo(string.format("Check player readiness, movement and open mission windows..!!"), LogPrefix)
         LogInfo(string.format("%s Check player readiness, movement and open mission windows..!!", LogPrefix))
         return false
     end
 
-    if not ArtisanIdle() then
+    if not ArtisanIsIdle() then
         Echo(string.format("Check that Artisan is idle and endurance is off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that Artisan is idle and endurance is off..!!", LogPrefix))
         return false
@@ -187,28 +257,46 @@ function AcceptMission()
             return false
         end
 
+        ListOwned = true
         Execute("/callback WKSHud true 11")
     end
 
-    if not WaitForAddon("WKSMission", MenuTimeout) or not CanContinue() or IsAddonReady("SelectYesno") then
+    if not WaitForAddon("WKSMission", MenuTimeout) then
         Echo(string.format("Could not open the mission list safely..!!"), LogPrefix)
         LogInfo(string.format("%s Could not open the mission list safely..!!", LogPrefix))
         return false
     end
 
+    if not CanStartMission() then
+        return false
+    end
+
     Execute("/callback WKSMission true 12 216 2 1")
+
+    if not IsAddonReady("WKSMission") or not IsRedAlertVisible() or not MissionWindowsClear() or not CanContinue() then
+        Echo(string.format("Could not verify the red alert before accepting %s..!!", MissionName), LogPrefix)
+        LogInfo(string.format("%s Could not verify the red alert before accepting %s..!!", LogPrefix, MissionName))
+        return false
+    end
+
+    PromptDeadline = os.time() + PromptTimeout
+    NotebookOwned  = true
     Execute(string.format("/callback WKSMission true 13 %d", Missions[MissionName]))
 
-    local confirmed = false
-    local started   = os.time()
-    while CanContinue() and os.time() < started + NotebookTimeout do
-        if IsAddonReady("WKSRecipeNotebook") and not IsAddonReady("SelectYesno") then
-            return true
+    local deadline = os.time() + NotebookTimeout
+    while CanContinue() and os.time() < deadline do
+        if not IsAddonReady("WKSMission") then
+            ListOwned = false
         end
 
-        if not confirmed and os.time() < started + PromptTimeout and IsAddonReady("SelectYesno") then
-            confirmed = true
-            Execute("/callback SelectYesno true 0")
+        if IsAddonReady("SelectYesno") then
+            if PromptDeadline and os.time() < PromptDeadline and not IsAddonReady("WKSRecipeNotebook") and not MissionChanged() and ArtisanIsIdle() then
+                PromptDeadline = nil
+                Execute("/callback SelectYesno true 0")
+            end
+        elseif IsAddonReady("WKSRecipeNotebook") and not MissionChanged() then
+            PromptDeadline = nil
+            return true
         end
 
         Wait(PollDelay)
@@ -224,7 +312,8 @@ end
 --------------------
 
 function CraftMission()
-    if not CanContinue() or not ArtisanIdle() or not IsAddonReady("WKSRecipeNotebook") then
+    local notebookReady = IsAddonReady("WKSRecipeNotebook") and not IsAddonReady("SelectYesno") and not IsAddonReady("WKSReward") and not MissionChanged()
+    if not notebookReady or not CanContinue() or PathIsRunning() or PathfindInProgress() or not ArtisanIsIdle() then
         Echo(string.format("Could not start Artisan safely for %s..!!", MissionName), LogPrefix)
         LogInfo(string.format("%s Could not start Artisan safely for %s..!!", LogPrefix, MissionName))
         return false
@@ -234,26 +323,32 @@ function CraftMission()
     ArtisanSetEnduranceStatus(true)
 
     local started  = false
+    local finished = false
     local startBy  = os.time() + StartTimeout
     local earliest = os.time() + CraftDelay
     local deadline = os.time() + CraftTimeout
     while CanContinue() and os.time() < deadline do
+        if not IsAddonReady("WKSRecipeNotebook") then
+            NotebookOwned = false
+        end
+
         if IsCrafting() or IsAddonReady("Synthesis") then
             started = true
         elseif not started and os.time() >= startBy then
             break
-        end
-
-        if started and os.time() >= earliest and not IsCrafting() and not IsAddonReady("Synthesis") and IsPlayerAvailable() then
+        elseif started and os.time() >= earliest and IsPlayerAvailable() then
+            finished = true
             break
         end
 
         Wait(PollDelay)
     end
 
-    StopEndurance()
+    if not StopEndurance() then
+        return false
+    end
 
-    if EnduranceOwned or not started or os.time() >= deadline or not CanContinue() or not WaitForPlayer(deadline - os.time()) or not ArtisanIdle() then
+    if not finished or os.time() >= deadline or not WaitForPlayer(deadline - os.time()) or not CanContinue() or not ArtisanIsIdle() then
         Echo(string.format("Could not confirm crafting finished and Artisan stopped for %s..!!", MissionName), LogPrefix)
         LogInfo(string.format("%s Could not confirm crafting finished and Artisan stopped for %s..!!", LogPrefix, MissionName))
         return false
@@ -266,6 +361,10 @@ end
 --    Report    --
 ------------------
 
+function ReadyToReport()
+    return CanContinue() and IsPlayerAvailable() and ArtisanIsIdle() and not IsAddonReady("SelectYesno") and not IsAddonReady("WKSReward") and not Svc.Condition[CharacterCondition.occupiedInEvent] and not MissionChanged()
+end
+
 function ReportMission()
     if not WaitForNavMesh(LoadTimeout) or not CanContinue() or PathIsRunning() or PathfindInProgress() then
         Echo(string.format("Navigation unavailable for the Collection Point..!!"), LogPrefix)
@@ -273,69 +372,103 @@ function ReportMission()
         return false
     end
 
+    if not ReadyToReport() then
+        Echo(string.format("Check the mission and player state before reporting %s..!!", MissionName), LogPrefix)
+        LogInfo(string.format("%s Check the mission and player state before reporting %s..!!", LogPrefix, MissionName))
+        return false
+    end
+
     local previous = Entity.Target and Entity.Target.EntityId
-    if not Target(ReportTarget, TargetAttempts, PollDelay, false) or not HasTarget(ReportTarget) then
+    local point    = Entity.GetEntityByName(ReportTarget)
+    if point and point.EntityId and point.Name == ReportTarget and point.EntityId ~= previous and point.EntityId ~= 0 and point.EntityId ~= 0xE0000000 then
+        OwnedTargetId = point.EntityId
+    end
+
+    if not Target(ReportTarget, TargetAttempts, PollDelay, false) then
         Echo(string.format("Could not target the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Could not target the Collection Point..!!", LogPrefix))
         return false
     end
 
     local target   = Entity.Target
-    local id       = target and target.EntityId
+    local targetId = target and target.EntityId
     local position = target and target.Position
-    if not id or id == 0 or id == 0xE0000000 then
+    if not targetId or targetId == 0 or targetId == 0xE0000000 or not HasTarget(ReportTarget, false, targetId) then
         Echo(string.format("Could not identify the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Could not identify the Collection Point..!!", LogPrefix))
         return false
     end
 
-    if previous ~= id then
-        OwnedTargetId = id
-    end
+    OwnedTargetId = previous ~= targetId and targetId or nil
 
-    if not position or type(position.X) ~= "number" or type(position.Y) ~= "number" or type(position.Z) ~= "number" or not CanContinue() or not MoveTo(position.X, position.Y, position.Z, ReportRange, false) then
+    local validPosition = position and type(position.X) == "number" and type(position.Y) == "number" and type(position.Z) == "number"
+    if not validPosition or not ReadyToReport() or not MoveTo(position.X, position.Y, position.Z, ReportRange, false) then
         Echo(string.format("Could not reach the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Could not reach the Collection Point..!!", LogPrefix))
         return false
     end
 
-    local distance = GetDistanceToTarget()
-    if not distance or distance > ReportRange or not CanContinue() or not IsPlayerAvailable() or not HasTarget(ReportTarget, false, id) or not Entity.Target.IsTargetable then
+    local stopped = WaitUntil(function()
+        return not PathIsRunning() and not PathfindInProgress()
+    end, MovementTimeout, PollDelay)
+    if not stopped or not ReadyToReport() or not InteractTarget(ReportTarget, targetId, ReportRange) then
         Echo(string.format("Cannot interact with the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Cannot interact with the Collection Point..!!", LogPrefix))
         return false
     end
 
-    local active   = IsAddonReady("WKSMissionInfomation")
-    local received = false
-    local deadline = os.time() + ReportTimeout
-    Entity.Target:Interact()
-
-    repeat
-        if not CanContinue() then
-            break
-        end
-
-        if IsAddonReady("WKSReward") or not IsPlayerAvailable() or (active and not IsAddonReady("WKSMissionInfomation")) then
-            received = true
-            break
-        end
-
-        Wait(PollDelay)
-    until os.time() >= deadline
-
-    if received then
-        Wait(ReportDelay)
+    local received = WaitUntil(function()
+        return IsAddonReady("WKSReward") or Svc.Condition[CharacterCondition.occupiedInEvent] or not CanContinue()
+    end, ReportTimeout, PollDelay)
+    if not received or not CanContinue() then
+        Echo(string.format("Could not confirm the Collection Point received %s..!!", MissionName), LogPrefix)
+        LogInfo(string.format("%s Could not confirm the Collection Point received %s..!!", LogPrefix, MissionName))
+        return false
     end
 
-    if not received or not CanContinue() or not WaitForPlayer(LoadTimeout) or IsAddonReady("WKSMissionInfomation") or IsAddonReady("WKSRecipeNotebook") then
+    Wait(ReportDelay)
+
+    local closed = WaitUntil(function()
+        return not Svc.Condition[CharacterCondition.occupiedInEvent] and MissionWindowsClear() and IsPlayerAvailable()
+    end, LoadTimeout, PollDelay)
+    if not closed or not CanContinue() then
         Echo(string.format("Check the mission result at the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Check the mission result at the Collection Point..!!", LogPrefix))
         return false
     end
 
+    NotebookOwned = false
+    ReleaseTarget()
     Wait(NextDelay)
     return true
+end
+
+------------------
+--    Alerts    --
+------------------
+
+function ReadAlertState(reported)
+    local absentSince
+    local deadline = os.time() + AlertTimeout
+    while CanContinue() and os.time() < deadline and not IsAddonReady("SelectYesno") do
+        local visible = IsRedAlertVisible()
+        if visible then
+            return "Active"
+        end
+
+        if reported and (visible == false or not IsAddonReady("WKSAnnounce")) then
+            absentSince = absentSince or os.time()
+            if os.time() >= absentSince + EndCheckDelay then
+                return "Ended"
+            end
+        else
+            absentSince = nil
+        end
+
+        Wait(PollDelay)
+    end
+
+    return nil
 end
 
 ----------------
@@ -343,29 +476,58 @@ end
 ----------------
 
 function RunRedAlerts()
+    if type(WaitUntil) ~= "function" or type(IsRedAlertVisible) ~= "function" or type(ArtisanIsIdle) ~= "function" or type(InteractTarget) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
     if not Missions[MissionName] then
         Echo(string.format("Select a critical mission in MissionName..!!"), LogPrefix)
         LogInfo(string.format("%s Select a critical mission in MissionName..!!", LogPrefix))
-        return
+        return false
     end
 
     if not WaitForPlayer(LoadTimeout) then
         Echo(string.format("Player unavailable before starting RedAlerts..!!"), LogPrefix)
         LogInfo(string.format("%s Player unavailable before starting RedAlerts..!!", LogPrefix))
-        return
+        return false
     end
 
     StartZone = GetZoneID()
 
-    while CanStartMission() do
-        if not AcceptMission() or not CraftMission() or not ReportMission() then
-            return
+    local reported = false
+    while true do
+        local state = ReadAlertState(reported)
+        if not state then
+            Echo(string.format("Could not confirm the red alert status. Check the announcement and player state..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not confirm the red alert status. Check the announcement and player state..!!", LogPrefix))
+            return false
         end
+
+        if state == "Ended" then
+            return true
+        end
+
+        if not CanStartMission() or not AcceptMission() or not CraftMission() or not ReportMission() then
+            return false
+        end
+
+        reported = true
     end
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("RedAlerts script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s RedAlerts script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-RunRedAlerts()
+Finish(RunRedAlerts())
 
 --============================== END =============================--
