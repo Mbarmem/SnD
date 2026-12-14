@@ -155,7 +155,6 @@ ScripOvercapLimit     = 3800
 
 BaitId       = 29717
 DarkMatterId = 33916
-HookStatus   = "AutoHook.GetPluginState"
 AmissText    = "The fish sense something amiss. Perhaps it is time to try another location."
 
 -----------------
@@ -404,7 +403,8 @@ function PrepareSettings()
         return false
     end
 
-    if not TravelWithRetry or ((DoAutoRetainers or GrandCompanyTurnIn) and not ARIsBusy) then
+    local missingRetainers = (DoAutoRetainers or GrandCompanyTurnIn) and type(ARIsBusy) ~= "function"
+    if type(TravelWithRetry) ~= "function" or type(AutoHookIsEnabled) ~= "function" or missingRetainers then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -439,7 +439,7 @@ function CanStartFishing()
         return false
     end
 
-    if CallIpc(HookStatus, { "bool" }) ~= false then
+    if AutoHookIsEnabled() ~= false then
         Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that AutoHook is available and switched off..!!", LogPrefix))
         return false
@@ -1122,7 +1122,7 @@ function FishAtSpot()
     FishAmiss      = false
     SetAutoHookState(true)
     Wait(ActionDelay)
-    if CallIpc(HookStatus, { "bool" }) ~= true then
+    if AutoHookIsEnabled() ~= true then
         Echo(string.format("Could not enable AutoHook..!!"), LogPrefix)
         LogInfo(string.format("%s Could not enable AutoHook..!!", LogPrefix))
         return false
