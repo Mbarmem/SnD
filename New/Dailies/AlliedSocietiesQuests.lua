@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Artisan
@@ -16,8 +16,8 @@ dependencies:
   type: unknown
 configs:
   ManualQuestPickup:
-    default: false
     description: Select the first quest at the giver instead of using Questionable for pickup. Questionable completes quests in both modes.
+    default: false
   FirstAlliedSociety:
     description: The first society and rank to visit. Select None to skip this slot.
     default: "None"
@@ -221,7 +221,7 @@ configs:
 -------------------
 
 ManualQuestPickup = Config.Get("ManualQuestPickup")
-LogPrefix         = "[AlliedQuests]"
+LogPrefix         = "[AlliedSocietiesQuests]"
 
 ----------------------------
 --    State Management    --
@@ -264,6 +264,8 @@ GiverRange     = 2
 InteractRange  = 4
 TravelAttempts = 3
 TargetAttempts = 20
+InvalidEntityId = 0xE0000000
+QuestRowOffset = 65536
 
 if type(GetNPCName) ~= "function" or type(GetPlaceName) ~= "function" then
     if type(Echo) ~= "function" or type(LogInfo) ~= "function" then
@@ -697,9 +699,9 @@ AlliedSocietiesTable = {
 -------------------
 
 JobRoles = {
-    Machinist = "DoW",
-    Carpenter = "DoH",
-    Miner     = "DoL"
+    Machinist = { role = "DoW", jobId = 31 },
+    Carpenter = { role = "DoH", jobId =  8 },
+    Miner     = { role = "DoL", jobId = 16 }
 }
 
 SocietyConfigKeys = {
@@ -774,12 +776,37 @@ function GiverSelected()
 end
 
 function ReleaseGiver()
-    if MenuOpened and GiverSelected() and IsAddonReady("SelectIconString") then
-        Execute("/callback SelectIconString true -1")
+    local deadline = os.time() + MenuTimeout
+    local closed   = true
 
-        if not WaitUntil(function() return not IsAddonReady("SelectIconString") end, MenuTimeout, PollDelay) then
-            Echo(string.format("Could not close the quest giver menu..!!"), LogPrefix)
-            LogInfo(string.format("%s Could not close the quest giver menu..!!", LogPrefix))
+    while MenuOpened and GiverSelected() do
+        local menu
+
+        if IsAddonReady("SelectIconString") then
+            menu = "SelectIconString"
+        elseif IsAddonReady("SelectString") then
+            menu = "SelectString"
+        elseif IsAddonReady("Talk") and not IsAddonReady("SelectYesno") then
+            menu = "Talk"
+        else
+            break
+        end
+
+        if os.time() >= deadline then
+            closed = false
+            break
+        end
+
+        if menu == "Talk" then
+            Execute("/callback Talk true 0")
+            Wait(PollDelay)
+        else
+            Execute(string.format("/callback %s true -1", menu))
+
+            if not WaitUntil(function() return not GiverSelected() or not IsAddonReady(menu) end, math.max(0, deadline - os.time()), PollDelay) then
+                closed = false
+                break
+            end
         end
     end
 
@@ -789,6 +816,14 @@ function ReleaseGiver()
 
     MenuOpened  = false
     GiverTarget = nil
+
+    if not closed then
+        Echo(string.format("Could not close the quest giver menu..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not close the quest giver menu..!!", LogPrefix))
+        return false
+    end
+
+    return true
 end
 
 function RestoreTextAdvance()
@@ -846,7 +881,7 @@ function LoadSocieties()
             local job     = Config.Get(entry.classKey)
             local role    = choice:match("%[([^%]]+)%]%s*$")
             local kind    = JobRoles[job]
-            if not society or not kind or not role or not role:find(kind, 1, true) then
+            if not society or not kind or not role or not role:find(kind.role, 1, true) then
                 Echo(string.format("Check the society and job for %s..!!", entry.societyKey), LogPrefix)
                 LogInfo(string.format("%s Check the society and job for %s..!!", LogPrefix, entry.societyKey))
                 return false
@@ -860,7 +895,7 @@ function LoadSocieties()
                 return false
             end
 
-            table.insert(ToDoList, { name = name, society = society, job = job, destination = tostring(destination), giver = giver and tostring(giver) })
+            table.insert(ToDoList, { name = name, society = society, job = job, jobId = kind.jobId, destination = tostring(destination), giver = giver and tostring(giver) })
         end
     end
 
@@ -882,7 +917,7 @@ function DialogueOpen()
 end
 
 function PrepareQuests()
-    if type(ReadAllowances) ~= "function" or type(WaitUntil) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(SwitchJob) ~= "function" then
+    if type(ReadAllowances) ~= "function" or type(WaitUntil) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(SwitchJob) ~= "function" or type(GetClassJobId) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -894,7 +929,7 @@ function PrepareQuests()
         return false
     end
 
-    if type(TextAdvanceSetControl) ~= "function" or type(TextAdvanceIsEnabled) ~= "function" or (ManualQuestPickup and type(InteractTarget) ~= "function") then
+    if type(TextAdvanceSetControl) ~= "function" or type(TextAdvanceIsEnabled) ~= "function" or (ManualQuestPickup and (type(InteractTarget) ~= "function" or type(GetAttribute) ~= "function")) then
         Echo(string.format("Refresh MoLib before using TextAdvance or the quest giver..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh MoLib before using TextAdvance or the quest giver..!!", LogPrefix))
         return false
@@ -1037,7 +1072,7 @@ function TravelToSociety(entry)
         return false
     end
 
-    if not SwitchJob(entry.job, JobTimeout) or not IsInZone(society.zoneId) or not IdleForTravel() or not Player.Job or tostring(Player.Job.Name):lower() ~= entry.job:lower() then
+    if not SwitchJob(entry.job, JobTimeout) or not IsInZone(society.zoneId) or not IdleForTravel() or not GetClassJobId(entry.jobId) then
         Echo(string.format("Could not switch to %s for %s..!!", entry.job, entry.name), LogPrefix)
         LogInfo(string.format("%s Could not switch to %s for %s..!!", LogPrefix, entry.job, entry.name))
         return false
@@ -1050,9 +1085,79 @@ end
 --    Pickup    --
 ------------------
 
+function FindDailyOption(entry, pending)
+    if not entry.menuType then
+        if luanet and luanet.load_assembly then
+            luanet.load_assembly("ECommons")
+        end
+
+        entry.menuType = luanet and luanet.each and luanet.import_type and Svc and Svc.GameGui and luanet.import_type("ECommons.UIHelpers.AddonMaster+SelectIconString")
+    end
+
+    local addon = entry.menuType and Svc.GameGui:GetAddonByName("SelectIconString", 1)
+    if not addon or addon.IsNull or not addon.Address or addon.Address == 0 then
+        return nil
+    end
+
+    local menu = entry.menuType(addon.Address)
+    if menu and menu.EntryCount == 0 then
+        return false
+    end
+
+    if not menu or not menu.EntryCount or not menu.Entries then
+        return nil
+    end
+
+    if not entry.titles then
+        local quests = entry.society.dailyQuests
+        local titles = {}
+
+        for id = quests.first, quests.last do
+            local title = GetAttribute("Quest", QuestRowOffset + id, "Name")
+            if not title or not tostring(title):find("%S") then
+                return nil
+            end
+
+            titles[tostring(title):lower()] = id
+        end
+
+        entry.titles = titles
+    end
+
+    local accepted = {}
+
+    for _, id in ipairs(pending) do
+        accepted[id] = true
+    end
+
+    local count = 0
+
+    for option in luanet.each(menu.Entries) do
+        local text = option and option.Text and tostring(option.Text):match("^%s*(.-)%s*$")
+        if not text or text == "" then
+            return nil
+        end
+
+        local id = entry.titles[text:lower()]
+        if id and not accepted[id] then
+            if type(option.Index) ~= "number" or option.Index < 0 or option.Index % 1 ~= 0 then
+                return nil
+            end
+
+            return option.Index
+        end
+
+        count = count + 1
+    end
+
+    if count == menu.EntryCount then
+        return false
+    end
+end
+
 function ManualPickup(entry, before)
     local giver = Entity.GetEntityByName(entry.giver)
-    if not giver or giver.Name ~= entry.giver or not giver.EntityId or giver.EntityId == 0 or giver.EntityId == 0xE0000000 then
+    if not giver or giver.Name ~= entry.giver or not giver.EntityId or giver.EntityId == 0 or giver.EntityId == InvalidEntityId then
         Echo(string.format("Could not identify %s..!!", entry.giver), LogPrefix)
         LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, entry.giver))
         return false
@@ -1077,22 +1182,59 @@ function ManualPickup(entry, before)
     end
 
     local selected = false
+    local menuBy   = os.time() + MenuTimeout
     local deadline = os.time() + PickupTimeout
     while os.time() < deadline and not IsBetweenAreas() and IsInZone(entry.society.zoneId) and QuestionableIsRunning() == false do
         local pending = ReadDailyQuests(entry)
         if pending and #pending > before and IsPlayerAvailable() and not DialogueOpen() then
             MenuOpened = false
             ReleaseGiver()
-            return true
+            return true, true
         end
 
-        if not selected and pending and #pending == before and IsAddonReady("SelectIconString") then
-            if not GiverSelected() or IsAddonReady("SelectYesno") then
-                break
+        if (not selected and not GiverSelected()) or IsAddonReady("SelectYesno") then
+            break
+        end
+
+        if GiverSelected() and IsAddonReady("Talk") and (selected or os.time() < menuBy) then
+            Execute("/callback Talk true 0")
+        elseif not selected and pending and #pending == before then
+            local option = false
+
+            if IsAddonReady("SelectIconString") then
+                option = FindDailyOption(entry, pending)
             end
 
-            selected = true
-            Execute("/callback SelectIconString true 0")
+            if option == nil and os.time() >= menuBy then
+                LogDebug(string.format("%s Could not read the quest menu for %s. Selecting option 0..!!", LogPrefix, entry.name))
+                option = 0
+            end
+
+            if option then
+                selected = true
+                Execute(string.format("/callback SelectIconString true %d", option))
+            elseif option == false and os.time() >= menuBy and (DialogueOpen() or (IdleForTravel() and IsPlayerAvailable())) then
+                if not ReleaseGiver() then
+                    return false
+                end
+
+                if not WaitForPlayer(MenuTimeout) or DialogueOpen() or not IdleForTravel() or not IsInZone(entry.society.zoneId) then
+                    break
+                end
+
+                pending = ReadDailyQuests(entry)
+
+                if pending and #pending == before then
+                    LogInfo(string.format("%s No more eligible quests for %s..!!", LogPrefix, entry.name))
+                    return true, false
+                end
+
+                if pending and #pending > before then
+                    return true, true
+                end
+
+                break
+            end
         end
 
         Wait(PollDelay)
@@ -1201,8 +1343,13 @@ function PickupQuests(entry, pending)
         end
 
         if ManualQuestPickup then
-            if not ManualPickup(entry, #pending) then
+            local success, pickedUp = ManualPickup(entry, #pending)
+            if not success then
                 return false
+            end
+
+            if not pickedUp then
+                break
             end
         else
             local candidate
