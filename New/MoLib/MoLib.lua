@@ -2414,6 +2414,21 @@ end
 
 --------------------------------------------------------------------
 
+--- Resolves the map flag on the mesh and submits a path to it
+--- @param fly boolean      true for a flying path
+--- @return boolean sent    true if the mesh accepted the request
+function VnavmeshMoveToFlag(fly)
+    local point = CallIpc("vnavmesh.Query.Mesh.FlagToPoint", { "object" })
+    if not point or PathIsRunning() or PathfindInProgress() then
+        LogDebug("[MoLib] VnavmeshMoveToFlag: no flag point or navigation busy")
+        return false
+    end
+
+    return PathfindAndMoveTo(point.X, point.Y, point.Z, fly)
+end
+
+--------------------------------------------------------------------
+
 --- Initiates movement without pathfinding using vnavmesh
 --- Accepts either a single waypoint {x, y, z} or a table of waypoints { {x,y,z}, {x,y,z}, ... }
 --- @param coordinates table    a single waypoint {x,y,z} or a list of waypoints
