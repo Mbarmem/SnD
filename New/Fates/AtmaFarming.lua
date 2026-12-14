@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Atma Farming - Secondary script for FateFarming
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -299,8 +299,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("Atma Farming script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s Atma Farming script completed successfully..!!", LogPrefix))
+    Echo(string.format("AtmaFarming script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s AtmaFarming script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
