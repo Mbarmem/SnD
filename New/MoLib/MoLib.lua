@@ -3620,7 +3620,7 @@ function ReadAllowances(maximum, interval, timeout)
         end
 
         local text = GetNodeText("ContentsInfo", 1, 4, 41009, 6, 8)
-        count = tonumber(text:match("^[^%d%-]*(%d+)%s*$"))
+        count      = tonumber(text:match("^[^%d%-]*(%d+)%s*$"))
         return count ~= nil and count <= maximum
     end, timeout or 10, interval)
 
@@ -4057,7 +4057,7 @@ function DFConfirmDuty(destination, accepted)
     local name = destination
     if type(destination) == "number" then
         local row = Excel.GetRow("TerritoryType", destination)
-        name = row and row.ContentFinderCondition and row.ContentFinderCondition.Name
+        name      = row and row.ContentFinderCondition and row.ContentFinderCondition.Name
     end
 
     if not name or not tostring(name):find("%S") then
