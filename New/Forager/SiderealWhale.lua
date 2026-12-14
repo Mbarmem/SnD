@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.1.2
+version: 1.1.3
 description: Forager - SiderealWhale - Unattended Sidereal Whale campaign (Ultima Thule, Limne 3-b)
 plugin_dependencies:
 - AutoHook
@@ -254,47 +254,6 @@ end
 --    Prepare    --
 -------------------
 
-function ReadHookPreset()
-    local directory = Svc.PluginInterface.ConfigDirectory
-    if not directory or not directory.Parent or not io or not io.open then
-        return nil
-    end
-
-    local file = io.open(tostring(directory.Parent.FullName) .. "/AutoHook.json", "r")
-    if not file then
-        return nil
-    end
-
-    local presets = {}
-    local name, selected
-    for line in file:lines() do
-        local preset = line:match('"PresetName"%s*:%s*"([^"]*)"')
-        if preset then
-            name = preset
-        end
-
-        local id = line:match('"UniqueId"%s*:%s*"([^"]+)"')
-        if name and id then
-            presets[id] = name
-            NamedPresets[name] = true
-            name = nil
-        end
-
-        selected = line:match('"SelectedGuid"%s*:%s*"([^"]*)"')
-        if selected then
-            break
-        end
-    end
-
-    file:close()
-
-    if selected == "" then
-        return ""
-    end
-
-    return presets[selected]
-end
-
 function CanPrepareFishing()
     return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and not IsPlayerCasting() and not IsGathering() and not IsFishing() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning()
 end
@@ -322,8 +281,9 @@ function ValidateSpots()
 end
 
 function PrepareSiderealWhale()
-    local missingTravel = type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function"
-    if missingTravel or type(IsOnJob) ~= "function" or type(AutoHookIsEnabled) ~= "function" then
+    local missingTravel   = type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function"
+    local missingAutoHook = type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookGetPresetNames) ~= "function"
+    if missingTravel or type(IsOnJob) ~= "function" or missingAutoHook then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -341,11 +301,17 @@ function PrepareSiderealWhale()
         return false
     end
 
-    PreviousPreset = ReadHookPreset()
-    if not PreviousPreset then
+    PreviousPreset = AutoHookGetSelectedPreset()
+
+    local names = PreviousPreset ~= nil and AutoHookGetPresetNames()
+    if not names then
         Echo(string.format("Could not read the current AutoHook preset..!!"), LogPrefix)
         LogInfo(string.format("%s Could not read the current AutoHook preset..!!", LogPrefix))
         return false
+    end
+
+    for _, name in ipairs(names) do
+        NamedPresets[name] = true
     end
 
     if not ValidateSpots() then
