@@ -2090,6 +2090,35 @@ end
 
 --------------------------------------------------------------------
 
+--- Requests a rotation mode and verifies whether autorotation is active
+--- @param mode string         off, auto, manual, auto LowHP or auto HighHP
+--- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check activity
+--- @return boolean success    true when activity matches, false otherwise
+--- @overload fun(mode: string): boolean
+function RotationSolverChangeMode(mode, timeout)
+    local modes = { off = 0, auto = 1, manual = 3 }
+    local value = modes[mode]
+    if value == nil and mode ~= "auto LowHP" and mode ~= "auto HighHP" then
+        LogDebug(string.format("[MoLib] RotationSolverChangeMode: invalid mode %s", tostring(mode)))
+        return false
+    end
+
+    local active = mode ~= "off"
+    if (timeout or 3) <= 0 then
+        return RotationSolverIsActive() == active
+    end
+
+    if value == nil or not CallIpcAction("RotationSolverReborn.ChangeOperatingMode", { "int" }, value) then
+        Execute(string.format("/rotation %s", mode))
+    end
+
+    local success = WaitUntil(function() return RotationSolverIsActive() == active end, timeout or 3, 0.1)
+    LogDebug(string.format("[MoLib] RotationSolverChangeMode: %s -> %s", mode, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
