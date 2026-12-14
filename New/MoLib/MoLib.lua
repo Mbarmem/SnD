@@ -2155,6 +2155,24 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the current RotationSolver area targeting mode
+--- @return string|nil mode    Off, Cleave or Full, or nil if unavailable
+function RotationSolverGetAoE()
+    local service  = GetLoadedPluginType("RotationSolver", "RotationSolver.Engine.Service")
+    local property = service and service:GetProperty("Config")
+    local config   = property and property:GetValue(nil)
+    local mode     = config and tostring(config.AoEType)
+    if mode ~= "Off" and mode ~= "Cleave" and mode ~= "Full" then
+        LogDebug("[MoLib] RotationSolverGetAoE: live mode unavailable")
+        return nil
+    end
+
+    LogDebug(string.format("[MoLib] RotationSolverGetAoE: %s", mode))
+    return mode
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
