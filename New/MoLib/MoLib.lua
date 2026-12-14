@@ -980,6 +980,33 @@ end
 
 --------------------------------------------------------------------
 
+--- Applies a duty setting after saving the original value in caller state
+--- @param previous table      original values keyed by setting name
+--- @param key string          AutoDuty setting name
+--- @param value string        requested value
+--- @return boolean success    true when the setting matches
+function AutoDutyApplySetting(previous, key, value)
+    local current = AutoDutyGetConfig(key)
+    if not current or current == "" or type(value) ~= "string" or value == "" then
+        LogDebug(string.format("[MoLib] AutoDutyApplySetting: missing value for %s", key))
+        return false
+    end
+
+    if current:lower() == value:lower() then
+        return true
+    end
+
+    previous[key] = previous[key] or current
+    AutoDutySetConfig(key, value)
+
+    local applied = AutoDutyGetConfig(key)
+    local success = applied ~= nil and applied:lower() == value:lower()
+    LogDebug(string.format("[MoLib] AutoDutyApplySetting: %s -> %s", key, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --- Starts an AutoDuty run with the specified territory and parameters
 --- @param territoryType number    the territory ID to run
 --- @param loops number            the number of loops to run
