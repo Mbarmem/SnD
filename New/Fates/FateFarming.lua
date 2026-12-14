@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.2
-description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones.
+version: 3.2.3
+description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
@@ -22,7 +22,7 @@ configs:
       - "BossMod"
       - "BossModReborn"
   Dodging Plugin:
-    description: What dodging plugin to use. If your Rotation plugin is BMR or VBM, this will be overriden.
+    description: Choose a dodging plugin. A BossMod rotation uses the same plugin for dodging.
     default: "Any"
     is_choice: true
     choices:
@@ -45,10 +45,10 @@ configs:
     description: BossMod or BossModReborn preset for holding burst buffs. Leave blank to disable switching at the threshold.
     default: ""
   Food:
-    description: Leave blank if you dont want to use any food. If its HQ include <hq> next to the name "Baked Eggplant <hq>"
+    description: Food name with optional <hq> suffix. Leave blank to skip food.
     default: ""
   Potion:
-    description: Leave blank if you dont want to use any potions. If its HQ include <hq> next to the name "Superior Spiritbond Potion <hq>"
+    description: Potion name with optional <hq> suffix. Leave blank to skip potions.
     default: ""
   Max melee distance:
     description: Maximum distance from the target for melee jobs and tanks in yalms.
@@ -98,7 +98,7 @@ configs:
     description: Try another instance when no FATE qualifies outside companion mode.
     default: false
   Exchange bicolor gemstones for:
-    description: Choose none if you dont want to spend your bicolors.
+    description: Exchange at 1400 Bicolor Gemstones. Choose None to keep them.
     default: "Turali Bicolor Gemstone Voucher"
     is_choice: true
     choices:
@@ -141,7 +141,7 @@ configs:
       - "Ty'aitya Wingblade"
       - "Ut'ohmu Siderite"
   Chocobo Companion Stance:
-    description: Will not summon chocobo if set to "None"
+    description: Choose None to skip summoning the chocobo.
     default: "Healer"
     is_choice: true
     choices:
@@ -152,22 +152,22 @@ configs:
       - "Attacker"
       - "None"
   Buy Gysahl Greens?:
-    description: Automatically buys a 99 stack of Gysahl Greens from the Limsa gil vendor if none in inventory.
+    description: Buy 99 Gysahl Greens in Limsa Lominsa when the companion needs more.
     default: true
   Self repair?:
-    description: If checked, will attempt to repair your gear. If not checked, will go to Limsa mender.
+    description: Repair your own gear or use the Limsa Lominsa mender when disabled.
     default: true
   Pause for retainers?:
     description: Pause to process available retainers through AutoRetainer.
     default: true
   Dump extra gear at GC?:
-    description: Used with retainers, in case they come back with too much stuff and clog your inventory.
+    description: Request Grand Company turn-ins through AutoRetainer when fewer than five inventory slots remain.
     default: true
   Return on death?:
-    description: Auto accept the box to return to home aetheryte when you die.
+    description: Accept the return prompt on death. Otherwise wait for revival.
     default: true
   Echo logs:
-    description: Debug level of logs.
+    description: Choose which farming notifications appear in chat. Errors are always shown.
     default: "Gems"
     is_choice: true
     choices:
@@ -177,6 +177,7 @@ configs:
   CompanionScriptMode:
     description: Return after one FATE or when none qualify, for use with a companion script. Disables instance changes.
     default: true
+
 [[End Metadata]]
 --]=====]
 
@@ -191,7 +192,8 @@ import("System.Numerics")
 EnableCollection    = Config.Get("EnableCollection")
 CompanionScriptMode = Config.Get("CompanionScriptMode")
 EchoLevel           = Config.Get("Echo logs")
-LogPrefix           = "[FATE]"
+ScriptName          = "FateFarming"
+LogPrefix           = "[FateFarming]"
 
 ----------------------------
 --    State Management    --
@@ -210,22 +212,43 @@ DeathAnnouncementLock     = false
 MovingAnnouncementLock    = false
 SuccessiveInstanceChanges = 0
 LastTeleportTimeStamp     = 0
-GotCollectionsFullCredit  = false
 WaitingForFateRewards     = nil
 LastFateEndTime           = os.time()
 LastStuckCheckTime        = os.time()
 LastStuckCheckPosition    = nil
-MainClass                 = nil ---@type JobWrapper?
+MainClass                   = nil
+EntityWrapper = nil
+ShouldExchangeBicolorGemstones = false
+ShouldSummonChocobo = false
 BossFatesClass            = nil
 ActivePreset              = nil
 PathStarted               = false
 HasFlownUpYet             = false
 TextAdvanceStarted        = false
 PreviousAoE               = nil
+PreviousDistance            = nil
+DistanceRole                = nil
+CollectionOwned            = false
+FollowOutside              = false
+PendingPreset              = nil
+ShopSession                = nil
+BellOwned                  = false
+WrathState                  = {}
+CurrentFate                 = nil
+NextFate                    = nil
+State                       = nil
+MoveToMob                   = nil
+ForlornMarked               = false
+BicolorGemCount             = nil
+SelectedZone                = nil
+SelectedBicolorExchangeData = nil
+MaxDistance                 = nil
+RotationOwned               = false
 RotationPlugin            = nil
 DodgingPlugin             = nil
 CombatModsOn              = false
 AiDodgingOn               = false
+FollowSettings              = {}
 AoesOn                    = false
 
 --------------------
@@ -248,8 +271,7 @@ MinFateMinutes                   = Config.Get("Ignore FATE if duration is less t
 CompletionToJoinBossFate         = Config.Get("Ignore boss FATEs until progress is at least (%)")
 CompletionToJoinSpecialBossFates = Config.Get("Ignore Special FATEs until progress is at least (%)")
 JoinCollectionsFates             = Config.Get("Do collection FATEs?")
-BonusFatesOnly                   = Config.Get("Do only bonus FATEs?") -- If true, will only do bonus fates and ignore everything else
-FatePriority                     = {"DistanceTeleport", "Progress", "Bonus", "TimeLeft", "Distance" }
+BonusFatesOnly                   = Config.Get("Do only bonus FATEs?")
 MeleeDist                        = Config.Get("Max melee distance")
 RangedDist                       = Config.Get("Max ranged distance")
 Forlorns                         = Config.Get("Forlorns")
@@ -262,10 +284,8 @@ EnableChangeInstance             = Config.Get("Change instances if no FATEs?")
 Food                           = Config.Get("Food")
 Potion                         = Config.Get("Potion")
 ChocoboStance                  = Config.Get("Chocobo Companion Stance")
-ShouldSummonChocobo            = ChocoboStance ~= "None"
 ShouldAutoBuyGysahlGreens      = Config.Get("Buy Gysahl Greens?")
 ItemToPurchase                 = Config.Get("Exchange bicolor gemstones for")
-ShouldExchangeBicolorGemstones = ItemToPurchase ~= "None"
 ReturnOnDeath                  = Config.Get("Return on death?")
 SelfRepair                     = Config.Get("Self repair?")
 Retainers                      = Config.Get("Pause for retainers?")
@@ -277,6 +297,9 @@ ShouldGrandCompanyTurnIn       = Config.Get("Dump extra gear at GC?")
 --    Timings    --
 -------------------
 
+PluginTimeout           = 5
+TravelAttempts          = 3
+UnstartedDuration       = 900
 LoadTimeout             = 120
 StepTimeout             = 300
 CombatTimeout           = 1800
@@ -303,10 +326,18 @@ MovementDelay           = 5.004
 --    Farming    --
 -------------------
 
+CollectionTurnInCount           = 7
+GemThreshold                    = 1400
+TeleportPenalty                 = 200
+GreensPosition                  = Vector3(-62.1, 18.0, 9.4)
+DarkMatterPosition              = Vector3(-257.71, 16.19, 50.11)
+MenderPosition                  = Vector3(-246.87, 16.19, 49.83)
+HawkersPosition                 = Vector3(-213.95, 15.99, 49.35)
+BellRange                      = 3
+BellPosition                   = Vector3(-122.72, 18.00, 20.39)
+BellName                       = "Summoning Bell"
 RotationPlugins                = { wrath = "WrathCombo", rotationsolver = "RotationSolver", bossmod = "BossMod", bossmodreborn = "BossModReborn" }
-AoEModes                       = { [0] = "Off", "Cleave", "Full" }
 RotationStatus                 = "RotationSolverReborn.AutorotationActive"
-BossNavigation                 = "BossMod.AI.IsNavigating"
 MountToUse                     = "mount roulette"
 DownTimeWaitAtNearestAetheryte = false
 MoveToRandomSpot               = false
@@ -324,16 +355,14 @@ OccupiedDuringInteraction      = 33
 --    Bicolor Exchange    --
 ----------------------------
 
-BicolorExchangeData =
-{
+BicolorExchangeData = {
     {
         shopKeepName = "Gadfrid",
         zoneName = "Old Sharlayan",
         zoneId = 962,
         aetheryteName = "Old Sharlayan",
         position = Vector3(78, 5, -37),
-        shopItems =
-        {
+        shopItems = {
             { itemName = "Bicolor Gemstone Voucher", itemIndex = 8, price = 100 },
             { itemName = "Ovibos Milk", itemIndex = 9, price = 2 },
             { itemName = "Hamsa Tenderloin", itemIndex = 10, price = 2 },
@@ -365,8 +394,7 @@ BicolorExchangeData =
             name = "Nexus Arcade",
             position = Vector3(-157.74, 0.29, 17.43)
         },
-        shopItems =
-        {
+        shopItems = {
             { itemName = "Turali Bicolor Gemstone Voucher", itemIndex = 6, price = 100 },
             { itemName = "Alpaca Fillet", itemIndex = 7, price = 3 },
             { itemName = "Swampmonk Thigh", itemIndex = 8, price = 3 },
@@ -393,8 +421,7 @@ BicolorExchangeData =
         zoneId = 1189,
         aetheryteName = "Iq Br'aax",
         position = Vector3(-381, 23, -436),
-        shopItems =
-        {
+        shopItems = {
             { itemName = "Ut'ohmu Siderite", itemIndex = 8, price = 600 }
         }
     }
@@ -490,7 +517,7 @@ FatesData = {
             otherNpcFates = {},
             fatesWithContinuations = {},
             specialFates = {
-                "He Taketh It with His Eyes" -- behemoth
+                "He Taketh It with His Eyes"
             },
             blacklistedFates = {}
         }
@@ -543,7 +570,7 @@ FatesData = {
             otherNpcFates = {},
             fatesWithContinuations = {},
             specialFates = {
-                "Coeurls Chase Boys Chase Coeurls" -- coeurlregina
+                "Coeurls Chase Boys Chase Coeurls"
             },
             blacklistedFates = {}
         }
@@ -602,8 +629,8 @@ FatesData = {
             },
             fatesWithContinuations = {},
             blacklistedFates = {
-                "The Magitek Is Back", -- escort
-                "A New Leaf" -- escort
+                "The Magitek Is Back", -- Escort FATE
+                "A New Leaf" -- Escort FATE
             }
         }
     },
@@ -615,7 +642,7 @@ FatesData = {
             otherNpcFates = {},
             fatesWithContinuations = {},
             specialFates = {
-                "A Horse Outside" -- ixion
+                "A Horse Outside"
             },
             blacklistedFates = {}
         }
@@ -650,7 +677,7 @@ FatesData = {
                 { fateName = "A Tisket, a Tasket", npcName = "Gyogun of the Most Bountiful Catch" }
             },
             specialFates = {
-                "Foxy Lady" -- foxyyy
+                "Foxy Lady"
             },
             fatesWithContinuations = {},
             blacklistedFates = {}
@@ -700,7 +727,7 @@ FatesData = {
             otherNpcFates = {},
             fatesWithContinuations = {},
             specialFates = {
-                "A Finale Most Formidable" -- formidable
+                "A Finale Most Formidable"
             },
             blacklistedFates = {}
         }
@@ -713,7 +740,7 @@ FatesData = {
             otherNpcFates = {},
             fatesWithContinuations = {},
             blacklistedFates = {
-                "Tolba No. 1", -- pathing is really bad to enemies
+                "Tolba No. 1", -- Unreliable pathing to enemies
             }
         }
     },
@@ -763,11 +790,11 @@ FatesData = {
             },
             fatesWithContinuations = {},
             specialFates = {
-                "The Head, the Tail, the Whole Damned Thing" -- archaeotania
+                "The Head, the Tail, the Whole Damned Thing"
             },
             blacklistedFates = {
-                "Coral Support", -- escort fate
-                "The Seashells He Sells", -- escort fate
+                "Coral Support", -- Escort FATE
+                "The Seashells He Sells", -- Escort FATE
             }
         }
     },
@@ -793,7 +820,7 @@ FatesData = {
             },
             otherNpcFates = {},
             specialFates = {
-                "Devout Pilgrims vs. Daivadipa" -- daveeeeee
+                "Devout Pilgrims vs. Daivadipa"
             },
             fatesWithContinuations = {},
             blacklistedFates = {}
@@ -829,7 +856,7 @@ FatesData = {
             },
             fatesWithContinuations = {},
             blacklistedFates = {
-                "Hunger Strikes", -- really bad line of sight with rocks, get stuck not doing anything quite often
+                "Hunger Strikes", -- Rocks obstruct line of sight
             }
         }
     },
@@ -846,7 +873,7 @@ FatesData = {
                 { fateName = "Only Just Begun", npcName = "Myhk Nehr" }
             },
             specialFates = {
-                "Omicron Recall: Killing Order" -- chi
+                "Omicron Recall: Killing Order"
             },
             fatesWithContinuations = {},
             blacklistedFates = {}
@@ -887,8 +914,8 @@ FatesData = {
             },
             blacklistedFates = {
                 "Young Volcanoes",
-                "Wolf Parade", -- multiple Pelupelu Peddler npcs, rng whether it tries to talk to the right one
-                "Panaq Attack" -- multiple Pelupleu Peddler npcs
+                "Wolf Parade", -- Ambiguous Pelupelu Peddler target
+                "Panaq Attack" -- Ambiguous Pelupelu Peddler target
             }
         }
     },
@@ -912,7 +939,7 @@ FatesData = {
             fatesWithContinuations = {},
             blacklistedFates = {
                 "Mole Patrol",
-                "Tax Dodging" -- multiple Pelupelu Peddlers
+                "Tax Dodging" -- Ambiguous Pelupelu Peddler target
             }
         }
     },
@@ -924,11 +951,9 @@ FatesData = {
                 { fateName = "Escape Shroom", npcName = "Hoobigo Forager" }
             },
             otherNpcFates = {
-                -- { fateName=, npcName="Xbr'aal Hunter" }, 2 npcs names same thing....
                 { fateName = "La Selva se lo Llev\u{F3}", npcName = "Xbr'aal Hunter" },
                 { fateName = "Stabbing Gutward", npcName = "Doppro Spearbrother" },
                 { fateName = "Porting is Such Sweet Sorrow", npcName = "Hoobigo Porter" }
-                -- { fateName="Stick it to the Mantis", npcName="Xbr'aal Sentry" }, -- 2 npcs named same thing.....
             },
             fatesWithContinuations = {
                 "Stabbing Gutward"
@@ -958,7 +983,7 @@ FatesData = {
                 "The Serpentlord Sires"
             },
             specialFates = {
-                "The Serpentlord Seethes" -- big snake fate
+                "The Serpentlord Seethes" -- Special boss FATE
             },
             blacklistedFates = {}
         }
@@ -983,7 +1008,7 @@ FatesData = {
                 { fateName = "Domo Arigato", continuationIsBoss = false }
             },
             blacklistedFates = {
-                "When It's So Salvage", -- terrain is terrible
+                "When It's So Salvage", -- Unreliable terrain
                 "print('I hate snakes')"
             }
         }
@@ -1000,17 +1025,15 @@ FatesData = {
                 { fateName = "Canal Carnage", npcName = "Unlost Sentry GX" },
                 { fateName = "Mascot March", npcName = "The Grand Marshal" }
             },
-            fatesWithContinuations =
-            {
+            fatesWithContinuations = {
                 { fateName = "Plumbers Don't Fear Slimes", continuationIsBoss = true },
                 { fateName = "Mascot March", continuationIsBoss = true }
             },
-            specialFates =
-            {
+            specialFates = {
                 "Mascot Murder"
             },
             blacklistedFates = {
-                "Plumbers Don't Fear Slimes", -- Causing Script to crash
+                "Plumbers Don't Fear Slimes", -- Reported script crash
             }
         }
     }
@@ -1027,7 +1050,6 @@ function EnableRunCollection()
     local rotation = RotationPlugins[ConfigRotationPlugin]
     local boss     = RotationPlugins[DodgeConfig]
     local unload   = nil
-
     if rotation == "BossMod" or rotation == "BossModReborn" then
         boss = rotation
     elseif rotation then
@@ -1038,6 +1060,14 @@ function EnableRunCollection()
         unload = boss == "BossMod" and "BossModReborn" or "BossMod"
         table.insert(waitFor, boss)
     end
+
+    if RunCollection then
+        Echo(string.format("Another activity collection is already managed by MoLib..!!"), LogPrefix)
+        LogInfo(string.format("%s Another activity collection is already managed by MoLib..!!", LogPrefix))
+        return false
+    end
+
+    CollectionOwned = true
 
     local success, reason = StartCollection(EnableCollection, {
         unload  = unload,
@@ -1061,43 +1091,103 @@ end
 function StopFatePath()
     if PathStarted then
         PathStarted = false
+
         if PathIsRunning() or PathfindInProgress() then
             PathStop()
         end
     end
 end
 
-function ClearFatePreset()
-    if not ActivePreset then
-        return
+function ReadFatePreset()
+    if RotationPlugin == "BMR" then
+        return BossModRebornGetPreset()
     end
 
-    ActivePreset = nil
-    if RotationPlugin == "BMR" then
-        Execute("/bmrai setpresetname nil")
-    elseif RotationPlugin == "VBM" then
-        Execute("/vbm ar disable")
+    if IsIpcReady("BossMod.Presets.GetActive", { "string" }) then
+        return BossModGetPreset() or ""
     end
 end
 
+function SetFatePreset(name)
+    if RotationPlugin == "BMR" then
+        return BossModRebornSetPreset(name)
+    end
+
+    return BossModSetPreset(name)
+end
+
+function ClearFatePreset()
+    if not ActivePreset and not PendingPreset then
+        return true
+    end
+
+    local current = ReadFatePreset()
+    if current == nil then
+        return false
+    end
+
+    if current == ActivePreset or current == PendingPreset then
+        if not SetFatePreset(nil) or not WaitUntil(function() return ReadFatePreset() == "" end, PluginTimeout, PollSeconds) then
+            return false
+        end
+    end
+
+    ActivePreset  = nil
+    PendingPreset = nil
+    return true
+end
+
+function CloseFateShop()
+    local session = ShopSession
+    if not session then
+        return
+    end
+
+    if HasTarget(session.name, false, session.id) and not IsAddonReady("SelectYesno") then
+        if IsAddonReady(session.addon) then
+            Execute(string.format("/callback %s true -1", session.addon))
+        elseif IsAddonReady("SelectIconString") then
+            Execute("/callback SelectIconString true -1")
+    end
+end
+
+    ShopSession = nil
+end
+
+-- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
     StopFatePath()
-    TurnOffCombatMods()
-    ClearFatePreset()
 
-    if PreviousAoE then
-        Execute(string.format("/rotation Settings AoEType %s", PreviousAoE))
-        PreviousAoE = nil
+    if not TurnOffCombatMods() and not TurnOffCombatMods() then
+        Echo(string.format("Check rotation, presets, AI, follow settings and role distance after cleanup..!!"), LogPrefix)
+        LogInfo(string.format("%s Check rotation, presets, AI, follow settings and role distance after cleanup..!!", LogPrefix))
     end
+
+    if PreviousAoE and not RotationSolverSetAoE(PreviousAoE) then
+        Echo(string.format("Could not restore the previous AoE setting..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not restore the previous AoE setting..!!", LogPrefix))
+    end
+
+    if BellOwned and IsAddonReady("RetainerList") and ARIsBusy() == false then
+        Execute("/callback RetainerList true -1")
+    end
+
+    CloseFateShop()
 
     if TextAdvanceStarted then
-        TextAdvanceStarted = false
-        Execute("/at n")
+        TextAdvanceStarted = not TextAdvanceSetControl(LogPrefix, false)
+        if TextAdvanceStarted then
+            Echo(string.format("Could not release TextAdvance control..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not release TextAdvance control..!!", LogPrefix))
+        end
     end
 
-    if not EndCollection() then
+    if CollectionOwned then
+        CollectionOwned = not EndCollection()
+        if CollectionOwned then
         Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
         LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+        end
     end
 end
 
@@ -1105,50 +1195,45 @@ end
 --    Prepare    --
 -------------------
 
-function ReadRotationAoE()
-    local directory = Svc.PluginInterface.ConfigDirectory
-    if not directory or not directory.Parent or not io or not io.open then
-        return nil
-    end
-
-    local file = io.open(tostring(directory.Parent.FullName) .. "/RotationSolver.json", "r")
-    if not file then
-        return nil
-    end
-
-    local config = file:read("*a")
-    file:close()
-
-    if config then
-        return AoEModes[tonumber(config:match('"AoEType"%s*:%s*([012])%s*[,}]'))]
-    end
-end
-
 function CanStartCombat()
-    if RotationPlugin == "RSR" and CallIpc(RotationStatus, { "bool" }) ~= false then
+    if RotationPlugin == "RSR" and RotationSolverIsActive() ~= false then
         Echo(string.format("Check that RotationSolver is available and its rotation is off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that RotationSolver is available and its rotation is off..!!", LogPrefix))
         return false
     end
 
-    if RotationPlugin == "Wrath" and (not IPC.WrathCombo.IPCReady() or IPC.WrathCombo.GetAutoRotationState() ~= false) then
+    if RotationPlugin == "Wrath" and (not IPC.WrathCombo or not IPC.WrathCombo.IPCReady or not IPC.WrathCombo.RegisterForLease or not IPC.WrathCombo.ReleaseControl or not IPC.WrathCombo.SetAutoRotationState or not IPC.WrathCombo.GetAutoRotationState or not IPC.WrathCombo.IPCReady() or IPC.WrathCombo.GetAutoRotationState() ~= false) then
         Echo(string.format("Check that Wrath is available and its rotation is off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that Wrath is available and its rotation is off..!!", LogPrefix))
         return false
     end
 
-    if DodgingPlugin == "BMR" and CallIpc(BossNavigation, { "bool" }) ~= false then
-        Echo(string.format("Check that BossMod navigation is available and idle before farming..!!"), LogPrefix)
-        LogInfo(string.format("%s Check that BossMod navigation is available and idle before farming..!!", LogPrefix))
+    if DodgingPlugin == "BMR" and BossModRebornIsAIEnabled() ~= false then
+        Echo(string.format("Check that BossModReborn AI is available and idle before farming..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that BossModReborn AI is available and idle before farming..!!", LogPrefix))
         return false
     end
 
-    if RotationPlugin == "VBM" and (RotationAoePreset ~= "" or RotationHoldBuffPreset ~= "" or RotationSingleTargetPreset ~= "") then
-        local active = IPC.BossMod.GetActive()
-        if active and active ~= "" then
-            Echo(string.format("Disable the active BossMod preset before farming..!!"), LogPrefix)
-            LogInfo(string.format("%s Disable the active BossMod preset before farming..!!", LogPrefix))
+    if DodgingPlugin == "VBM" and BossModIsAIEnabled() ~= false then
+        Echo(string.format("Check that BossMod AI is available and disabled before farming..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that BossMod AI is available and disabled before farming..!!", LogPrefix))
             return false
+    end
+
+    if RotationAoePreset ~= "" or RotationHoldBuffPreset ~= "" or RotationSingleTargetPreset ~= "" then
+        if RotationPlugin == "BMR" and BossModRebornGetPreset() ~= "" then
+            Echo(string.format("Check that BossModReborn has no active AI preset..!!"), LogPrefix)
+            LogInfo(string.format("%s Check that BossModReborn has no active AI preset..!!", LogPrefix))
+            return false
+        end
+
+        if RotationPlugin == "VBM" then
+            local active = BossModGetPreset()
+            if not IsIpcReady("BossMod.Presets.GetActive", { "string" }) or (active and active ~= "") then
+                Echo(string.format("Check that BossMod has no active preset..!!"), LogPrefix)
+                LogInfo(string.format("%s Check that BossMod has no active preset..!!", LogPrefix))
+                return false
+            end
         end
     end
 
@@ -1164,15 +1249,15 @@ function SettingText(value)
 end
 
 function CanStartFarming()
-    if not Player or not Player.Job or not GetPlayerPosition() then
+    if not Player or not Player.Job or not GetPlayerPosition() or IsDead() then
         Echo(string.format("Wait for the character to load before farming..!!"), LogPrefix)
         LogInfo(string.format("%s Wait for the character to load before farming..!!", LogPrefix))
         return false
     end
 
-    if IsBoundByDuty() or DFGetQueueState() ~= "None" then
-        Echo(string.format("Leave the duty or queue before farming..!!"), LogPrefix)
-        LogInfo(string.format("%s Leave the duty or queue before farming..!!", LogPrefix))
+    if not IsOutsideDuty() or (HasPlugin("Lifestream") and LifestreamIsBusy()) then
+        Echo(string.format("Finish travel and leave the duty or queue before farming..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish travel and leave the duty or queue before farming..!!", LogPrefix))
         return false
     end
 
@@ -1186,17 +1271,36 @@ function CanStartFarming()
 end
 
 function PrepareFateFarming()
-    if not TravelWithRetry then
-        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
-        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+    local helpers = {
+        "TextAdvanceSetControl", "BossModRebornGetDistance", "VnavmeshMoveToFlag", "WrathComboSetRotation",
+        "RotationSolverChangeMode", "RotationSolverIsActive", "RotationSolverSetAoE", "BossModRebornEnableAI",
+        "BossModRebornIsAIEnabled", "BossModEnableAI", "BossModIsAIEnabled", "BossModRebornGetPreset",
+        "BossModRebornSetPreset", "BossModGetPreset", "BossModSetPreset", "BossModRebornSetDistance",
+        "BossModFollowSettings", "TravelWithRetry", "RotationSolverGetAoE", "TextAdvanceIsEnabled",
+        "ARProcessAtBell", "WaitForNavMesh", "InteractTarget", "StartCollection",
+        "EndCollection", "IsOutsideDuty", "PathfindAndMoveTo", "WaitUntil",
+        "ARIsBusy", "MateriaExtraction", "Repair",
+    }
+
+    for _, name in ipairs(helpers) do
+        if type(_ENV[name]) ~= "function" then
+            Echo(string.format("Refresh MoLib in SND. Missing helper -> %s..!!", name), LogPrefix)
+            LogInfo(string.format("%s Refresh MoLib in SND. Missing helper -> %s..!!", LogPrefix, name))
         return false
     end
+    end
+
+    EnableCollection = SettingText(EnableCollection)
+    ItemToPurchase   = SettingText(ItemToPurchase)
+    ChocoboStance    = SettingText(ChocoboStance)
+
+    ShouldExchangeBicolorGemstones = ItemToPurchase ~= "" and ItemToPurchase ~= "None"
+    ShouldSummonChocobo            = ChocoboStance ~= "" and ChocoboStance ~= "None"
 
     EchoLevel                  = SettingText(EchoLevel):lower()
     ConfigRotationPlugin       = SettingText(ConfigRotationPlugin):lower()
     DodgeConfig                = SettingText(DodgeConfig):lower()
     PercentageToHoldBuff       = tonumber(PercentageToHoldBuff)
-    MinTimeLeftToIgnoreFate    = MinFateMinutes * 60
     Forlorns                   = SettingText(Forlorns):lower()
     IgnoreForlorns             = Forlorns == "none"
     IgnoreBigForlornOnly       = Forlorns == "small"
@@ -1211,11 +1315,35 @@ function PrepareFateFarming()
         return false
     end
 
-    if not EnableCollection or not EnableCollection:match("%S") then
+    if EnableCollection == "" then
         Echo(string.format("Set EnableCollection to a plugin collection name..!!"), LogPrefix)
         LogInfo(string.format("%s Set EnableCollection to a plugin collection name..!!", LogPrefix))
         return false
     end
+
+    local function inRange(value, maximum)
+        return type(value) == "number" and value >= 0 and value <= maximum
+    end
+
+    if not inRange(MeleeDist, 30) or not inRange(RangedDist, 30) then
+        Echo(string.format("Set melee and ranged distances between 0 and 30 yalms..!!"), LogPrefix)
+        LogInfo(string.format("%s Set melee and ranged distances between 0 and 30 yalms..!!", LogPrefix))
+        return false
+    end
+
+    if not inRange(CompletionToIgnoreFate, 100) or not inRange(CompletionToJoinBossFate, 100) or not inRange(CompletionToJoinSpecialBossFates, 100) then
+        Echo(string.format("Set FATE progress thresholds between 0 and 100..!!"), LogPrefix)
+        LogInfo(string.format("%s Set FATE progress thresholds between 0 and 100..!!", LogPrefix))
+        return false
+    end
+
+    if not inRange(MinFateMinutes, 100) then
+        Echo(string.format("Set a valid minimum FATE duration..!!"), LogPrefix)
+        LogInfo(string.format("%s Set a valid minimum FATE duration..!!", LogPrefix))
+        return false
+    end
+
+    MinTimeLeftToIgnoreFate = MinFateMinutes * 60
 
     if not CanStartFarming() then
         return false
@@ -1229,6 +1357,8 @@ function PrepareFateFarming()
         return false
     end
 
+    luanet.load_assembly("SomethingNeedDoing")
+    EntityWrapper = luanet.import_type("SomethingNeedDoing.LuaMacro.Wrappers.EntityWrapper")
     MainClass              = Player.Job
     LastStuckCheckPosition = GetPlayerPosition()
 
@@ -1274,7 +1404,6 @@ function PrepareFateFarming()
         DodgingPlugin = "None"
     end
 
-    -- Override if RotationPlugin already uses a dodging plugin
     if RotationPlugin == "BMR" then
         DodgingPlugin = "BMR"
     elseif RotationPlugin == "VBM" then
@@ -1287,9 +1416,15 @@ function PrepareFateFarming()
         return false
     end
 
-    if DodgingPlugin == "BMR" and not WaitForIpc(BossNavigation, { "bool" }, LoadTimeout) then
+    if DodgingPlugin == "BMR" and not WaitUntil(function() return BossModRebornIsAIEnabled() ~= nil end, LoadTimeout, PollSeconds) then
         Echo(string.format("BossModReborn IPC did not load with %s..!!", EnableCollection), LogPrefix)
         LogInfo(string.format("%s BossModReborn IPC did not load with %s..!!", LogPrefix, EnableCollection))
+        return false
+    end
+
+    if DodgingPlugin == "None" and DodgeConfig ~= "none" and DodgeConfig ~= "any" then
+        Echo(string.format("The selected dodging plugin is unavailable..!!"), LogPrefix)
+        LogInfo(string.format("%s The selected dodging plugin is unavailable..!!", LogPrefix))
         return false
     end
 
@@ -1297,22 +1432,21 @@ function PrepareFateFarming()
         return false
     end
 
-    -- Final warning if no dodging plugin is active
     if DodgingPlugin == "None" then
-        Echo(string.format("Warning: you do not have an AI dodging plugin configured, so your character will stand in AOEs. Please install either Veyn's BossMod or BossMod Reborn..!!"), LogPrefix)
-        LogInfo(string.format("%s Warning: you do not have an AI dodging plugin configured, so your character will stand in AOEs. Please install either Veyn's BossMod or BossMod Reborn..!!", LogPrefix))
+        Echo(string.format("No dodging plugin is active. Avoid area attacks manually..!!"), LogPrefix)
+        LogInfo(string.format("%s No dodging plugin is active. Avoid area attacks manually..!!", LogPrefix))
     end
 
     if Retainers and not HasPlugin("AutoRetainer") then
         Retainers = false
-        Echo(string.format("Warning: you have enabled the feature to process retainers, but you do not have AutoRetainer installed..!!"), LogPrefix)
-        LogInfo(string.format("%s Warning: you have enabled the feature to process retainers, but you do not have AutoRetainer installed..!!", LogPrefix))
+        Echo(string.format("AutoRetainer is unavailable. Skipping retainers..!!"), LogPrefix)
+        LogInfo(string.format("%s AutoRetainer is unavailable. Skipping retainers..!!", LogPrefix))
     end
 
     if ShouldGrandCompanyTurnIn and not HasPlugin("AutoRetainer") then
         ShouldGrandCompanyTurnIn = false
-        Echo(string.format("Warning: you have enabled the feature to process GC turn ins, but you do not have AutoRetainer installed..!!"), LogPrefix)
-        LogInfo(string.format("%s Warning: you have enabled the feature to process GC turn ins, but you do not have AutoRetainer installed..!!", LogPrefix))
+        Echo(string.format("AutoRetainer is unavailable. Skipping Grand Company turn-ins..!!"), LogPrefix)
+        LogInfo(string.format("%s AutoRetainer is unavailable. Skipping Grand Company turn-ins..!!", LogPrefix))
     end
 
     return true
@@ -1322,26 +1456,13 @@ end
 --    Utils    --
 -----------------
 
-function MySplit(inputstr)
-    for str in string.gmatch(inputstr, "[^%.]+") do
-        return str
-    end
-end
-
-function LoadType(typePath)
-    local assembly = MySplit(typePath)
-    luanet.load_assembly(assembly)
-    return luanet.import_type(typePath)
-end
-
-EntityWrapper = LoadType("SomethingNeedDoing.LuaMacro.Wrappers.EntityWrapper")
-
 function GetBuddyTimeRemaining()
-    return Instances.Buddy.CompanionInfo.TimeLeft
+    local info = Instances.Buddy and Instances.Buddy.CompanionInfo
+    return info and info.TimeLeft or 0
 end
 
 function SetMapFlag(zoneId, position)
-    LogInfo(string.format("%s Setting map flag to zone #%s, (X: %s, %s )..!!", LogPrefix, zoneId, position.X, position.Z))
+    LogDebug(string.format("%s Setting map flag in zone %s at (%s, %s)..!!", LogPrefix, zoneId, position.X, position.Z))
     Instances.Map.Flag:SetFlagMapMarker(zoneId, position.X, position.Z)
 end
 
@@ -1350,12 +1471,11 @@ function GetZoneInstance()
 end
 
 function AttemptToTargetClosestFateEnemy()
-    -- Svc.Targets.Target = Svc.Objects.OrderBy(DistanceToObject).FirstOrDefault(o => o.IsTargetable && o.IsHostile() && !o.IsDead && (distance == 0 || DistanceToObject(o) <= distance) && o.Struct()->FateId > 0);
     local closestTarget = nil
     local closestTargetDistance = math.maxinteger
-    for i = 0, Svc.Objects.Length-1 do
+    for i = 0, Svc.Objects.Length - 1 do
         local obj = Svc.Objects[i]
-        if obj ~= nil and obj.IsTargetable and obj:IsHostile() and not obj.IsDead and EntityWrapper(obj).FateId > 0 then
+        if obj and obj.Position and obj.IsTargetable and obj:IsHostile() and not obj.IsDead and CurrentFate and EntityWrapper(obj).FateId == CurrentFate.fateId then
                 local dist = DistanceToPosition(obj.Position)
                 if dist < closestTargetDistance then
                     closestTargetDistance = dist
@@ -1363,6 +1483,7 @@ function AttemptToTargetClosestFateEnemy()
                 end
         end
     end
+
     if closestTarget ~= nil then
         Svc.Targets.Target = closestTarget
     end
@@ -1373,32 +1494,37 @@ function Normalize(v)
     if len == 0 then
         return v
     end
+
     return v / len
 end
 
 function MoveToTargetHitbox()
-    -- LogInfo(string.format("%s Move to Target Hit Box..!!", LogPrefix))
     if Svc.Targets.Target == nil then
         return
     end
+
     local playerPos = GetPlayerPosition()
-    if not playerPos or not Entity.Target then
+    if not playerPos or not Entity.Target or not Entity.Target.Position then
         return
     end
+
     local targetPos = Entity.Target.Position
     local distance = FateTargetDistance()
     if distance == 0 then
         return
     end
+
     local desiredRange = math.max(0.1, GetTargetHitboxRadius() + GetPlayerHitboxRadius() + MaxDistance)
     local stopTolerance = 0.15
     if distance <= (desiredRange + stopTolerance) then
         return
     end
+
     local dir = Normalize(playerPos - targetPos)
     if dir:Length() == 0 then
         return
     end
+
     local ideal = targetPos + (dir * desiredRange)
     local newPos = QueryMeshPointOnFloor(ideal.X, ideal.Y, ideal.Z, false, 1.5) or ideal
     MoveToPosition(newPos, false)
@@ -1409,11 +1535,12 @@ end
 -----------------
 
 function IsCollectionsFate(fateName)
-    for i, collectionsFate in ipairs(SelectedZone.fatesList.collectionsFates) do
+    for _, collectionsFate in ipairs(SelectedZone.fatesList.collectionsFates) do
         if collectionsFate.fateName == fateName then
             return true
         end
     end
+
     return false
 end
 
@@ -1422,11 +1549,12 @@ function IsBossFate(fate)
 end
 
 function IsOtherNpcFate(fateName)
-    for i, otherNpcFate in ipairs(SelectedZone.fatesList.otherNpcFates) do
+    for _, otherNpcFate in ipairs(SelectedZone.fatesList.otherNpcFates) do
         if otherNpcFate.fateName == fateName then
             return true
         end
     end
+
     return false
 end
 
@@ -1434,36 +1562,42 @@ function IsSpecialFate(fateName)
     if SelectedZone.fatesList.specialFates == nil then
         return false
     end
-    for i, specialFate in ipairs(SelectedZone.fatesList.specialFates) do
+
+    for _, specialFate in ipairs(SelectedZone.fatesList.specialFates) do
         if specialFate == fateName then
             return true
         end
     end
+
+    return false
 end
 
 function IsBlacklistedFate(fateName)
-    for i, blacklistedFate in ipairs(SelectedZone.fatesList.blacklistedFates) do
+    for _, blacklistedFate in ipairs(SelectedZone.fatesList.blacklistedFates) do
         if blacklistedFate == fateName then
             return true
         end
     end
+
     if not JoinCollectionsFates then
-        for i, collectionsFate in ipairs(SelectedZone.fatesList.collectionsFates) do
+        for _, collectionsFate in ipairs(SelectedZone.fatesList.collectionsFates) do
             if collectionsFate.fateName == fateName then
-                return true
-            end
+            return true
         end
     end
+end
+
     return false
 end
 
 function GetFateNpcName(fateName)
-    for i, fate in ipairs(SelectedZone.fatesList.otherNpcFates) do
+    for _, fate in ipairs(SelectedZone.fatesList.otherNpcFates) do
         if fate.fateName == fateName then
             return fate.npcName
         end
     end
-    for i, fate in ipairs(SelectedZone.fatesList.collectionsFates) do
+
+    for _, fate in ipairs(SelectedZone.fatesList.collectionsFates) do
         if fate.fateName == fateName then
             return fate.npcName
         end
@@ -1471,7 +1605,7 @@ function GetFateNpcName(fateName)
 end
 
 function IsFateActive(fate)
-    if not fate or fate.State == nil then
+    if not fate or not fate.State or fate.State == FateState.None then
         return false
     else
         return fate.State ~= FateState.Ending and fate.State ~= FateState.Ended and fate.State ~= FateState.Failed
@@ -1483,11 +1617,13 @@ function InActiveFate()
     if not activeFates then
         return false
     end
-    for i = 0, activeFates.Count-1 do
-        if activeFates[i].InFate == true and IsFateActive(activeFates[i]) then
+
+    for i = 0, activeFates.Count - 1 do
+        if IsFateActive(activeFates[i]) and activeFates[i].InFate then
             return true
         end
     end
+
     return false
 end
 
@@ -1495,14 +1631,15 @@ function SelectNextZone()
     local nextZone = nil
     local nextZoneId = Svc.ClientState.TerritoryType
 
-    for i, zone in ipairs(FatesData) do
+    for _, zone in ipairs(FatesData) do
         if nextZoneId == zone.zoneId then
             nextZone = zone
         end
     end
+
     if nextZone == nil then
-        Echo(string.format("Current zone is only partially supported. No data on npc fates..!!"), LogPrefix)
-        LogInfo(string.format("%s Current zone is only partially supported. No data on npc fates..!!", LogPrefix))
+        Echo(string.format("No NPC FATE data for this zone..!!"), LogPrefix)
+        LogInfo(string.format("%s No NPC FATE data for this zone..!!", LogPrefix))
         nextZone = {
             zoneName = "",
             zoneId = nextZoneId,
@@ -1516,18 +1653,15 @@ function SelectNextZone()
         }
     end
 
-    nextZone.zoneName = nextZone.zoneName
     nextZone.aetheryteList = {}
+
     local aetherytes = GetAetherytesInZone(nextZone.zoneId)
     for _, aetheryte in ipairs(aetherytes) do
-        local aetherytePos = Instances.Telepo:GetAetherytePosition(aetheryte.AetheryteId)
-        local aetheryteTable = {
-            aetheryteName = FateAetheryteName(aetheryte),
-            aetheryteId = aetheryte.AetheryteId,
-            position = aetherytePos,
-            aetheryteObj = aetheryte
-        }
-        table.insert(nextZone.aetheryteList, aetheryteTable)
+        local position = Instances.Telepo:GetAetherytePosition(aetheryte.AetheryteId)
+        local name     = FateAetheryteName(aetheryte)
+        if position and name ~= "" then
+            table.insert(nextZone.aetheryteList, { aetheryteName = name, position = position })
+        end
     end
 
     if nextZone.flying == nil then
@@ -1538,7 +1672,6 @@ function SelectNextZone()
 end
 
 function BuildFateTable(fateObj)
-    LogInfo(string.format("%s Enter->BuildFateTable..!!", LogPrefix))
     local fateTable = {
         fateObject = fateObj,
         fateId = fateObj.Id,
@@ -1551,11 +1684,11 @@ function BuildFateTable(fateObj)
 
     fateTable.npcName = GetFateNpcName(fateTable.fateName)
 
-    local currentTime = EorzeaTimeToUnixTime(Instances.Framework.EorzeaTime)
+    local currentTime = os.time()
     if fateTable.startTime == 0 then
-        fateTable.timeLeft = 900
+        fateTable.timeLeft = UnstartedDuration
     else
-        fateTable.timeElapsed = currentTime - fateTable.startTime
+        fateTable.timeElapsed = math.max(0, currentTime - fateTable.startTime)
         fateTable.timeLeft = fateTable.duration - fateTable.timeElapsed
     end
 
@@ -1577,169 +1710,94 @@ function BuildFateTable(fateObj)
     return fateTable
 end
 
---[[
-    Selects the better fate based on the priority order defined in FatePriority.
-    Default Priority order is "DistanceTeleport" -> "Progress" -> "Bonus" -> "TimeLeft" -> "Distance"
-]]
-
-function SelectNextFateHelper(tempFate, nextFate)
-    if nextFate == nil then
-        LogInfo(string.format("%s nextFate is nil..!!", LogPrefix))
-        return tempFate
-    elseif BonusFatesOnly then
-        LogInfo(string.format("%s only doing bonus fates..!!", LogPrefix))
-        -- Check if WaitForBonusIfBonusBuff is true, and have eithe buff, then set BonusFatesOnlyTemp to true
-        if not tempFate.isBonusFate and nextFate ~= nil and nextFate.isBonusFate then
-            return nextFate
-        elseif tempFate.isBonusFate and (nextFate == nil or not nextFate.isBonusFate) then
-            return tempFate
-        elseif not tempFate.isBonusFate and (nextFate == nil or not nextFate.isBonusFate) then
-            return nil
-        end
-        -- if both are bonus fates, go through the regular fate selection process
+function IsEligibleFate(fate)
+    local progress = fate.fateObject.Progress
+    if fate.isBlacklistedFate or (BonusFatesOnly and not fate.isBonusFate) or progress >= 100 or progress > CompletionToIgnoreFate or fate.timeLeft < MinTimeLeftToIgnoreFate then
+        return false
     end
 
-    if tempFate.timeLeft < MinTimeLeftToIgnoreFate or tempFate.fateObject.Progress > CompletionToIgnoreFate then
-        LogInfo(string.format("%s Ignoring fate #%s due to insufficient time or high completion..!!", LogPrefix, tempFate.fateId))
-        return nextFate
-    elseif nextFate == nil then
-        LogInfo(string.format("%s Selecting #%s because no other options so far..!!", LogPrefix, tempFate.fateId))
-        return tempFate
-    elseif nextFate.timeLeft < MinTimeLeftToIgnoreFate or nextFate.fateObject.Progress > CompletionToIgnoreFate then
-        LogInfo(string.format("%s Ignoring fate #%s due to insufficient time or high completion..!!", LogPrefix, nextFate.fateId))
-        return tempFate
+    if fate.isBossFate then
+        local minimum = fate.isSpecialFate and CompletionToJoinSpecialBossFates or CompletionToJoinBossFate
+        return progress >= minimum
     end
 
-    -- Evaluate based on priority (Loop through list return first non-equal priority)
-    for _, criteria in ipairs(FatePriority) do
-        if criteria == "Progress" then
-            LogInfo(string.format("%s Comparing progress: %s vs %s..!!", LogPrefix, tempFate.fateObject.Progress, nextFate.fateObject.Progress))
-            if tempFate.fateObject.Progress > nextFate.fateObject.Progress then
-                return tempFate
-            end
-            if tempFate.fateObject.Progress < nextFate.fateObject.Progress then
-                return nextFate
-            end
-        elseif criteria == "Bonus" then
-            LogInfo(string.format("%s Checking bonus status: %s vs %s..!!", LogPrefix, tostring(tempFate.isBonusFate), tostring(nextFate.isBonusFate)))
-            if tempFate.isBonusFate and not nextFate.isBonusFate then
-                return tempFate
-            end
-            if nextFate.isBonusFate and not tempFate.isBonusFate then
-                return nextFate
-            end
-        elseif criteria == "TimeLeft" then
-            LogInfo(string.format("%s Comparing time left: %s vs %s..!!", LogPrefix, tempFate.timeLeft, nextFate.timeLeft))
-            if tempFate.timeLeft > nextFate.timeLeft then
-                return tempFate
-            end
-            if tempFate.timeLeft < nextFate.timeLeft then
-                return nextFate
-            end
-        elseif criteria == "Distance" then
-            local tempDist = DistanceToPosition(tempFate.position)
-            local nextDist = DistanceToPosition(nextFate.position)
-            LogInfo(string.format("%s Comparing distance: %s vs %s..!!", LogPrefix, tempDist, nextDist))
-            if tempDist < nextDist then
-                return tempFate
-            end
-            if tempDist > nextDist then
-                return nextFate
-            end
-        elseif criteria == "DistanceTeleport" then
-            local tempDist = GetDistanceToPointWithAetheryteTravel(tempFate.position)
-            local nextDist = GetDistanceToPointWithAetheryteTravel(nextFate.position)
-            LogInfo(string.format("%s Comparing distance: %s vs %s..!!", LogPrefix, tempDist, nextDist))
-            if tempDist < nextDist then
-                return tempFate
-            end
-            if tempDist > nextDist then
-                return nextFate
-            end
-        end
-    end
-
-    -- Fallback: Select fate with the lower ID
-    LogInfo(string.format("%s Selecting lower ID fate: %s vs %s..!!", LogPrefix, tempFate.fateId, nextFate.fateId))
-    return (tempFate.fateId < nextFate.fateId) and tempFate or nextFate
+    return fate.duration > 0 or (fate.startTime == 0 and fate.npcName ~= nil)
 end
 
--- Gets the Location of the next Fate. Prioritizes anything with progress above 0, then by shortest time left
+function PreferFate(candidate, selected)
+    if not selected then
+        return true
+    end
+
+    local candidateWaiting = candidate.startTime == 0 and candidate.npcName ~= nil and not candidate.isBonusFate
+    local selectedWaiting  = selected.startTime == 0 and selected.npcName ~= nil and not selected.isBonusFate
+    if candidateWaiting ~= selectedWaiting then
+        return not candidateWaiting
+    end
+
+    local cost     = GetDistanceToPointWithAetheryteTravel(candidate.position)
+    local previous = GetDistanceToPointWithAetheryteTravel(selected.position)
+    if cost ~= previous then
+        return cost < previous
+    end
+
+    if candidate.fateObject.Progress ~= selected.fateObject.Progress then
+        return candidate.fateObject.Progress > selected.fateObject.Progress
+    end
+
+    if candidate.isBonusFate ~= selected.isBonusFate then
+        return candidate.isBonusFate
+    end
+
+    if candidate.timeLeft ~= selected.timeLeft then
+        return candidate.timeLeft > selected.timeLeft
+    end
+
+    local distance = DistanceToPosition(candidate.position)
+    local other    = DistanceToPosition(selected.position)
+    if distance ~= other then
+        return distance < other
+    end
+
+    return candidate.fateId < selected.fateId
+end
+
 function SelectNextFate()
     local fates = Fates.GetActiveFates()
-    if fates == nil then
+    if not fates then
+            return nil
+        end
+
+    local selected
+    for i = 0, fates.Count - 1 do
+        local fate     = fates[i]
+        local position = fate and fate.Location
+        if IsFateActive(fate) and fate.Id and fate.Name and fate.Progress and fate.StartTimeEpoch and fate.Duration and position and (position.X ~= 0 or position.Z ~= 0) then
+            local candidate = BuildFateTable(fate)
+            if IsEligibleFate(candidate) and PreferFate(candidate, selected) then
+                selected = candidate
+            end
+        end
+    end
+
+    if selected then
+        LogDebug(string.format("%s Selected FATE #%s %s..!!", LogPrefix, selected.fateId, selected.fateName))
+    else
+        LogDebug(string.format("%s No eligible FATEs found..!!", LogPrefix))
+end
+
+    Wait(SelectionDelay)
+    return selected
+end
+
+function AcceptFatePrompt()
+    if not CurrentFate or not CurrentFate.npcName or not HasTarget(CurrentFate.npcName, false) or not IsAddonReady("SelectYesno") then
         return
     end
 
-    local nextFate = nil
-    for i = 0, fates.Count-1 do
-        LogInfo(string.format("%s Building fate table..!!", LogPrefix))
-        local tempFate = BuildFateTable(fates[i])
-        LogInfo(string.format("%s Considering fate #%s %s..!!", LogPrefix, tempFate.fateId, tempFate.fateName))
-        LogInfo(string.format("%s Time left on fate #:%s: %smin, %ss..!!", LogPrefix, tempFate.fateId, math.floor(tempFate.timeLeft//60), math.floor(tempFate.timeLeft%60)))
-
-        if tempFate.fateObject.Progress ~= nil and tempFate.position and not (tempFate.position.X == 0 and tempFate.position.Z == 0) then -- sometimes game doesnt send the correct coords
-            if not tempFate.isBlacklistedFate then -- check fate is not blacklisted for any reason
-                if tempFate.isBossFate then
-                    LogInfo(string.format("%s Is a boss fate..!!", LogPrefix))
-                    if (tempFate.isSpecialFate and tempFate.fateObject.Progress >= CompletionToJoinSpecialBossFates) or (not tempFate.isSpecialFate and tempFate.fateObject.Progress >= CompletionToJoinBossFate) then
-                        nextFate = SelectNextFateHelper(tempFate, nextFate)
-                    else
-                        LogInfo(string.format("%s Skipping fate #%s %s due to boss fate with not enough progress..!!", LogPrefix, tempFate.fateId, tempFate.fateName))
-                    end
-                elseif (tempFate.isOtherNpcFate or tempFate.isCollectionsFate) and tempFate.startTime == 0 then
-                    LogInfo(string.format("%s Is not an npc or collections fate..!!", LogPrefix))
-                    if nextFate == nil then -- pick this if theres nothing else
-                        LogInfo(string.format("%s Selecting this fate because there's nothing else so far..!!", LogPrefix))
-                        nextFate = tempFate
-                    elseif tempFate.isBonusFate then
-                        LogInfo(string.format("%s tempFate.isBonusFate..!!", LogPrefix))
-                        nextFate = SelectNextFateHelper(tempFate, nextFate)
-                    elseif nextFate.startTime == 0 then -- both fates are unopened npc fates
-                        LogInfo(string.format("%s Both fates are unopened npc fates..!!", LogPrefix))
-                        nextFate = SelectNextFateHelper(tempFate, nextFate)
-                    else
-                        LogInfo(string.format("%s else..!!", LogPrefix))
-                    end
-                elseif tempFate.duration ~= 0 then -- else is normal fate. avoid unlisted talk to npc fates
-                    LogInfo(string.format("%s Normal fate..!!", LogPrefix))
-                    nextFate = SelectNextFateHelper(tempFate, nextFate)
-                else
-                    LogInfo(string.format("%s Fate duration was zero..!!", LogPrefix))
-                end
-                LogInfo(string.format("%s Finished considering fate #%s %s..!!", LogPrefix, tempFate.fateId, tempFate.fateName))
-            else
-                LogInfo(string.format("%s Skipping fate #%s %s due to blacklist..!!", LogPrefix, tempFate.fateId, tempFate.fateName))
-            end
-        else
-            LogInfo(string.format("%s Missing FATE progress or coordinates..!!", LogPrefix))
-        end
-    end
-
-    LogInfo(string.format("%s Finished considering all fates..!!", LogPrefix))
-    if nextFate == nil then
-        if EchoLevel == "all" then
-            Echo(string.format("No eligible fates found..!!"), LogPrefix)
-            LogInfo(string.format("%s No eligible fates found..!!", LogPrefix))
-        end
-    else
-        LogInfo(string.format("%s Final selected fate #%s %s..!!", LogPrefix, nextFate.fateId, nextFate.fateName))
-    end
-    Wait(SelectionDelay)
-    return nextFate
-end
-
-function AcceptNPCFateOrRejectOtherYesno()
-    if IsAddonReady("SelectYesno") then
-        local dialogBox = GetNodeText("SelectYesno", 1, 2)
-        if dialogBox == "" then
-            return
-        end
-        if dialogBox:find("The recommended level for this FATE is") then
-            Execute("/callback SelectYesno true 0") -- accept fate
-        else
-            Execute("/callback SelectYesno true 1") -- decline all other boxes
-        end
+    local text = GetNodeText("SelectYesno", 1, 2)
+    if text and text:find("The recommended level for this FATE is", 1, true) then
+        Execute("/callback SelectYesno true 0")
     end
 end
 
@@ -1747,17 +1805,27 @@ end
 --    Move    --
 ----------------
 
-function StartFatePath(command)
-    if not PathIsRunning() and not PathfindInProgress() then
-        PathStarted = true
-        Execute(command)
+function StartFatePath(flag, fly)
+    if PathIsRunning() or PathfindInProgress() then
+        return
+    end
+
+    PathStarted = false
+
+    if flag then
+        PathStarted = VnavmeshMoveToFlag(fly)
+    else
+        local target   = Entity.Target
+        local position = target and target.Position
+        if position then
+            PathStarted = PathfindAndMoveTo(position.X, position.Y, position.Z, fly)
+        end
     end
 end
 
 function MoveToPosition(position, fly)
-    if not PathIsRunning() and not PathfindInProgress() then
-        PathStarted = true
-        PathfindAndMoveTo(position.X, position.Y, position.Z, fly)
+    if position and not PathIsRunning() and not PathfindInProgress() then
+        PathStarted = PathfindAndMoveTo(position.X, position.Y, position.Z, fly)
     end
 end
 
@@ -1774,7 +1842,7 @@ function FateTargetDistance()
 end
 
 function GetDistanceToTargetFlat()
-    if Entity.Target then
+    if Entity.Target and Entity.Target.Position then
         return GetDistanceToPointFlat(Entity.Target.Position)
     else
         return math.maxinteger
@@ -1786,6 +1854,10 @@ function GetDistanceToPointFlat(vec3)
 end
 
 function DistanceBetweenFlat(pos1, pos2)
+    if not pos1 or not pos2 then
+        return math.huge
+    end
+
     local dx = pos1.X - pos2.X
     local dz = pos1.Z - pos2.Z
     return math.sqrt(dx * dx + dz * dz)
@@ -1810,72 +1882,43 @@ function GetAetherytesInZone(zoneId)
             table.insert(aetherytesInZone, aetheryte)
         end
     end
+
     return aetherytesInZone
 end
 
 function FateAetheryteName(aetheryte)
-    local name = aetheryte.AetheryteData.Value.PlaceName.Value.Name:GetText()
-    if name == nil then
-        return ""
-    else
-        return name
-    end
+    local row   = aetheryte.AetheryteData and aetheryte.AetheryteData.Value
+    local place = row and row.PlaceName and row.PlaceName.Value
+    return place and place.Name and place.Name:GetText() or ""
 end
 
-function DistanceFromClosestAetheryteToPoint(vec3, teleportTimePenalty)
-    local closestAetheryte = nil
-    local closestTravelDistance = math.maxinteger
+function GetDistanceToPointWithAetheryteTravel(position)
+    local distance = DistanceToPosition(position)
     for _, aetheryte in ipairs(SelectedZone.aetheryteList) do
-        local distanceAetheryteToFate = DistanceBetweenPositions(aetheryte.position, vec3)
-        local comparisonDistance = distanceAetheryteToFate + teleportTimePenalty
-        LogInfo(string.format("%s Distance via %s adjusted for tp penalty is %s..!!", LogPrefix, aetheryte.aetheryteName, tostring(comparisonDistance)))
-
-        if comparisonDistance < closestTravelDistance then
-            LogInfo(string.format("%s Updating closest aetheryte to %s..!!", LogPrefix, aetheryte.aetheryteName))
-            closestTravelDistance = comparisonDistance
-            closestAetheryte = aetheryte
-        end
+        distance = math.min(distance, DistanceBetweenPositions(aetheryte.position, position) + TeleportPenalty)
     end
 
-    return closestTravelDistance
-end
-
-function GetDistanceToPointWithAetheryteTravel(vec3)
-    -- Get the direct flight distance (no aetheryte)
-    local directFlightDistance = DistanceToPosition(vec3)
-    LogInfo(string.format("%s Direct flight distance is: %s..!!", LogPrefix, directFlightDistance))
-
-    -- Get the distance to the closest aetheryte, including teleportation penalty
-    local distanceToAetheryte = DistanceFromClosestAetheryteToPoint(vec3, 200)
-    LogInfo(string.format("%s Distance via closest Aetheryte is: %s..!!", LogPrefix, (distanceToAetheryte or "nil")))
-
-    -- Return the minimum distance, either via direct flight or via the closest aetheryte travel
-    if distanceToAetheryte == nil then
-        return directFlightDistance
-    else
-        return math.min(directFlightDistance, distanceToAetheryte)
-    end
+    return distance
 end
 
 function GetClosestAetheryte(position, teleportTimePenalty)
+    if not position then
+        return nil
+    end
+
     local closestAetheryte = nil
     local closestTravelDistance = math.maxinteger
     for _, aetheryte in ipairs(SelectedZone.aetheryteList) do
-        LogInfo(string.format("%s Considering aetheryte %s..!!", LogPrefix, aetheryte.aetheryteName))
+        LogDebug(string.format("%s Considering aetheryte %s..!!", LogPrefix, aetheryte.aetheryteName))
         local distanceAetheryteToFate = DistanceBetweenPositions(aetheryte.position, position)
         local comparisonDistance = distanceAetheryteToFate + teleportTimePenalty
-        LogInfo(string.format("%s Distance via %s adjusted for tp penalty is %s..!!", LogPrefix, aetheryte.aetheryteName, tostring(comparisonDistance)))
+        LogDebug(string.format("%s Travel cost via %s including the teleport penalty is %s..!!", LogPrefix, aetheryte.aetheryteName, tostring(comparisonDistance)))
 
         if comparisonDistance < closestTravelDistance then
-            LogInfo(string.format("%s Updating closest aetheryte to %s..!!", LogPrefix, aetheryte.aetheryteName))
+            LogDebug(string.format("%s Updating closest aetheryte to %s..!!", LogPrefix, aetheryte.aetheryteName))
             closestTravelDistance = comparisonDistance
             closestAetheryte = aetheryte
         end
-    end
-    if closestAetheryte ~= nil then
-        LogInfo(string.format("%s Final selected aetheryte is: %s..!!", LogPrefix, closestAetheryte.aetheryteName))
-    else
-        LogInfo(string.format("%s Closest aetheryte is nil..!!", LogPrefix))
     end
 
     return closestAetheryte
@@ -1883,57 +1926,50 @@ end
 
 function GetClosestAetheryteToPoint(position, teleportTimePenalty)
     local directFlightDistance = DistanceToPosition(position)
-    LogInfo(string.format("%s Direct flight distance is: %s..!!", LogPrefix, directFlightDistance))
+    LogDebug(string.format("%s Direct flight distance is %s..!!", LogPrefix, directFlightDistance))
     local closestAetheryte = GetClosestAetheryte(position, teleportTimePenalty)
     if closestAetheryte ~= nil then
         local closestAetheryteDistance = DistanceBetweenPositions(position, closestAetheryte.position) + teleportTimePenalty
-
         if closestAetheryteDistance < directFlightDistance then
             return closestAetheryte
         end
     end
+
     return nil
 end
 
 function TeleportToClosestAetheryteToFate(nextFate)
-    local aetheryteForClosestFate = GetClosestAetheryteToPoint(nextFate.position, 200)
+    local aetheryteForClosestFate = GetClosestAetheryteToPoint(nextFate.position, TeleportPenalty)
     if aetheryteForClosestFate ~= nil then
         return TeleportTo(aetheryteForClosestFate.aetheryteName, SelectedZone.zoneId, aetheryteForClosestFate.position)
     end
+
     return false
 end
 
-function AcceptTeleportOfferLocation(destinationAetheryte)
-    if IsAddonReady("_NotificationTelepo") then
+function AcceptTeleportOfferLocation(destination)
+    if IsAddonReady("_NotificationTelepo") and not IsAddonReady("SelectYesno") then
         local location = GetNodeText("_NotificationTelepo", 3, 4)
-        if location ~= "" then
-            Execute("/callback _Notification true 0 16 " .. location)
-        end
+        if location and location ~= "" then
+            Execute(string.format("/callback _Notification true 0 16 %s", location))
         Wait(TravelPollSeconds)
-    end
 
     if IsAddonReady("SelectYesno") then
-        local teleportOfferMessage = GetNodeText("SelectYesno", 1, 2)
-        if teleportOfferMessage ~= "" then
-            local teleportOfferLocation = teleportOfferMessage:match("Accept Teleport to (.+)%?")
-            if teleportOfferLocation ~= nil then
-                if string.lower(teleportOfferLocation) == string.lower(destinationAetheryte) then
-                    Execute("/callback SelectYesno true 0") -- accept teleport
+                local text    = GetNodeText("SelectYesno", 1, 2)
+                local offered = text and text:match("^Accept Teleport to (.+)%?")
+                if offered and offered:lower() == destination:lower() then
+                    Execute("/callback SelectYesno true 0")
                     return true
-                else
-                    LogInfo(string.format("%s Offer for %s and destination %s are not the same. Declining teleport..!!", LogPrefix, teleportOfferLocation, destinationAetheryte))
                 end
-            end
-            if teleportOfferLocation then
-                Execute("/callback SelectYesno true 1")
-            end
-            return
         end
     end
 end
 
+    return false
+end
+
 function CanContinueFateTravel()
-    if StopScript or IsDead() or IsInCombat() then
+    if StopScript or IsDead() or IsInCombat() or IsBoundByDuty() or IsInDutyQueue() or DFGetQueueState() ~= "None" or PathIsRunning() or PathfindInProgress() or IsAddonReady("SelectYesno") then
         return false
     end
 
@@ -1946,14 +1982,20 @@ end
 
 function TravelForFate(destination, arrived, travel)
     StopFatePath()
-    local started = os.time()
     local success = TravelWithRetry(destination, arrived, LogPrefix, {
         travel = travel,
+        attempts     = TravelAttempts,
+        readyTimeout = LoadTimeout,
         canContinue = CanContinueFateTravel
     })
-    if StepDeadline then
-        StepDeadline = StepDeadline + (os.time() - started)
+
+    if not success and CanContinueFateTravel() then
+        Echo(string.format("Could not reach %s after repeated travel attempts..!!", destination), LogPrefix)
+        LogInfo(string.format("%s Could not reach %s after repeated travel attempts..!!", LogPrefix, destination))
+        RunFailed  = true
+        StopScript = true
     end
+
     return success
 end
 
@@ -1976,6 +2018,7 @@ function TeleportTo(aetheryteName, zoneId, position)
         if not CanContinueFateTravel() or IsBetweenAreas() or not IsPlayerAvailable() then
             return false
         end
+
         return arrived() or Teleport(string.format("tp %s", name))
     end
 
@@ -1997,38 +2040,21 @@ end
 
 function ChangeInstance()
     if SuccessiveInstanceChanges >= NumberOfInstances then
-        if CompanionScriptMode then
-            local shouldWaitForBonusBuff = WaitIfBonusBuff and (HasStatusId(1288) or HasStatusId(1289))
-            if WaitingForFateRewards == nil and not shouldWaitForBonusBuff then
-                StopScript = true
-            else
-                LogInfo(string.format("%s Waiting for buff or fate rewards..!!", LogPrefix))
-                Wait(RetryDelay)
-            end
-        else
             Wait(IdleDelay)
             SuccessiveInstanceChanges = 0
-        end
+        State = CharacterState.ready
         return
     end
 
-    Execute("/target aetheryte") -- search for nearby aetheryte
+    Execute("/target aetheryte")
     Wait(ActionDelay)
-    if Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" then -- if no aetheryte within targeting range, teleport to it
-        LogInfo(string.format("%s Aetheryte not within targetable range..!!", LogPrefix))
-        local closestAetheryte = nil
-        local closestAetheryteDistance = math.maxinteger
-        for i, aetheryte in ipairs(SelectedZone.aetheryteList) do
-            -- GetDistanceToPoint is implemented with raw distance instead of distance squared
-            local distanceToAetheryte = DistanceToPosition(aetheryte.position)
-            if distanceToAetheryte < closestAetheryteDistance then
-                closestAetheryte = aetheryte
-                closestAetheryteDistance = distanceToAetheryte
-            end
-        end
+    if Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" then
+        LogDebug(string.format("%s Aetheryte not within targetable range..!!", LogPrefix))
+        local closestAetheryte = GetClosestAetheryte(GetPlayerPosition(), 0)
         if closestAetheryte ~= nil then
             TeleportTo(closestAetheryte.aetheryteName, SelectedZone.zoneId, closestAetheryte.position)
         end
+
         return
     end
 
@@ -2038,21 +2064,21 @@ function ChangeInstance()
     end
 
     if FateTargetDistance() > 10 then
-        LogInfo(string.format("%s Targeting aetheryte, but greater than 10 distance..!!", LogPrefix))
+        LogDebug(string.format("%s Moving within 10 yalms of the aetheryte..!!", LogPrefix))
         if not (PathfindInProgress() or PathIsRunning()) then
             if Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying then
-                StartFatePath("/vnav flytarget")
+                StartFatePath(false, true)
             else
-                StartFatePath("/vnav movetarget")
+                StartFatePath(false, false)
             end
         elseif FateTargetDistance() > 20 and not Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.mounting
-            LogInfo(string.format("%s State Change: Mounting..!!", LogPrefix))
         end
+
         return
     end
 
-    LogInfo(string.format("%s Within 10 distance..!!", LogPrefix))
+    LogDebug(string.format("%s Within 10 yalms of the aetheryte..!!", LogPrefix))
     if PathfindInProgress() or PathIsRunning() then
         StopFatePath()
         return
@@ -2060,12 +2086,11 @@ function ChangeInstance()
 
     if Svc.Condition[CharacterCondition.mounted] then
         State = CharacterState.changeInstanceDismount
-        LogInfo(string.format("%s State Change: ChangeInstanceDismount..!!", LogPrefix))
         return
     end
 
-    LogInfo(string.format("%s Transferring to next instance..!!", LogPrefix))
-    local nextInstance = (GetZoneInstance() % 2) + 1
+    LogDebug(string.format("%s Transferring to next instance..!!", LogPrefix))
+    local nextInstance = (GetZoneInstance() % NumberOfInstances) + 1
     local function transferred()
         return IsInZone(SelectedZone.zoneId) and GetZoneInstance() == nextInstance
     end
@@ -2073,37 +2098,35 @@ function ChangeInstance()
     if not TravelForFate(tostring(nextInstance), transferred, Lifestream) then
         return
     end
+
     State = CharacterState.ready
     SuccessiveInstanceChanges = SuccessiveInstanceChanges + 1
-    LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
 end
 
 function WaitForContinuation()
-    if InActiveFate() then
-        LogInfo(string.format("%s WaitForContinuation IsInFate..!!", LogPrefix))
-        local nextFateId = Fates.GetNearestFate()
-        if nextFateId ~= CurrentFate.fateObject then
-            CurrentFate = BuildFateTable(nextFateId)
-            State = CharacterState.doFate
-            LogInfo(string.format("%s State Change: DoFate..!!", LogPrefix))
-        end
-    elseif os.time() - LastFateEndTime > ContinuationTimeout then
-        LogInfo(string.format("%s WaitForContinuation Abort..!!", LogPrefix))
-        LogInfo(string.format("%s Over 30s since end of last fate. Giving up on part 2..!!", LogPrefix))
+    if os.time() - LastFateEndTime >= ContinuationTimeout then
         TurnOffCombatMods()
         State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
+        DidFate = CurrentFate.fateObject.Progress == 100 or CurrentFate.fateObject.State == FateState.Ended
+        return
+    end
+
+    if InActiveFate() then
+        local nearest = Fates.GetNearestFate()
+        if IsFateActive(nearest) and nearest.InFate and nearest.Id ~= CurrentFate.fateId and nearest.Location and nearest.StartTimeEpoch and nearest.Duration then
+            CurrentFate = BuildFateTable(nearest)
+            State       = CharacterState.doFate
+        end
     else
-        LogInfo(string.format("%s WaitForContinuation Else..!!", LogPrefix))
         if BossFatesClass ~= nil then
             local currentClass = Player.Job.Id
-            LogInfo(string.format("%s WaitForContinuation %s..!!", LogPrefix, CurrentFate.fateName))
-            if not Player.IsPlayerOccupied then
+            LogDebug(string.format("%s Waiting for the next FATE after %s..!!", LogPrefix, CurrentFate.fateName))
+            if IsPlayerAvailable() then
                 if CurrentFate.continuationIsBoss and currentClass ~= BossFatesClass.classId then
-                    LogInfo(string.format("%s WaitForContinuation SwitchToBoss..!!", LogPrefix))
+                    LogDebug(string.format("%s Switching to the boss job..!!", LogPrefix))
                     SwitchFateJob(BossFatesClass.className)
                 elseif not CurrentFate.continuationIsBoss and currentClass ~= MainClass.Id then
-                    LogInfo(string.format("%s WaitForContinuation SwitchToMain..!!", LogPrefix))
+                    LogDebug(string.format("%s Switching back to the starting job..!!", LogPrefix))
                     SwitchFateJob(MainClass.Name)
                 end
             end
@@ -2118,7 +2141,6 @@ function FlyBackToAetheryte()
     if NextFate ~= nil then
         StopFatePath()
         State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
         return
     end
 
@@ -2126,11 +2148,11 @@ function FlyBackToAetheryte()
     if closestAetheryte == nil then
         DownTimeWaitAtNearestAetheryte = false
         State = CharacterState.ready
-        Echo(string.format("Could not find aetheryte in the area. Turning off feature to fly back to aetheryte..!!"), LogPrefix)
-        LogInfo(string.format("%s Could not find aetheryte in the area. Turning off feature to fly back to aetheryte..!!", LogPrefix))
+        Echo(string.format("No nearby aetheryte found. Disabling the return flight..!!"), LogPrefix)
+        LogInfo(string.format("%s No nearby aetheryte found. Disabling the return flight..!!", LogPrefix))
         return
     end
-    -- if you get any sort of error while flying back, then just abort and tp back
+
     if IsAddonReady("_TextError") and GetNodeText("_TextError", 1) == "Your mount can fly no higher." then
         StopFatePath()
         TeleportTo(closestAetheryte.aetheryteName, SelectedZone.zoneId, closestAetheryte.position)
@@ -2145,10 +2167,9 @@ function FlyBackToAetheryte()
         end
 
         if Svc.Condition[CharacterCondition.inFlight] then
-            Execute("/ac dismount") -- land but dont actually dismount, to avoid running chocobo timer
+            Execute("/ac dismount")
         elseif Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.ready
-            LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
         else
             if MountToUse == "mount roulette" then
                 Execute('/gaction "mount roulette"')
@@ -2156,14 +2177,13 @@ function FlyBackToAetheryte()
                 Execute(string.format('/mount "%s"', MountToUse))
             end
         end
+
         return
     end
 
     if not (PathfindInProgress() or PathIsRunning()) then
-        if closestAetheryte ~= nil then
             SetMapFlag(SelectedZone.zoneId, closestAetheryte.position)
             MoveToPosition(closestAetheryte.position, Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
-        end
     end
 
     if not Svc.Condition[CharacterCondition.mounted] then
@@ -2174,20 +2194,20 @@ end
 
 function MoveToRandomNearbySpot(minDist, maxDist)
     local playerPos = GetPlayerPosition()
+    if not playerPos then
+        return
+    end
+
     local angle = math.random() * 2 * math.pi
     local distance = minDist + math.random() * (maxDist - minDist)
     local dx = math.cos(angle) * distance
     local dz = math.sin(angle) * distance
     local yOffset = 0
     if not HasFlownUpYet then
-        -- Always fly upward significantly the first time
-        yOffset = 25 + math.random() * 15  -- +25 to +40
+        yOffset       = 25 + math.random() * 15
         HasFlownUpYet = true
     else
-        yOffset = (math.random() * 30) - 15  -- -15 to +15
-    end
-    if not playerPos then
-        return
+        yOffset = (math.random() * 30) - 15
     end
 
     local targetPos = playerPos + Vector3(dx, yOffset, dz)
@@ -2195,12 +2215,17 @@ function MoveToRandomNearbySpot(minDist, maxDist)
         MountForFate()
         Wait(MenuDelay)
     end
+
     MoveToPosition(targetPos, true)
     Echo(string.format("Moving to a random location while waiting..!!"), LogPrefix)
     LogInfo(string.format("%s Moving to a random location while waiting..!!", LogPrefix))
 end
 
 function SwitchFateJob(name)
+    if not TurnOffCombatMods() and not TurnOffCombatMods() then
+        return CombatChangeFailed()
+    end
+
     if not SwitchJob(name, JobTimeout) then
         RunFailed = true
         StopScript = true
@@ -2218,14 +2243,14 @@ function MountForFate()
     else
         Execute(string.format('/mount "%s"', MountToUse))
     end
+
     Wait(TravelPollSeconds)
 end
 
 function MountState()
     if Svc.Condition[CharacterCondition.mounted] then
-        Wait(TravelPollSeconds) -- wait a second to make sure youre firmly on the mount
+        Wait(TravelPollSeconds)
         State = CharacterState.moveToFate
-        LogInfo(string.format("%s State Change: MoveToFate..!!", LogPrefix))
     else
         MountForFate()
     end
@@ -2237,10 +2262,14 @@ function DismountForFate()
 
         local now = os.time()
         if now - LastStuckCheckTime > TravelPollSeconds then
+            if Svc.Condition[CharacterCondition.inFlight] and LastStuckCheckPosition and DistanceToPosition(LastStuckCheckPosition) < 2 then
+                LogDebug(string.format("%s Unable to dismount here. Moving to another spot..!!", LogPrefix))
+                local position = GetPlayerPosition()
+                if not position then
+                    return
+                end
 
-            if Svc.Condition[CharacterCondition.inFlight] and DistanceToPosition(LastStuckCheckPosition) < 2 then
-                LogInfo(string.format("%s Unable to dismount here. Moving to another spot..!!", LogPrefix))
-                local random = RandomAdjustCoordinates(GetPlayerPosition(), 10)
+                local random = RandomAdjustCoordinates(position, 10)
                 local nearestFloor = QueryMeshPointOnFloor(random.X, random.Y, random.Z, true, 100)
                 if nearestFloor ~= nil then
                     MoveToPosition(nearestFloor, Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
@@ -2257,9 +2286,8 @@ function DismountForFate()
 end
 
 function MiddleOfFateDismount()
-    if not IsFateActive(CurrentFate.fateObject) then
+    if not CurrentFate or not IsFateActive(CurrentFate.fateObject) then
         State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
         return
     end
 
@@ -2268,19 +2296,18 @@ function MiddleOfFateDismount()
             if not (PathfindInProgress() or PathIsRunning()) then
                 LogDebug(string.format("%s Approaching the target before dismounting..!!", LogPrefix))
                 if Svc.Condition[CharacterCondition.inFlight] then
-                    StartFatePath("/vnav flytarget")
+                    StartFatePath(false, true)
                 else
-                    StartFatePath("/vnav movetarget")
+                    StartFatePath(false, false)
                 end
             end
         else
             if Svc.Condition[CharacterCondition.mounted] then
-                LogInfo(string.format("%s MiddleOfFateDismount DismountForFate()..!!", LogPrefix))
+                LogDebug(string.format("%s Dismounting near the FATE target..!!", LogPrefix))
                 DismountForFate()
             else
                 StopFatePath()
                 State = CharacterState.doFate
-                LogInfo(string.format("%s State Change: DoFate..!!", LogPrefix))
             end
         end
     else
@@ -2293,7 +2320,6 @@ function NpcDismount()
         DismountForFate()
     else
         State = CharacterState.interactWithNpc
-        LogInfo(string.format("%s State Change: InteractWithFateNpc..!!", LogPrefix))
     end
 end
 
@@ -2302,22 +2328,9 @@ function ChangeInstanceDismount()
         DismountForFate()
     else
         State = CharacterState.changingInstances
-        LogInfo(string.format("%s State Change: ChangingInstance..!!", LogPrefix))
     end
 end
 
--- Paths to the Fate NPC Starter
-function MoveToNPC()
-    Execute("/target " .. CurrentFate.npcName)
-    if Svc.Targets.Target ~= nil and GetTargetName() == CurrentFate.npcName then
-        if FateTargetDistance() > 5 then
-            StartFatePath("/vnav movetarget")
-        end
-    end
-end
-
--- Paths to the Fate. CurrentFate is set here to allow MovetoFate to change its mind,
--- so CurrentFate is possibly nil.
 function MoveToFate()
     SuccessiveInstanceChanges = 0
 
@@ -2326,20 +2339,18 @@ function MoveToFate()
     end
 
     if CurrentFate ~= nil and not IsFateActive(CurrentFate.fateObject) then
-        LogInfo(string.format("%s Next Fate is dead, selecting new Fate..!!", LogPrefix))
+        LogDebug(string.format("%s The selected FATE ended. Looking for another..!!", LogPrefix))
         StopFatePath()
         MovingAnnouncementLock = false
         State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
         return
     end
 
     NextFate = SelectNextFate()
-    if NextFate == nil then -- when moving to next fate, CurrentFate == NextFate
+    if NextFate == nil then
         StopFatePath()
         MovingAnnouncementLock = false
         State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
         return
     elseif CurrentFate == nil or NextFate.fateId ~= CurrentFate.fateId then
         StopFatePath()
@@ -2348,7 +2359,6 @@ function MoveToFate()
         return
     end
 
-    -- change to secondary class if its a boss fate
     if BossFatesClass ~= nil then
         local currentClass = Player.Job.Id
         if CurrentFate.isBossFate and currentClass ~= BossFatesClass.classId then
@@ -2360,62 +2370,60 @@ function MoveToFate()
         end
     end
 
-    -- upon approaching fate, pick a target and switch to pathing towards target
     if DistanceToPosition(CurrentFate.position) < 60 then
-        if Svc.Targets.Target ~= nil then
-            LogInfo(string.format("%s Found FATE target, immediate rerouting..!!", LogPrefix))
+        if Entity.Target and (Entity.Target.FateId == CurrentFate.fateId or (CurrentFate.npcName and HasTarget(CurrentFate.npcName, false))) then
+            LogDebug(string.format("%s Found FATE target, immediate rerouting..!!", LogPrefix))
             Wait(TargetDelay)
             MoveToTargetHitbox()
             if CurrentFate.isOtherNpcFate or CurrentFate.isCollectionsFate then
                 State = CharacterState.interactWithNpc
-                LogInfo(string.format("%s State Change: Interact with npc..!!", LogPrefix))
             else
-                State = CharacterState.MiddleOfFateDismount
-                LogInfo(string.format("%s State Change: MiddleOfFateDismount..!!", LogPrefix))
+                State = CharacterState.middleOfFateDismount
             end
+
             return
         else
             if (CurrentFate.isOtherNpcFate or CurrentFate.isCollectionsFate) and not InActiveFate() then
-                Execute("/target " .. CurrentFate.npcName)
+                Target(CurrentFate.npcName, nil, nil, false)
             else
                 AttemptToTargetClosestFateEnemy()
             end
-            Wait(ActionDelay) -- give it a moment to make sure the target sticks
+
+            Wait(ActionDelay)
             return
         end
     end
 
-    -- check for stuck
     if (PathIsRunning() or PathfindInProgress()) and Svc.Condition[CharacterCondition.mounted] then
         local now = os.time()
         if now - LastStuckCheckTime > StuckCheckSeconds then
-
-            if DistanceToPosition(LastStuckCheckPosition) < 3 then
+            if LastStuckCheckPosition and DistanceToPosition(LastStuckCheckPosition) < 3 then
                 StopFatePath()
                 Wait(TravelPollSeconds)
-                LogInfo(string.format("%s Antistuck..!!", LogPrefix))
+                LogDebug(string.format("%s Moving up to clear an obstacle..!!", LogPrefix))
                 local position = GetPlayerPosition()
                 if position then
                     MoveToPosition(position + Vector3(0, 10, 0), Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
-                end -- fly up 10 then try again
+                end
             end
 
             LastStuckCheckTime = now
             LastStuckCheckPosition = GetPlayerPosition()
         end
+
         return
     end
 
     if not MovingAnnouncementLock then
         MovingAnnouncementLock = true
         if EchoLevel == "all" then
-            Echo(string.format("Moving to fate #%s %s..!!", CurrentFate.fateId, CurrentFate.fateName), LogPrefix)
-            LogInfo(string.format("%s Moving to fate #%s %s..!!", LogPrefix, CurrentFate.fateId, CurrentFate.fateName))
+            Echo(string.format("Moving to FATE #%s %s..!!", CurrentFate.fateId, CurrentFate.fateName), LogPrefix)
+            LogInfo(string.format("%s Moving to FATE #%s %s..!!", LogPrefix, CurrentFate.fateId, CurrentFate.fateName))
         end
     end
 
     if TeleportToClosestAetheryteToFate(CurrentFate) then
-        LogInfo(string.format("%s Executed teleport to closer aetheryte..!!", LogPrefix))
+        LogDebug(string.format("%s Executed teleport to closer aetheryte..!!", LogPrefix))
         return
     end
 
@@ -2431,120 +2439,120 @@ function MoveToFate()
     if DistanceToPosition(nearestFloor) > 5 then
         if not Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.mounting
-            LogInfo(string.format("%s State Change: Mounting..!!", LogPrefix))
             return
         elseif not PathfindInProgress() and not PathIsRunning() then
             if Player.CanFly and SelectedZone.flying then
-                StartFatePath("/vnav flyflag")
+                StartFatePath(true, true)
             else
-                StartFatePath("/vnav moveflag")
+                StartFatePath(true, false)
             end
         end
     else
-        State = CharacterState.MiddleOfFateDismount
+        State = CharacterState.middleOfFateDismount
     end
 end
 
 function InteractWithFateNpc()
-    if InActiveFate() or CurrentFate.startTime > 0 then
+    if not CurrentFate or not IsFateActive(CurrentFate.fateObject) or not CurrentFate.npcName then
+        StopFatePath()
+        State = CharacterState.ready
+            return
+        end
+
+    if CurrentFate.fateObject.InFate or CurrentFate.fateObject.StartTimeEpoch > 0 then
         StopFatePath()
         State = CharacterState.doFate
-        LogInfo(string.format("%s State Change: DoFate..!!", LogPrefix))
-        Wait(TravelPollSeconds) -- give the fate a second to register before dofate and lsync
-    elseif not IsFateActive(CurrentFate.fateObject) then
-        State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
-    elseif PathfindInProgress() or PathIsRunning() then
-        if Svc.Targets.Target ~= nil and GetTargetName() == CurrentFate.npcName and FateTargetDistance() < (5*math.random()) then
-            StopFatePath()
-        end
-        return
-    else
-        -- if target is already selected earlier during pathing, avoids having to target and move again
-        if (Svc.Targets.Target == nil or GetTargetName() ~= CurrentFate.npcName) then
-            Execute("/target " .. CurrentFate.npcName)
-            return
-        end
-
-        if Svc.Condition[CharacterCondition.mounted] then
-            State = CharacterState.npcDismount
-            LogInfo(string.format("%s State Change: NPCDismount..!!", LogPrefix))
-            return
-        end
-
-        if DistanceToPosition(Entity.Target.Position) > 5 then
-            MoveToNPC()
-            return
-        end
-
-        if IsAddonReady("SelectYesno") then
-            AcceptNPCFateOrRejectOtherYesno()
-        elseif not Svc.Condition[OccupiedDuringInteraction] then
-            Execute("/interact")
-        end
-    end
-end
-
-function CollectionsFateTurnIn()
-    AcceptNPCFateOrRejectOtherYesno()
-
-    if CurrentFate ~= nil and not IsFateActive(CurrentFate.fateObject) then
-        CurrentFate = nil
-        State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
-        return
-    end
-
-    if (Svc.Targets.Target == nil or GetTargetName() ~= CurrentFate.npcName) then
-        TurnOffCombatMods()
-        Execute("/target " .. CurrentFate.npcName)
         Wait(TravelPollSeconds)
-
-        -- if too far from npc to target, then head towards center of fate
-        if (Svc.Targets.Target == nil or GetTargetName() ~= CurrentFate.npcName and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100) then
-            if not PathfindInProgress() and not PathIsRunning() then
-                MoveToPosition(CurrentFate.position, false)
-            end
-        else
-            StopFatePath()
+            return
         end
+
+    local name = CurrentFate.npcName
+    if not HasTarget(name, false) then
+        Target(name, nil, nil, false)
         return
     end
 
     if FateTargetDistance() > 5 then
-        if not (PathfindInProgress() or PathIsRunning()) then
-            MoveToNPC()
+        StartFatePath(false, false)
+        return
+    end
+
+    StopFatePath()
+    if Svc.Condition[CharacterCondition.mounted] then
+        State = CharacterState.npcDismount
+            return
         end
-    else
-        if GetItemCount(CurrentFate.fateObject.EventItem) >= 7 then
-            GotCollectionsFullCredit = true
+
+        if IsAddonReady("SelectYesno") then
+        AcceptFatePrompt()
+        return
+        end
+
+    local target = Entity.Target
+    if target and not Svc.Condition[OccupiedDuringInteraction] then
+        InteractTarget(name, target.EntityId, 5)
+    end
+end
+
+function CollectionsFateTurnIn()
+    if not CurrentFate then
+        State = CharacterState.ready
+        return
+    end
+
+    local fate = CurrentFate.fateObject
+    if not IsFateActive(fate) or fate.Progress == 100 then
+        State = CharacterState.doFate
+        return
+    end
+
+    if not TurnOffCombatMods() then
+        return
+    end
+
+    if not HasTarget(CurrentFate.npcName, false) then
+        if not Target(CurrentFate.npcName, nil, nil, false) then
+                MoveToPosition(CurrentFate.position, false)
+            end
+
+        return
+    end
+
+    if FateTargetDistance() > 5 then
+        StartFatePath(false, false)
+        return
         end
 
         StopFatePath()
-        Execute("/interact")
+
+    if IsAddonReady("SelectYesno") then
+        AcceptFatePrompt()
+        return
+    end
+
+    local item = fate.EventItem
+    if not item or item <= 0 then
+        return
+    end
+
+    local count = GetItemCount(item)
+    if count < CollectionTurnInCount then
+        State = CharacterState.doFate
+        return
+    end
+
+    local target = Entity.Target
+    if target and target.EntityId and InteractTarget(CurrentFate.npcName, target.EntityId, 5) then
         Wait(RetryDelay)
 
-        if CurrentFate.fateObject.Progress < 100 then
-            if not TurnOnCombatMods() then
-                return
+        if GetItemCount(item) < count or fate.Progress == 100 then
+            if HasTarget(CurrentFate.npcName, false, target.EntityId) then
+                ClearTarget()
             end
-            State = CharacterState.doFate
-            LogInfo(string.format("%s State Change: DoFate..!!", LogPrefix))
-        else
-            if GotCollectionsFullCredit then
-                GotCollectionsFullCredit = false
-                State = CharacterState.unexpectedCombat
-                LogInfo(string.format("%s State Change: UnexpectedCombat..!!", LogPrefix))
-            end
-        end
 
-        if CurrentFate ~= nil and CurrentFate.npcName ~= nil and GetTargetName() == CurrentFate.npcName then
-            LogInfo(string.format("%s Attempting to clear target..!!", LogPrefix))
-            ClearTarget()
-            Wait(TravelPollSeconds)
+            State = CharacterState.doFate
+            end
         end
-    end
-    GotCollectionsFullCredit = false
 end
 
 ------------------
@@ -2564,62 +2572,30 @@ function SummonChocobo()
             Execute('/cac "' .. ChocoboStance .. ' stance"')
         elseif ShouldAutoBuyGysahlGreens then
             State = CharacterState.autoBuyGysahlGreens
-            LogInfo(string.format("%s State Change: AutoBuyGysahlGreens..!!", LogPrefix))
             return
         end
     end
+
     State = CharacterState.ready
-    LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
 end
 
 function AutoBuyGysahlGreens()
-    if GetItemCount(4868) > 0 then -- dont need to buy
-        if IsAddonReady("Shop") then
-            Execute("/callback Shop true -1")
-        elseif Svc.ClientState.TerritoryType == SelectedZone.zoneId then
-            Execute("/item Gysahl Greens")
-        else
+    if GetItemCount(4868) > 0 then
+        CloseFateShop()
             State = CharacterState.ready
-            LogInfo(string.format("%s State Change: ready..!!", LogPrefix))
-        end
+                    return
+                end
+
+    if not IsInZone(129) and not TeleportTo("Limsa Lominsa Lower Decks", 129) then
         return
-    else
-        if Svc.ClientState.TerritoryType ~=  129 then
-            StopFatePath()
-            TeleportTo("Limsa Lominsa Lower Decks", 129)
-            return
-        else
-            local gysahlGreensVendor = { position = Vector3(-62.1, 18.0, 9.4), npcName = "Bango Zango" }
-            if DistanceToPosition(gysahlGreensVendor.position) > 5 then
-                if not (PathIsRunning() or PathfindInProgress()) then
-                    MoveToPosition(gysahlGreensVendor.position, false)
-                end
-            elseif Svc.Targets.Target ~= nil and GetTargetName() == gysahlGreensVendor.npcName then
-                StopFatePath()
-                if IsAddonReady("SelectYesno") then
-                    Execute("/callback SelectYesno true 0")
-                elseif IsAddonReady("SelectIconString") then
-                    Execute("/callback SelectIconString true 0")
-                    return
-                elseif IsAddonReady("Shop") then
-                    Execute("/callback Shop true 0 5 99")
-                    return
-                elseif not Svc.Condition[OccupiedDuringInteraction] then
-                    Execute("/interact")
-                    Wait(TravelPollSeconds)
-                    return
-                end
-            else
-                StopFatePath()
-                Execute("/target " .. gysahlGreensVendor.npcName)
             end
-        end
-    end
+
+    VisitFateShop("Bango Zango", GreensPosition, "Shop", "Gysahl Greens", 5, 99)
 end
 
 function GetTargetHitboxRadius()
     if Svc.Targets.Target ~= nil then
-        return Svc.Targets.Target.HitboxRadius
+        return Svc.Targets.Target.HitboxRadius or 0
     else
         return 0
     end
@@ -2627,24 +2603,47 @@ end
 
 function GetPlayerHitboxRadius()
     if Player and Player.Entity ~= nil then
-        return Player.Entity.HitboxRadius
+        return Player.Entity.HitboxRadius or 0
     else
         return 0
     end
 end
 
 function ApplyFatePreset(preset)
-    if not preset or preset == "" or preset == ActivePreset then
+    if RotationPlugin ~= "BMR" and RotationPlugin ~= "VBM" then
         return
     end
 
-    if RotationPlugin == "BMR" then
-        ActivePreset = preset
-        Execute(string.format("/bmrai setpresetname %s", preset))
-    elseif RotationPlugin == "VBM" then
-        ActivePreset = preset
-        Execute(string.format("/vbm ar toggle %s", preset))
+    if not preset or preset == "" then
+        if not ClearFatePreset() then
+            CombatChangeFailed()
+        end
+
+        return
     end
+
+    local current = ReadFatePreset()
+    if current == nil or (current ~= "" and current ~= ActivePreset) then
+        CombatChangeFailed()
+        return
+    end
+
+    if current == preset then
+        return
+    end
+
+    PendingPreset = preset
+
+    if not SetFatePreset(preset) or not WaitUntil(function() return ReadFatePreset() == preset end, PluginTimeout, PollSeconds) then
+        Echo(string.format("Could not select preset %s..!!", preset), LogPrefix)
+        LogInfo(string.format("%s Could not select preset %s..!!", LogPrefix, preset))
+        StopScript = true
+        RunFailed  = true
+        return
+    end
+
+        ActivePreset = preset
+    PendingPreset = nil
 end
 
 function UpdateFatePreset(progress)
@@ -2652,25 +2651,30 @@ function UpdateFatePreset(progress)
         ApplyFatePreset(RotationSingleTargetPreset)
     elseif RotationHoldBuffPreset ~= "" and progress and progress >= PercentageToHoldBuff and progress < 100 then
         ApplyFatePreset(RotationHoldBuffPreset)
-    elseif RotationAoePreset ~= "" then
-        ApplyFatePreset(RotationAoePreset)
     else
-        ClearFatePreset()
+        ApplyFatePreset(RotationAoePreset)
     end
 end
 
 function TurnOnAoes()
     if not AoesOn then
         if RotationPlugin == "RSR" then
-            Execute("/rotation off")
-            Wait(ActionDelay)
-            Execute("/rotation auto LowHp")
-            LogInfo(string.format("%s TurnOnAoes /rotation auto LowHP..!!", LogPrefix))
+            if not RotationSolverChangeMode("off") then
+                return CombatChangeFailed()
+            end
 
-            if PreviousAoE then
-                Execute("/rotation Settings AoEType Full")
+            Wait(ActionDelay)
+            if not RotationSolverChangeMode("auto LowHP") then
+                return CombatChangeFailed()
+            end
+
+            LogDebug(string.format("%s Resuming automatic rotation..!!", LogPrefix))
+
+            if PreviousAoE and not RotationSolverSetAoE("Full") then
+                return CombatChangeFailed()
             end
         end
+
         AoesOn = true
     end
 end
@@ -2678,30 +2682,46 @@ end
 function TurnOffAoes()
     if AoesOn then
         if RotationPlugin == "RSR" then
-            if PreviousAoE then
-                Execute("/rotation Settings AoEType Cleave")
+            if PreviousAoE and not RotationSolverSetAoE("Cleave") then
+                return CombatChangeFailed()
             end
-            Execute("/rotation manual")
-            LogInfo(string.format("%s TurnOffAoes /rotation manual..!!", LogPrefix))
+
+            if not RotationSolverChangeMode("manual") then
+                return CombatChangeFailed()
         end
+
+            LogDebug(string.format("%s Switching to manual rotation for the Forlorn..!!", LogPrefix))
+        end
+
         AoesOn = false
     end
 end
 
 function SetMaxDistance()
-    -- Check if the current job is a melee DPS or tank.
     if Player.Job and (Player.Job.IsMeleeDPS or Player.Job.IsTank) then
         MaxDistance = MeleeDist
         MoveToMob = true
-        LogInfo(string.format("%s Setting max distance to %s (melee/tank)..!!", LogPrefix, tostring(MeleeDist)))
+        LogDebug(string.format("%s Setting max distance to %s (melee/tank)..!!", LogPrefix, tostring(MeleeDist)))
     else
         MoveToMob = false
         MaxDistance = RangedDist
-        LogInfo(string.format("%s Setting max distance to %s (ranged/caster)..!!", LogPrefix, tostring(RangedDist)))
+        LogDebug(string.format("%s Setting max distance to %s (ranged/caster)..!!", LogPrefix, tostring(RangedDist)))
     end
 end
 
+function CombatChangeFailed()
+    Echo(string.format("Could not confirm combat plugin settings..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not confirm combat plugin settings..!!", LogPrefix))
+    StopScript = true
+    RunFailed  = true
+    return false
+end
+
 function TurnOnCombatMods(rotationMode)
+    if not CombatModsOn and not TurnOffCombatMods() then
+        return CombatChangeFailed()
+    end
+
     if not CombatModsOn then
         if not CanStartCombat() then
             StopScript = true
@@ -2710,58 +2730,77 @@ function TurnOnCombatMods(rotationMode)
         end
 
         if RotationPlugin == "RSR" and not PreviousAoE then
-            PreviousAoE = ReadRotationAoE()
+            PreviousAoE = RotationSolverGetAoE()
             if not PreviousAoE then
-                LogInfo(string.format("%s Could not read the saved RotationSolver AoE mode. Leaving it unchanged..!!", LogPrefix))
+                LogDebug(string.format("%s Could not read the current RotationSolver AoE mode. Leaving it unchanged..!!", LogPrefix))
             end
         end
 
         CombatModsOn = true
-        -- turn on RSR in case you have the RSR 30 second out of combat timer set
+        AoesOn       = false
+
         if RotationPlugin == "RSR" then
+            RotationOwned = true
             if rotationMode == "manual" then
-                Execute("/rotation manual")
-                LogInfo(string.format("%s TurnOnCombatMods /rotation manual..!!", LogPrefix))
-            else
-                Execute("/rotation auto LowHP")
-                AoesOn = true
-                if PreviousAoE then
-                    Execute("/rotation Settings AoEType Full")
+                if not RotationSolverChangeMode("manual") then
+                    return CombatChangeFailed()
                 end
-                LogInfo(string.format("%s TurnOnCombatMods /rotation auto LowHP..!!", LogPrefix))
+
+                LogDebug(string.format("%s Starting manual rotation..!!", LogPrefix))
+            else
+                if not RotationSolverChangeMode("auto LowHP") then
+                    return CombatChangeFailed()
+                end
+
+                AoesOn = true
+            if PreviousAoE and not RotationSolverSetAoE("Full") then
+                return CombatChangeFailed()
+                end
+
+                LogDebug(string.format("%s Starting automatic rotation..!!", LogPrefix))
             end
         elseif RotationPlugin == "BMR" or RotationPlugin == "VBM" then
             AoesOn = true
             if State ~= CharacterState.doFate then
                 ApplyFatePreset(RotationAoePreset)
+                if RunFailed then
+                    return false
+                end
             end
         elseif RotationPlugin == "Wrath" then
-            Execute("/wrath auto on")
+            RotationOwned = true
+            if not WrathComboSetRotation(WrathState, true, nil, ScriptName) then
+                return CombatChangeFailed()
+            end
         end
 
         if not AiDodgingOn and DodgingPlugin ~= "None" then
-            SetMaxDistance()
-            AiDodgingOn = true
+            if (DodgingPlugin == "BMR" and BossModRebornIsAIEnabled() ~= false) or (DodgingPlugin == "VBM" and BossModIsAIEnabled() ~= false) then
+            return CombatChangeFailed()
+        end
 
+            SetMaxDistance()
+        FollowOutside = MoveToMob
+            AiDodgingOn = true
             if DodgingPlugin == "BMR" then
-                Execute("/bmrai on")
-                Execute("/bmrai followtarget on") -- overrides navmesh path and runs into walls sometimes
-                Execute("/bmrai followcombat on")
-                Execute("/bmrai maxdistancetarget " .. MaxDistance)
-                if MoveToMob == true then
-                    Execute("/bmrai followoutofcombat on")
+                if not BossModRebornEnableAI(true) then
+                    return CombatChangeFailed()
                 end
-            elseif DodgingPlugin == "VBM" then
-                Execute("/vbmai on")
-                Execute("/vbmai followtarget on") -- overrides navmesh path and runs into walls sometimes
-                Execute("/vbmai followcombat on")
-                Execute("/vbmai maxdistancetarget " .. MaxDistance)
-                if MoveToMob == true then
-                    Execute("/vbmai followoutofcombat on")
+
+                    PreviousDistance, DistanceRole = BossModRebornGetDistance()
+                if not PreviousDistance or not BossModRebornSetDistance(MaxDistance, DistanceRole) then
+                    return CombatChangeFailed()
                 end
-                if RotationPlugin ~= "VBM" then
-                    Execute("/vbmai ForbidActions on") -- This Disables VBM AI Auto-Target
+            elseif DodgingPlugin == "VBM" and not BossModEnableAI(true) then
+                Echo(string.format("Could not confirm BossMod AI started..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not confirm BossMod AI started..!!", LogPrefix))
+                StopScript = true
+                RunFailed  = true
+                return false
                 end
+
+            if not BossModFollowSettings(FollowSettings, DodgingPlugin, true, FollowOutside, RotationPlugin ~= "VBM") then
+                return CombatChangeFailed()
             end
         end
     end
@@ -2770,90 +2809,72 @@ function TurnOnCombatMods(rotationMode)
 end
 
 function TurnOffCombatMods()
-    if CombatModsOn then
-        LogInfo(string.format("%s Turning off combat mods..!!", LogPrefix))
-        CombatModsOn = false
-
+    if RotationOwned then
         if RotationPlugin == "RSR" then
-            Execute("/rotation off")
-            LogInfo(string.format("%s TurnOffCombatMods /rotation off..!!", LogPrefix))
-        elseif RotationPlugin == "BMR" or RotationPlugin == "VBM" then
-            ClearFatePreset()
+            RotationOwned = not RotationSolverChangeMode("off")
         elseif RotationPlugin == "Wrath" then
-            Execute("/wrath auto off")
+            RotationOwned = not WrathComboSetRotation(WrathState, false)
+        end
         end
 
-        -- turn off BMR so you dont start following other mobs
+    local cleared = ClearFatePreset()
         if AiDodgingOn then
             if DodgingPlugin == "BMR" then
-                Execute("/bmrai off")
-                Execute("/bmrai followtarget off")
-                Execute("/bmrai followcombat off")
-                if MoveToMob then
-                    Execute("/bmrai followoutofcombat off")
-                end
+            AiDodgingOn = not BossModRebornEnableAI(false)
             elseif DodgingPlugin == "VBM" then
-                Execute("/vbmai off")
-                Execute("/vbmai followtarget off")
-                Execute("/vbmai followcombat off")
-                if MoveToMob then
-                    Execute("/vbmai followoutofcombat off")
-                end
-                if RotationPlugin ~= "VBM" then
-                    Execute("/vbmai ForbidActions off") -- This Enables VBM AI Auto-Target
+            AiDodgingOn = not BossModEnableAI(false)
                 end
             end
-            AiDodgingOn = false
+
+    if PreviousDistance and BossModRebornSetDistance(PreviousDistance, DistanceRole) then
+        PreviousDistance = nil
+        DistanceRole     = nil
         end
+
+    if next(FollowSettings) then
+        BossModFollowSettings(FollowSettings, DodgingPlugin, false, FollowOutside, RotationPlugin ~= "VBM")
     end
+
+    CombatModsOn = false
+    AoesOn       = false
+    return not RotationOwned and not AiDodgingOn and not PreviousDistance and not next(FollowSettings) and cleared
 end
 
 function HandleUnexpectedCombat()
     if Svc.Condition[CharacterCondition.mounted] or Svc.Condition[CharacterCondition.inFlight] then
-        LogInfo(string.format("%s UnexpectedCombat: Dismounting due to combat..!!", LogPrefix))
+        LogDebug(string.format("%s Dismounting during unexpected combat..!!", LogPrefix))
         DismountForFate()
         return
     end
+
     if not TurnOnCombatMods("manual") then
         return
     end
 
     local nearestFate = Fates.GetNearestFate()
-    if InActiveFate() and nearestFate.Progress < 100 then
+    if IsFateActive(nearestFate) and nearestFate.InFate and nearestFate.Progress and nearestFate.Progress < 100 and nearestFate.Location and nearestFate.StartTimeEpoch and nearestFate.Duration then
         CurrentFate = BuildFateTable(nearestFate)
         State = CharacterState.doFate
-        LogInfo(string.format("%s State Change: DoFate..!!", LogPrefix))
         return
     elseif not Svc.Condition[CharacterCondition.inCombat] then
         StopFatePath()
         ClearTarget()
         TurnOffCombatMods()
         State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
-        local randomWait = (math.floor(math.random()*MaxWait * 1000)/1000) + MinWait -- truncated to 3 decimal places
+        local randomWait = math.random(MinWait, MaxWait)
         Wait(randomWait)
         return
     end
 
-    -- if Svc.Condition[CharacterCondition.mounted] then
-    --     if not (PathfindInProgress() or PathIsRunning()) then
-    --         MoveToPosition(Svc.ClientState.Location, true)
-    --     end
-    --     Wait(IdleDelay)
-    --     return
-    -- end
-
-    -- targets whatever is trying to kill you
     if Svc.Targets.Target == nil then
         Execute("/battletarget")
     end
 
-    -- pathfind closer if enemies are too far
     if Svc.Targets.Target ~= nil then
         if GetDistanceToTargetFlat() > (MaxDistance + GetTargetHitboxRadius() + GetPlayerHitboxRadius()) then
             if not (PathfindInProgress() or PathIsRunning()) then
                 if Player.CanFly and SelectedZone.flying then
-                    StartFatePath("/vnav flytarget")
+                    StartFatePath(false, true)
                 else
                     MoveToTargetHitbox()
                 end
@@ -2862,84 +2883,81 @@ function HandleUnexpectedCombat()
             if PathfindInProgress() or PathIsRunning() then
                 StopFatePath()
             elseif not Svc.Condition[CharacterCondition.inCombat] then
-                -- inch closer 3 seconds
                 if Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying then
-                    StartFatePath("/vnav flytarget")
+                    StartFatePath(false, true)
                 else
                     MoveToTargetHitbox()
                 end
+
                 Wait(RetryDelay)
             end
         end
     end
+
     Wait(TravelPollSeconds)
 end
 
 function DoFate()
-    LogInfo(string.format("%s DoFate..!!", LogPrefix))
+    if not CurrentFate or not CurrentFate.fateObject then
+        State = CharacterState.ready
+        return
+    end
+
     if WaitingForFateRewards == nil or WaitingForFateRewards.fateId ~= CurrentFate.fateId then
         WaitingForFateRewards = CurrentFate
-        LogInfo(string.format("%s WaitingForFateRewards DoFate: %s..!!", LogPrefix, tostring(WaitingForFateRewards.fateId)))
     end
+
     local currentClass = Player.Job.Id
-    -- switch classes (mostly for continutation fates that pop you directly into the next one)
     if CurrentFate.isBossFate and BossFatesClass ~= nil and currentClass ~= BossFatesClass.classId and not Player.IsBusy then
-        TurnOffCombatMods()
         SwitchFateJob(BossFatesClass.className)
         Wait(TravelPollSeconds)
         return
     elseif not CurrentFate.isBossFate and BossFatesClass ~= nil and currentClass ~= MainClass.Id and not Player.IsBusy then
-        TurnOffCombatMods()
         SwitchFateJob(MainClass.Name)
         Wait(TravelPollSeconds)
         return
-    elseif InActiveFate() and (CurrentFate.fateObject.MaxLevel < Player.Job.Level) and not Player.IsLevelSynced then
+    elseif IsFateActive(CurrentFate.fateObject) and CurrentFate.fateObject.Progress ~= 100 and InActiveFate() and CurrentFate.fateObject.MaxLevel and CurrentFate.fateObject.MaxLevel < Player.Job.Level and not Player.IsLevelSynced then
         Execute("/lsync")
-        Wait(ActionDelay) -- give it a second to register
-    elseif IsFateActive(CurrentFate.fateObject) and not InActiveFate() and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100 and (DistanceToPosition(CurrentFate.position) < CurrentFate.fateObject.Radius + 10) and not Svc.Condition[CharacterCondition.mounted] and not (PathIsRunning() or PathfindInProgress()) then -- got pushed out of fate. go back
+        Wait(ActionDelay)
+    elseif IsFateActive(CurrentFate.fateObject) and not InActiveFate() and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100 and (DistanceToPosition(CurrentFate.position) < CurrentFate.fateObject.Radius + 10) and not Svc.Condition[CharacterCondition.mounted] and not (PathIsRunning() or PathfindInProgress()) then
         StopFatePath()
         Wait(TravelPollSeconds)
-        LogInfo(string.format("%s pushed out of fate going back..!!", LogPrefix))
+        LogDebug(string.format("%s Returning to the FATE area..!!", LogPrefix))
         MoveToPosition(CurrentFate.position, Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
         return
     elseif not IsFateActive(CurrentFate.fateObject) or CurrentFate.fateObject.Progress == 100 then
         StopFatePath()
         ClearTarget()
-        if CurrentFate.hasContinuation then
+        if CurrentFate.hasContinuation and CurrentFate.fateObject.State ~= FateState.Failed then
             LastFateEndTime = os.time()
             State = CharacterState.waitForContinuation
-            LogInfo(string.format("%s State Change: WaitForContinuation..!!", LogPrefix))
             return
         else
-            DidFate = true
-            LogInfo(string.format("%s No continuation for %s..!!", LogPrefix, CurrentFate.fateName))
-            local randomWait = (math.floor(math.random() * (math.max(0, MaxWait - MinWait)) * 1000)/1000) + MinWait -- truncated to 3 decimal places
+            DidFate = CurrentFate.fateObject.Progress == 100 or CurrentFate.fateObject.State == FateState.Ended
+            LogDebug(string.format("%s No continuation for %s..!!", LogPrefix, CurrentFate.fateName))
+            local randomWait = math.random(MinWait, MaxWait)
             Wait(randomWait)
             TurnOffCombatMods()
             ForlornMarked = false
             MovingAnnouncementLock = false
             State = CharacterState.ready
-            LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
         end
+
         return
     elseif Svc.Condition[CharacterCondition.mounted] then
-        State = CharacterState.MiddleOfFateDismount
-        LogInfo(string.format("%s State Change: MiddleOfFateDismount..!!", LogPrefix))
+        State = CharacterState.middleOfFateDismount
         return
     elseif CurrentFate.isCollectionsFate then
-        Wait(TravelPollSeconds) -- needs a moment after start of fate for GetFateEventItem to populate
-        if GetItemCount(CurrentFate.fateObject.EventItem) >= 7 or (GotCollectionsFullCredit and CurrentFate.fateObject.Progress == 100) then
+        Wait(TravelPollSeconds)
+        if CurrentFate.fateObject.EventItem and CurrentFate.fateObject.EventItem > 0 and GetItemCount(CurrentFate.fateObject.EventItem) >= CollectionTurnInCount then
             StopFatePath()
             State = CharacterState.collectionsFateTurnIn
-            LogInfo(string.format("%s State Change: CollectionsFatesTurnIn..!!", LogPrefix))
+            return
         end
     end
 
-    LogInfo(string.format("%s DoFate->Finished transition checks..!!", LogPrefix))
-
-    -- do not target fate npc during combat
     if CurrentFate.npcName ~= nil and GetTargetName() == CurrentFate.npcName then
-        LogInfo(string.format("%s Attempting to clear target..!!", LogPrefix))
+        LogDebug(string.format("%s Attempting to clear target..!!", LogPrefix))
         ClearTarget()
         Wait(TravelPollSeconds)
     end
@@ -2950,7 +2968,6 @@ function DoFate()
 
     GemAnnouncementLock = false
 
-    -- switches to targeting forlorns for bonus (if present)
     if not IgnoreForlorns then
         Execute("/target Forlorn Maiden")
         if not IgnoreBigForlornOnly then
@@ -2961,15 +2978,17 @@ function DoFate()
     if (GetTargetName() == "Forlorn Maiden" or GetTargetName() == "The Forlorn") then
         if IgnoreForlorns or (IgnoreBigForlornOnly and GetTargetName() == "The Forlorn") then
             ClearTarget()
-        elseif not Svc.Targets.Target.IsDead then
+        elseif Svc.Targets.Target and not Svc.Targets.Target.IsDead then
             if not ForlornMarked then
                 Execute("/enemysign attack1")
                 if EchoLevel == "all" then
                     Echo(string.format("Found Forlorn! <se.3>..!!"), LogPrefix)
                     LogInfo(string.format("%s Found Forlorn! <se.3>..!!", LogPrefix))
                 end
+
                 ForlornMarked = true
             end
+
             TurnOffAoes()
         else
             ClearTarget()
@@ -2979,44 +2998,48 @@ function DoFate()
         TurnOnAoes()
     end
 
-    UpdateFatePreset(CurrentFate.fateObject.Progress)
+    if StopScript then
+        return
+    end
 
-    -- targets whatever is trying to kill you
+    UpdateFatePreset(CurrentFate.fateObject.Progress)
+    if StopScript then
+        return
+    end
+
     if Entity.Target == nil then
         Execute("/battletarget")
     end
 
-    -- clears target
     if Entity.Target ~= nil and Entity.Target.FateId ~= CurrentFate.fateId and not Entity.Target.IsInCombat then
         ClearTarget()
     end
 
-    -- do not interrupt casts to path towards enemies
     if Svc.Condition[CharacterCondition.casting] then
         return
     end
 
-    -- pathfind closer if enemies are too far
     if not Svc.Condition[CharacterCondition.inCombat] then
         if Svc.Targets.Target ~= nil then
             if GetDistanceToTargetFlat() <= (MaxDistance + GetTargetHitboxRadius() + GetPlayerHitboxRadius()) then
                 if PathfindInProgress() or PathIsRunning() then
                     StopFatePath()
-                    Wait(ApproachDelay) -- wait 5s before inching any closer
-                elseif (GetDistanceToTargetFlat() > (1 + GetTargetHitboxRadius() + GetPlayerHitboxRadius())) and not Svc.Condition[CharacterCondition.casting] then -- never move into hitbox
-                    StartFatePath("/vnav movetarget")
-                    Wait(TravelPollSeconds) -- inch closer by 1s
+                    Wait(ApproachDelay)
+                elseif (GetDistanceToTargetFlat() > (1 + GetTargetHitboxRadius() + GetPlayerHitboxRadius())) and not Svc.Condition[CharacterCondition.casting] then
+                    StartFatePath(false, false)
+                    Wait(TravelPollSeconds)
                 end
             elseif not (PathfindInProgress() or PathIsRunning()) then
-                Wait(CastDelay) -- give 5s for enemy AoE casts to go off before attempting to move closer
+                Wait(CastDelay)
                 if (Svc.Targets.Target ~= nil and not Svc.Condition[CharacterCondition.inCombat]) and not Svc.Condition[CharacterCondition.casting] then
                     MoveToTargetHitbox()
                 end
             end
+
             return
         else
             AttemptToTargetClosestFateEnemy()
-            Wait(TravelPollSeconds) -- wait in case target doesnt stick
+            Wait(TravelPollSeconds)
             if (Svc.Targets.Target == nil) and not Svc.Condition[CharacterCondition.casting] then
                 MoveToPosition(CurrentFate.position, false)
             end
@@ -3031,7 +3054,7 @@ function DoFate()
                 Wait(MovementDelay)
                 if Svc.Targets.Target ~= nil and not Svc.Condition[CharacterCondition.casting] then
                     if Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying then
-                        StartFatePath("/vnav flytarget")
+                        StartFatePath(false, true)
                     else
                         MoveToTargetHitbox()
                     end
@@ -3049,82 +3072,77 @@ function Ready()
     if SelectedZone == nil or SelectedZone.zoneId == nil then
         RunFailed = true
         StopScript = true
-        Echo(string.format("ERROR: SelectedZone is not set! Aborting..!!"), LogPrefix)
-        LogInfo(string.format("%s ERROR: SelectedZone is not set! Aborting..!!", LogPrefix))
+        Echo(string.format("Could not determine the farming zone..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not determine the farming zone..!!", LogPrefix))
         return
     end
-    -- Early exit before running ready checks.
+
     if StopScript then
+        return
+    end
+
+    if not TurnOffCombatMods() and not TurnOffCombatMods() then
+        CombatChangeFailed()
         return
     end
 
     FoodCheck()
     PotionCheck()
 
-    TurnOffCombatMods()
-
     local shouldWaitForBonusBuff = WaitIfBonusBuff and (HasStatusId(1288) or HasStatusId(1289))
     local needsRepair = Inventory.GetItemsInNeedOfRepairs(RemainingDurabilityToRepair)
     local spiritbonded = Inventory.GetSpiritbondedItems()
-
     if not GemAnnouncementLock and (EchoLevel == "all" or EchoLevel == "gems") then
         GemAnnouncementLock = true
-        if BicolorGemCount >= 1400 then
+        if BicolorGemCount >= GemThreshold then
             Echo(string.format("You're almost capped with %s/1500 gems! <se.3>..!!", tostring(BicolorGemCount)), LogPrefix)
             LogInfo(string.format("%s You're almost capped with %s/1500 gems! <se.3>..!!", LogPrefix, tostring(BicolorGemCount)))
-            if ShouldExchangeBicolorGemstones and not shouldWaitForBonusBuff and Player.IsLevelSynced ~= true then
-                State = CharacterState.exchangingVouchers
-                LogInfo(string.format("%s State Change: ExchangingVouchers..!!", LogPrefix))
-                return
-            end
         else
             Echo(string.format("Gems: %s/1500..!!", tostring(BicolorGemCount)), LogPrefix)
             LogInfo(string.format("%s Gems: %s/1500..!!", LogPrefix, tostring(BicolorGemCount)))
         end
     end
 
+    if BicolorGemCount >= GemThreshold and ShouldExchangeBicolorGemstones and not shouldWaitForBonusBuff and not Player.IsLevelSynced then
+        State = CharacterState.exchangingVouchers
+        return
+    end
+
     if RemainingDurabilityToRepair > 0 and needsRepair.Count > 0 and (not shouldWaitForBonusBuff or (SelfRepair and GetItemCount(33916) > 0)) then
         State = CharacterState.repair
-        LogInfo(string.format("%s State Change: Repair..!!", LogPrefix))
         return
     end
 
     if ShouldExtractMateria and spiritbonded.Count > 0 and GetInventoryFreeSlotCount() > 1 then
         State = CharacterState.extractMateria
-        LogInfo(string.format("%s State Change: ExtractMateria..!!", LogPrefix))
         return
     end
 
     if WaitingForFateRewards == nil and Retainers and HasCompletedVentures() and GetInventoryFreeSlotCount() > 1 and not shouldWaitForBonusBuff then
         State = CharacterState.processRetainers
-        LogInfo(string.format("%s State Change: ProcessingRetainers..!!", LogPrefix))
         return
     end
 
     if ShouldGrandCompanyTurnIn and GetInventoryFreeSlotCount() < InventorySlotsLeft and not shouldWaitForBonusBuff then
         State = CharacterState.gcTurnIn
-        LogInfo(string.format("%s State Change: GCTurnIn..!!", LogPrefix))
         return
     end
 
     if Svc.ClientState.TerritoryType ~= SelectedZone.zoneId then
-        if not SelectedZone or not SelectedZone.aetheryteList or not SelectedZone.aetheryteList[1] then
+        if not SelectedZone.aetheryteList or not SelectedZone.aetheryteList[1] then
             RunFailed = true
             StopScript = true
-            Echo(string.format("ERROR: No aetheryte found for selected zone. Cannot teleport. Stopping script..!!"), LogPrefix)
-            LogInfo(string.format("%s ERROR: No aetheryte found for selected zone. Cannot teleport. Stopping script..!!", LogPrefix))
-            return
-        end
-        if not TeleportTo(SelectedZone.aetheryteList[1].aetheryteName, SelectedZone.zoneId) then
-            return
-        end
-        LogInfo(string.format("%s Teleport Back to Farming Zone..!!", LogPrefix))
+            Echo(string.format("No usable aetheryte was found in the farming zone..!!"), LogPrefix)
+            LogInfo(string.format("%s No usable aetheryte was found in the farming zone..!!", LogPrefix))
         return
     end
 
-    if ShouldSummonChocobo and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft and (not shouldWaitForBonusBuff or GetItemCount(4868) > 0) then
+        TeleportTo(SelectedZone.aetheryteList[1].aetheryteName, SelectedZone.zoneId)
+        return
+    end
+
+    if ShouldSummonChocobo and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft and (GetItemCount(4868) > 0 or (not shouldWaitForBonusBuff and ShouldAutoBuyGysahlGreens)) then
         State = CharacterState.summonChocobo
-        LogInfo(string.format("%s State Change: summonChocobo..!!", LogPrefix))
         return
     end
 
@@ -3136,47 +3154,39 @@ function Ready()
     if NextFate == nil then
         if EnableChangeInstance and GetZoneInstance() > 0 and not shouldWaitForBonusBuff then
             State = CharacterState.changingInstances
-            LogInfo(string.format("%s State Change: ChangingInstances..!!", LogPrefix))
             return
         end
-        if CompanionScriptMode and not shouldWaitForBonusBuff then
+
+        if CompanionScriptMode then
             if WaitingForFateRewards == nil then
                 StopScript = true
-                LogInfo(string.format("%s StopScript: Ready..!!", LogPrefix))
             else
-                LogDebug(string.format("%s Waiting for fate rewards..!!", LogPrefix))
+                LogDebug(string.format("%s Waiting for FATE rewards..!!", LogPrefix))
             end
+
             return
         end
+
         if DownTimeWaitAtNearestAetheryte and (Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" or FateTargetDistance() > 20) then
             State = CharacterState.flyBackToAetheryte
-            LogInfo(string.format("%s State Change: FlyBackToAetheryte..!!", LogPrefix))
             return
         end
+
         if MoveToRandomSpot then
             MoveToRandomNearbySpot(50, 75)
             Wait(IdleDelay)
         end
+
         return
     end
 
-    if NextFate == nil and shouldWaitForBonusBuff and DownTimeWaitAtNearestAetheryte then
-        if Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" or FateTargetDistance() > 20 then
-            State = CharacterState.flyBackToAetheryte
-            LogInfo(string.format("%s State Change: FlyBackToAetheryte..!!", LogPrefix))
-        else
-            Wait(IdleDelay)
-        end
-        return
-    end
-
-    if CompanionScriptMode and DidFate and not shouldWaitForBonusBuff then
+    if CompanionScriptMode and DidFate then
         if WaitingForFateRewards == nil then
             StopScript = true
-            LogInfo(string.format("%s StopScript: DidFate..!!", LogPrefix))
         else
-            LogDebug(string.format("%s Waiting for fate rewards..!!", LogPrefix))
-        end
+            LogDebug(string.format("%s Waiting for FATE rewards..!!", LogPrefix))
+    end
+
         return
     end
 
@@ -3188,7 +3198,6 @@ function Ready()
     HasFlownUpYet = false
     SetMapFlag(SelectedZone.zoneId, CurrentFate.position)
     State = CharacterState.moveToFate
-    LogInfo(string.format("%s State Change: MovingtoFate %s..!!", LogPrefix, CurrentFate.fateName))
 end
 
 function HandleDeath()
@@ -3202,7 +3211,7 @@ function HandleDeath()
         StopFatePath()
     end
 
-    if Svc.Condition[CharacterCondition.dead] then -- Condition Dead
+    if Svc.Condition[CharacterCondition.dead] then
         if ReturnOnDeath then
             if EchoLevel and not DeathAnnouncementLock then
                 DeathAnnouncementLock = true
@@ -3212,7 +3221,7 @@ function HandleDeath()
                 end
             end
 
-            if IsAddonReady("SelectYesno") then -- rez addon yes
+            if IsAddonReady("SelectYesno") and (GetNodeText("SelectYesno", 1, 2) or ""):find("Return to", 1, true) then
                 Execute("/callback SelectYesno true 0")
                 Wait(TargetDelay)
             end
@@ -3220,88 +3229,112 @@ function HandleDeath()
             if EchoLevel and not DeathAnnouncementLock then
                 DeathAnnouncementLock = true
                 if EchoLevel == "all" then
-                    Echo(string.format("You have died. Waiting until script detects you're alive again..!!"), LogPrefix)
-                    LogInfo(string.format("%s You have died. Waiting until script detects you're alive again..!!", LogPrefix))
+                    Echo(string.format("Waiting for revival..!!"), LogPrefix)
+                    LogInfo(string.format("%s Waiting for revival..!!", LogPrefix))
                 end
             end
+
             Wait(TravelPollSeconds)
         end
     else
         State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
         DeathAnnouncementLock = false
         HasFlownUpYet = false
+    end
+end
+
+function VisitFateShop(name, position, addon, item, index, quantity)
+    if not ShopSession then
+        if IsAddonReady(addon) or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") then
+            return
+        end
+
+        if DistanceToPosition(position) > 5 then
+            MoveToPosition(position, false)
+            return
+        end
+
+        StopFatePath()
+
+        if not HasTarget(name, false) and not Target(name, nil, nil, false) then
+            return
+        end
+
+        local target = Entity.Target
+        if not target or not target.EntityId or not HasTarget(name, false, target.EntityId) or IsAddonReady(addon) or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") or Svc.Condition[OccupiedDuringInteraction] then
+            return
+        end
+
+        ShopSession = { name = name, id = target.EntityId, addon = addon }
+
+        if not InteractTarget(name, target.EntityId, 5) then
+            ShopSession = nil
+        end
+
+        return
+    end
+
+    local session = ShopSession
+    if session.name ~= name or session.addon ~= addon or not HasTarget(name, false, session.id) then
+        return
+    end
+
+    if IsAddonReady("SelectYesno") then
+        local text = GetNodeText("SelectYesno", 1, 2) or ""
+        if session.requested and not session.confirmed and text:lower():find(item:lower(), 1, true) then
+            session.confirmed = true
+            Execute("/callback SelectYesno true 0")
+        end
+
+        return
+    end
+
+    if not session.menu and name == "Bango Zango" and IsAddonReady("SelectIconString") then
+        session.menu = true
+        Execute("/callback SelectIconString true 0")
+        return
+    end
+
+    if not session.requested and IsAddonReady(addon) then
+        session.requested = true
+        if addon == "Repair" then
+            Execute("/callback Repair true 0")
+        elseif addon == "Shop" then
+            Execute(string.format("/callback Shop true 0 %d %d", index, quantity))
+        else
+            Execute(string.format("/callback ShopExchangeCurrency false 0 %d %d", index, quantity))
+        end
     end
 end
 
 function ExecuteBicolorExchange()
     CurrentFate = nil
 
-    if BicolorGemCount >= 1400 then
-        if IsAddonReady("SelectYesno") then
-            Execute("/callback SelectYesno true 0")
-            return
-        end
-
-        if IsAddonReady("ShopExchangeCurrency") then
-            Execute("/callback ShopExchangeCurrency false 0 " .. SelectedBicolorExchangeData.item.itemIndex .. " " .. (BicolorGemCount//SelectedBicolorExchangeData.item.price))
-            return
-        end
-
-        if Svc.ClientState.TerritoryType ~=  SelectedBicolorExchangeData.zoneId then
-            TeleportTo(SelectedBicolorExchangeData.aetheryteName, SelectedBicolorExchangeData.zoneId)
-            return
-        end
-
-        if SelectedBicolorExchangeData.miniAethernet ~= nil and DistanceToPosition(SelectedBicolorExchangeData.position) > (DistanceBetweenPositions(SelectedBicolorExchangeData.miniAethernet.position, SelectedBicolorExchangeData.position) + 10) then
-            LogInfo(string.format("%s Distance to shopkeep is too far. Using mini aetheryte..!!", LogPrefix))
-            local shard = SelectedBicolorExchangeData.miniAethernet
-            TravelToFateShard(shard.name, SelectedBicolorExchangeData.zoneId, shard.position, SelectedBicolorExchangeData.position)
-            return
-        elseif IsAddonReady("TelepotTown") then
-            LogInfo(string.format("%s TelepotTown open..!!", LogPrefix))
-            Execute("/callback TelepotTown false -1")
-        elseif DistanceToPosition(SelectedBicolorExchangeData.position) > 5 then
-            LogInfo(string.format("%s Distance to shopkeep is too far. Walking there..!!", LogPrefix))
-            if not (PathfindInProgress() or PathIsRunning()) then
-                LogInfo(string.format("%s Path not running..!!", LogPrefix))
-                MoveToPosition(SelectedBicolorExchangeData.position, false)
-            end
-        else
-            LogInfo(string.format("%s Arrived at Shopkeep..!!", LogPrefix))
-            if PathfindInProgress() or PathIsRunning() then
-                StopFatePath()
-            end
-
-            if Svc.Targets.Target == nil or GetTargetName() ~= SelectedBicolorExchangeData.shopKeepName then
-                Execute("/target " .. SelectedBicolorExchangeData.shopKeepName)
-            elseif not Svc.Condition[CharacterCondition.occupiedInQuestEvent] then
-                Execute("/interact")
-            end
-        end
-    else
-        if IsAddonReady("ShopExchangeCurrency") then
-            LogInfo(string.format("%s Attemping to close shop window..!!", LogPrefix))
-            Execute("/callback ShopExchangeCurrency true -1")
-            return
-        elseif Svc.Condition[CharacterCondition.occupiedInEvent] then
-            LogInfo(string.format("%s Character still occupied talking to shopkeeper..!!", LogPrefix))
-            Wait(ActionDelay)
-            return
-        end
-
+    if BicolorGemCount < GemThreshold then
+        CloseFateShop()
         State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
-        return
-    end
+            return
+        end
+
+    local shop = SelectedBicolorExchangeData
+    if not IsInZone(shop.zoneId) and not TeleportTo(shop.aetheryteName, shop.zoneId) then
+            return
+        end
+
+    local shard = shop.miniAethernet
+    if shard and DistanceToPosition(shop.position) > DistanceBetweenPositions(shard.position, shop.position) + 10 then
+        if not TravelToFateShard(shard.name, shop.zoneId, shard.position, shop.position) then
+            return
+        end
+            end
+
+    VisitFateShop(shop.shopKeepName, shop.position, "ShopExchangeCurrency", shop.item.itemName, shop.item.itemIndex, BicolorGemCount // shop.item.price)
 end
 
 function ProcessRetainers()
     CurrentFate = nil
 
-    LogInfo(string.format("%s Handling retainers..!!", LogPrefix))
     if HasCompletedVentures() and GetInventoryFreeSlotCount() > 1 then
-
         if PathfindInProgress() or PathIsRunning() then
             return
         end
@@ -3312,39 +3345,47 @@ function ProcessRetainers()
             return
         end
 
-        local summoningBell = {
-            name = "Summoning Bell",
-            position = Vector3(-122.72, 18.00, 20.39)
-        }
-        if DistanceToPosition(summoningBell.position) > 4.5 then
-            MoveToPosition(summoningBell.position, false)
+        if DistanceToPosition(BellPosition) > BellRange then
+            MoveToPosition(BellPosition, false)
             return
         end
 
-        if Svc.Targets.Target == nil or GetTargetName() ~= summoningBell.name then
-            Execute("/target " .. summoningBell.name)
+        if ARIsBusy() ~= false or IsOccupiedSummoningBell() or IsAddonReady("RetainerList") then
             return
         end
 
-        if not Svc.Condition[CharacterCondition.occupiedSummoningBell] then
-            Execute("/interact")
-            if IsAddonReady("RetainerList") then
-                Execute("/ays e")
+        if not HasTarget(BellName) and not Target(BellName, nil, nil, false) then
+            return
+        end
+
+        local target = Entity.Target
+        if not target or not target.EntityId or not HasTarget(BellName, false, target.EntityId) or ARIsBusy() ~= false or IsOccupiedSummoningBell() or IsAddonReady("RetainerList") then
+            return
+        end
+
+        BellOwned = true
+        if not InteractTarget(BellName, target.EntityId, BellRange) then
+            BellOwned = false
+            return
+        end
+
                 if EchoLevel == "all" then
                     Echo(string.format("Processing retainers..!!"), LogPrefix)
                     LogInfo(string.format("%s Processing retainers..!!", LogPrefix))
                 end
-                Wait(TravelPollSeconds)
+
+        if not ARProcessAtBell(StepTimeout) then
+            Echo(string.format("Could not confirm retainer processing at the bell..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not confirm retainer processing at the bell..!!", LogPrefix))
+            StopScript = true
+            RunFailed  = true
+            return
             end
+
+        BellOwned = false
         end
-    else
-        if IsAddonReady("RetainerList") then
-            Execute("/callback RetainerList true -1")
-        elseif not Svc.Condition[CharacterCondition.occupiedSummoningBell] then
+
             State = CharacterState.ready
-            LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
-        end
-    end
 end
 
 function AtCompanyOfficer()
@@ -3354,6 +3395,7 @@ function AtCompanyOfficer()
             return true
         end
     end
+
     return false
 end
 
@@ -3362,192 +3404,109 @@ function TravelToCompany()
 end
 
 function GrandCompanyTurnIn()
-    if GetInventoryFreeSlotCount() <= InventorySlotsLeft then
+    if GetInventoryFreeSlotCount() >= InventorySlotsLeft then
+        State = CharacterState.ready
+        return
+    end
+
         if not TravelForFate("Grand Company", AtCompanyOfficer, TravelToCompany) then
             return
         end
 
-        if IPC.AutoRetainer and IPC.AutoRetainer.EnqueueInitiation then
-            IPC.AutoRetainer.EnqueueInitiation()
-            LogInfo(string.format("%s Called AutoRetainer.EnqueueInitiation() for GC handin..!!", LogPrefix))
-        else
+    if not IPC.AutoRetainer or not IPC.AutoRetainer.EnqueueInitiation then
+        Echo(string.format("AutoRetainer turn-in control is unavailable..!!"), LogPrefix)
+        LogInfo(string.format("%s AutoRetainer turn-in control is unavailable..!!", LogPrefix))
             RunFailed = true
             StopScript = true
-            Echo(string.format("AutoRetainer IPC not available! Cannot process GC turnin..!!"), LogPrefix)
-            LogInfo(string.format("%s AutoRetainer IPC not available! Cannot process GC turnin..!!", LogPrefix))
+        return
         end
-    else
-        State = CharacterState.ready
-        LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
+
+    if ARIsBusy() ~= false or not AtCompanyOfficer() then
+        return
     end
+
+    IPC.AutoRetainer.EnqueueInitiation()
+
+    local finished = WaitUntil(function() return ARIsBusy() == false and GetInventoryFreeSlotCount() >= InventorySlotsLeft end, StepTimeout, PollSeconds)
+    if not finished then
+        Echo(string.format("Could not confirm free inventory space after Grand Company turn-ins..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm free inventory space after Grand Company turn-ins..!!", LogPrefix))
+        RunFailed  = true
+        StopScript = true
+        return
+    end
+
+        State = CharacterState.ready
 end
 
 function RepairFateGear()
-    local needsRepair = Inventory.GetItemsInNeedOfRepairs(RemainingDurabilityToRepair)
-    if IsAddonReady("SelectYesno") then
-        Execute("/callback SelectYesno true 0")
+    if not NeedsRepair(RemainingDurabilityToRepair) then
+        CloseFateShop()
+        State = CharacterState.ready
         return
     end
 
-    if IsAddonReady("Repair") then
-        if needsRepair.Count == nil or needsRepair.Count == 0 then
-            Execute("/callback Repair true -1") -- if you dont need repair anymore, close the menu
-        else
-            Execute("/callback Repair true 0") -- select repair
+    if SelfRepair and GetItemCount(33916) > 0 then
+        CloseFateShop()
+
+        if Svc.Condition[CharacterCondition.mounted] then
+            DismountForFate()
+            return
         end
+
+        if not Repair(RemainingDurabilityToRepair, LoadTimeout) then
+            Echo(string.format("Could not confirm gear repairs..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not confirm gear repairs..!!", LogPrefix))
+            RunFailed  = true
+            StopScript = true
+            return
+        end
+
+        State = CharacterState.ready
         return
     end
 
-    -- if occupied by repair, then just wait
-    if Svc.Condition[CharacterCondition.occupied39] then
-        LogInfo(string.format("%s Repairing..!!", LogPrefix))
-        Wait(TravelPollSeconds)
+    if not IsInZone(129) and not TeleportTo("Limsa Lominsa Lower Decks", 129) then
         return
     end
 
-    local hawkersAlleyAethernetShard = {position = Vector3(-213.95, 15.99, 49.35)}
-    if SelfRepair then
-        if GetItemCount(33916) > 0 then
-            if IsAddonReady("Shop") then
-                Execute("/callback Shop true -1")
-                return
-            end
+    local buy      = SelfRepair and ShouldAutoBuyDarkMatter
+    local position = buy and DarkMatterPosition or MenderPosition
+    if DistanceToPosition(position) > DistanceBetweenPositions(HawkersPosition, position) + 10 then
+        if not TravelToFateShard("Hawkers' Alley", 129, HawkersPosition, position) then
+            return
+    end
+end
 
-            if Svc.ClientState.TerritoryType ~=  SelectedZone.zoneId then
-                TeleportTo(SelectedZone.aetheryteList[1].aetheryteName, SelectedZone.zoneId)
-                return
-            end
-
-            if Svc.Condition[CharacterCondition.mounted] then
-                DismountForFate()
-                LogInfo(string.format("%s State Change: Dismounting..!!", LogPrefix))
-                return
-            end
-
-            if needsRepair.Count > 0 then
-                if not IsAddonReady("Repair") then
-                    LogInfo(string.format("%s Opening repair menu..!!", LogPrefix))
-                    Execute("/generalaction repair")
-                end
-            else
-                State = CharacterState.ready
-                LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
-            end
-        elseif ShouldAutoBuyDarkMatter then
-            if Svc.ClientState.TerritoryType ~=  129 then
-                if EchoLevel == "all" then
-                    Echo(string.format("Out of Dark Matter! Purchasing more from Limsa Lominsa..!!"), LogPrefix)
-                    LogInfo(string.format("%s Out of Dark Matter! Purchasing more from Limsa Lominsa..!!", LogPrefix))
-                end
-                TeleportTo("Limsa Lominsa Lower Decks", 129)
-                return
-            end
-
-            local darkMatterVendor = {npcName = "Unsynrael", position = Vector3(-257.71, 16.19, 50.11), wait = 0.08}
-            if DistanceToPosition(darkMatterVendor.position) > (DistanceBetweenPositions(hawkersAlleyAethernetShard.position, darkMatterVendor.position) + 10) then
-                TravelToFateShard("Hawkers' Alley", 129, hawkersAlleyAethernetShard.position, darkMatterVendor.position)
-            elseif IsAddonReady("TelepotTown") then
-                Execute("/callback TelepotTown false -1")
-            elseif DistanceToPosition(darkMatterVendor.position) > 5 then
-                if not (PathfindInProgress() or PathIsRunning()) then
-                    MoveToPosition(darkMatterVendor.position, false)
-                end
-            else
-                if Svc.Targets.Target == nil or GetTargetName() ~= darkMatterVendor.npcName then
-                    Execute("/target " .. darkMatterVendor.npcName)
-                elseif not Svc.Condition[CharacterCondition.occupiedInQuestEvent] then
-                    Execute("/interact")
-                elseif IsAddonReady("SelectYesno") then
-                    Execute("/callback SelectYesno true 0")
-                elseif Addons.GetAddon("Shop") then
-                    Execute("/callback Shop true 0 40 99")
-                end
-            end
+    if buy then
+        VisitFateShop("Unsynrael", position, "Shop", "Dark Matter", 40, 99)
         else
-            if EchoLevel == "all" then
-                Echo(string.format("Out of Dark Matter and ShouldAutoBuyDarkMatter is false. Switching to Limsa mender..!!"), LogPrefix)
-                LogInfo(string.format("%s Out of Dark Matter and ShouldAutoBuyDarkMatter is false. Switching to Limsa mender..!!", LogPrefix))
-            end
-            SelfRepair = false
-        end
-    else
-        if needsRepair.Count > 0 then
-            if Svc.ClientState.TerritoryType ~= 129 then
-                TeleportTo("Limsa Lominsa Lower Decks", 129)
-                return
-            end
-
-            local mender = { npcName = "Alistair", position = Vector3(-246.87, 16.19, 49.83)}
-            if DistanceToPosition(mender.position) > (DistanceBetweenPositions(hawkersAlleyAethernetShard.position, mender.position) + 10) then
-                TravelToFateShard("Hawkers' Alley", 129, hawkersAlleyAethernetShard.position, mender.position)
-            elseif IsAddonReady("TelepotTown") then
-                Execute("/callback TelepotTown false -1")
-            elseif DistanceToPosition(mender.position) > 5 then
-                if not (PathfindInProgress() or PathIsRunning()) then
-                    MoveToPosition(mender.position, false)
-                end
-            else
-                if Svc.Targets.Target == nil or GetTargetName() ~= mender.npcName then
-                    Execute("/target " .. mender.npcName)
-                elseif not Svc.Condition[CharacterCondition.occupiedInQuestEvent] then
-                    Execute("/interact")
-                end
-            end
-        else
-            State = CharacterState.ready
-            LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
-        end
+        VisitFateShop("Alistair", position, "Repair", "repair")
     end
 end
 
 function ExtractMateria()
     if Svc.Condition[CharacterCondition.mounted] then
         DismountForFate()
-        LogInfo(string.format("%s State Change: Dismounting..!!", LogPrefix))
         return
     end
 
-    if Svc.Condition[CharacterCondition.occupied39] then
+    if not MateriaExtraction(true, LoadTimeout) then
+        Echo(string.format("Could not confirm materia extraction..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm materia extraction..!!", LogPrefix))
+        RunFailed  = true
+        StopScript = true
         return
     end
 
-    if Inventory.GetSpiritbondedItems().Count > 0 and GetInventoryFreeSlotCount() > 1 then
-        if not IsAddonReady("Materialize") then
-            Execute("/generalaction \"Materia Extraction\"")
-            Wait(PollSeconds)
-            return
-        end
-
-        LogInfo(string.format("%s Extracting materia..!!", LogPrefix))
-
-        if IsAddonReady("MaterializeDialog") then
-            Execute("/callback MaterializeDialog true 0")
-            Wait(PollSeconds)
-        else
-            Execute("/callback Materialize true 2 0")
-            Wait(PollSeconds)
-        end
-    else
-        if IsAddonReady("Materialize") then
-            Execute("/callback Materialize true -1")
-            Wait(PollSeconds)
-        else
             State = CharacterState.ready
-            LogInfo(string.format("%s State Change: Ready..!!", LogPrefix))
-        end
-    end
 end
 
 --------------------
 --    Supplies    --
 --------------------
 
-function EorzeaTimeToUnixTime(eorzeaTime)
-    return eorzeaTime/(144/7) -- 24h Eorzea Time equals 70min IRL
-end
-
 function FoodCheck()
-    -- food usage
     local name = SettingText(Food)
     if name ~= "" and not HasStatusId(48) then
         Execute(string.format("/item %s", name))
@@ -3555,7 +3514,6 @@ function FoodCheck()
 end
 
 function PotionCheck()
-    -- pot usage
     local name = SettingText(Potion)
     if name ~= "" and not HasStatusId(49) then
         Execute(string.format("/item %s", name))
@@ -3563,17 +3521,22 @@ function PotionCheck()
 end
 
 function HasCompletedVentures()
+    if not IPC.AutoRetainer or not IPC.AutoRetainer.GetOfflineCharacterData then
+        return false
+    end
+
     local offlineCharacterData = IPC.AutoRetainer.GetOfflineCharacterData(Svc.ClientState.LocalContentId)
     if not offlineCharacterData or not offlineCharacterData.RetainerData then
         return false
     end
 
-    for i = 0, offlineCharacterData.RetainerData.Count-1 do
+    for i = 0, offlineCharacterData.RetainerData.Count - 1 do
         local retainer = offlineCharacterData.RetainerData[i]
-        if retainer.HasVenture and retainer.VentureEndsAt <= os.time() then
+        if retainer and retainer.HasVenture and retainer.VentureEndsAt and retainer.VentureEndsAt <= os.time() then
             return true
         end
     end
+
     return false
 end
 
@@ -3587,7 +3550,7 @@ CharacterState = {
     unexpectedCombat        = HandleUnexpectedCombat,
     mounting                = MountState,
     npcDismount             = NpcDismount,
-    MiddleOfFateDismount    = MiddleOfFateDismount,
+    middleOfFateDismount   = MiddleOfFateDismount,
     moveToFate              = MoveToFate,
     interactWithNpc         = InteractWithFateNpc,
     collectionsFateTurnIn   = CollectionsFateTurnIn,
@@ -3605,16 +3568,15 @@ CharacterState = {
     autoBuyGysahlGreens     = AutoBuyGysahlGreens
 }
 
---- Fate state enum mapping (values confirmed from FFXIV SND)
 FateState = {
-    None       = 0,  -- no state / unknown
-    Preparing  = 1,  -- fate is setting up
-    Waiting    = 2,  -- waiting before spawn
-    Spawning   = 3,  -- mobs/NPCs spawning
-    Running    = 4,  -- fate active and in progress
-    Ending     = 5,  -- fate nearing completion
-    Ended      = 6,  -- fate finished successfully
-    Failed     = 7   -- fate failed
+    None      = 0,
+    Preparing = 1,
+    Waiting   = 2,
+    Spawning  = 3,
+    Running   = 4,
+    Ending    = 5,
+    Ended     = 6,
+    Failed    = 7
 }
 
 ----------------
@@ -3624,12 +3586,13 @@ FateState = {
 function CheckFarmingStep(blocked)
     local step = nil
     local timeout = StepTimeout
-
     if blocked then
         step = "travel or loading"
         timeout = LoadTimeout
     elseif State == CharacterState.ready then
-        if WaitingForFateRewards then
+        if not SelectedZone or not IsInZone(SelectedZone.zoneId) then
+            step = "return to the farming zone"
+        elseif WaitingForFateRewards then
             step = "FATE rewards"
             timeout = LoadTimeout
         elseif not Player.Available then
@@ -3642,6 +3605,7 @@ function CheckFarmingStep(blocked)
                 break
             end
         end
+
         if State == CharacterState.doFate or State == CharacterState.unexpectedCombat then
             timeout = CombatTimeout
         end
@@ -3664,19 +3628,15 @@ function RunFateFarming()
         return false
     end
 
-    -- Set combat max distance
     SetMaxDistance()
 
-    -- Set selected zone
     SelectedZone = SelectNextZone()
     if SelectedZone.zoneName ~= "" and EchoLevel == "all" then
         Echo(string.format("Farming %s..!!", SelectedZone.zoneName), LogPrefix)
         LogInfo(string.format("%s Farming %s..!!", LogPrefix, SelectedZone.zoneName))
     end
 
-    LogInfo(string.format("%s Farming Start for %s..!!", LogPrefix, SelectedZone.zoneName))
-
-    if ShouldExchangeBicolorGemstones ~= false then
+    if ShouldExchangeBicolorGemstones then
         for _, shop in ipairs(BicolorExchangeData) do
             for _, item in ipairs(shop.shopItems) do
                 if item.itemName == ItemToPurchase then
@@ -3691,38 +3651,60 @@ function RunFateFarming()
                 end
             end
         end
+
         if SelectedBicolorExchangeData == nil then
-            Echo(string.format("Cannot recognize bicolor shop item %s! Please make sure it's in the BicolorExchangeData table..!!", ItemToPurchase), LogPrefix)
-            LogInfo(string.format("%s Cannot recognize bicolor shop item %s! Please make sure it's in the BicolorExchangeData table..!!", LogPrefix, ItemToPurchase))
+            Echo(string.format("Unknown Bicolor Gemstone exchange item -> %s..!!", ItemToPurchase), LogPrefix)
+            LogInfo(string.format("%s Unknown Bicolor Gemstone exchange item -> %s..!!", LogPrefix, ItemToPurchase))
             return false
         end
     end
 
-    if IPC.TextAdvance.IsEnabled() == false then
+    if not IPC.TextAdvance or not IPC.TextAdvance.IsInExternalControl or not IPC.TextAdvance.EnableExternalControl or not IPC.TextAdvance.DisableExternalControl then
+        Echo(string.format("TextAdvance control is unavailable..!!"), LogPrefix)
+        LogInfo(string.format("%s TextAdvance control is unavailable..!!", LogPrefix))
+        return false
+    end
+
+    local advance = TextAdvanceIsEnabled()
+    if advance == nil then
+        Echo(string.format("Could not read TextAdvance status..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not read TextAdvance status..!!", LogPrefix))
+        return false
+    end
+
+    if not advance then
+        if IPC.TextAdvance.IsInExternalControl() ~= false then
+            Echo(string.format("TextAdvance is already controlled or unavailable..!!"), LogPrefix)
+            LogInfo(string.format("%s TextAdvance is already controlled or unavailable..!!", LogPrefix))
+            return false
+        end
+
         TextAdvanceStarted = true
-        Execute("/at y")
+        if not TextAdvanceSetControl(LogPrefix, true) then
+            Echo(string.format("Could not acquire TextAdvance control..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not acquire TextAdvance control..!!", LogPrefix))
+            return false
+        end
     end
 
     if ShouldSummonChocobo and GetBuddyTimeRemaining() > 0 then
         Execute('/cac "' .. ChocoboStance .. ' stance"')
     end
 
-    LogInfo(string.format("%s Starting fate farming script..!!", LogPrefix))
-
     State       = CharacterState.ready
     CurrentFate = nil
 
     while not StopScript do
-        if not IPC.vnavmesh.IsReady() then
-            local deadline = os.time() + LoadTimeout
-            while not IPC.vnavmesh.IsReady() do
-                if os.time() >= deadline then
+        if IsBoundByDuty() or IsInDutyQueue() or DFGetQueueState() ~= "None" then
+            Echo(string.format("A duty or queue started. Stopping FATE farming..!!"), LogPrefix)
+            LogInfo(string.format("%s A duty or queue started. Stopping FATE farming..!!", LogPrefix))
+            return false
+        end
+
+        if not WaitForNavMesh(LoadTimeout) then
                     Echo(string.format("Timed out waiting for vnavmesh..!!"), LogPrefix)
                     LogInfo(string.format("%s Timed out waiting for vnavmesh..!!", LogPrefix))
                     return false
-                end
-                Wait(TravelPollSeconds)
-            end
         end
 
         if PathStarted and not PathIsRunning() and not PathfindInProgress() then
@@ -3730,13 +3712,11 @@ function RunFateFarming()
         end
 
         local nearestFate = Fates.GetNearestFate()
-        if State ~= CharacterState.dead and Svc.Condition[CharacterCondition.dead] then
+        if Svc.Condition[CharacterCondition.dead] then
             State = CharacterState.dead
-            LogInfo(string.format("%s State Change: Dead..!!", LogPrefix))
-        elseif not Player.IsMoving then
+        elseif State ~= CharacterState.dead and Player and not Player.IsMoving then
             if State ~= CharacterState.unexpectedCombat and State ~= CharacterState.doFate and State ~= CharacterState.waitForContinuation and State ~= CharacterState.collectionsFateTurnIn and Svc.Condition[CharacterCondition.inCombat] and (not InActiveFate() or (nearestFate and IsCollectionsFate(nearestFate.Name) and nearestFate.Progress == 100)) then
                 State = CharacterState.unexpectedCombat
-                LogInfo(string.format("%s State Change: UnexpectedCombat..!!", LogPrefix))
             end
         end
 
@@ -3744,14 +3724,15 @@ function RunFateFarming()
 
         if WaitingForFateRewards ~= nil then
             local state = WaitingForFateRewards.fateObject and WaitingForFateRewards.fateObject.State or nil
-            if WaitingForFateRewards.fateObject == nil or state == nil or state == FateState.Ended or state == FateState.Failed then
-                LogInfo(string.format("%s Finished waiting for rewards from FATE %s..!!", LogPrefix, WaitingForFateRewards.fateId))
+            if not state or state == FateState.None or state == FateState.Ended or state == FateState.Failed then
+                LogDebug(string.format("%s Finished waiting for rewards from FATE %s..!!", LogPrefix, WaitingForFateRewards.fateId))
                 WaitingForFateRewards = nil
             else
                 LogDebug(string.format("%s Waiting for rewards from FATE %s..!!", LogPrefix, WaitingForFateRewards.fateId))
             end
         end
-        local blocked = Svc.Condition[CharacterCondition.betweenAreas] or Svc.Condition[CharacterCondition.occupied39] or LifestreamIsBusy() or not GetPlayerPosition()
+
+        local blocked = Svc.Condition[CharacterCondition.betweenAreas] or Svc.Condition[CharacterCondition.occupied39] or LifestreamIsBusy() or not Player or not Player.Job or not GetPlayerPosition() or (not PathStarted and (PathIsRunning() or PathfindInProgress()))
         if not CheckFarmingStep(blocked) then
             return false
         end
@@ -3764,6 +3745,12 @@ function RunFateFarming()
     end
 
     if RunFailed then
+        return false
+    end
+
+    if not Player or not Player.Job then
+        Echo(string.format("Could not verify the current job..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not verify the current job..!!", LogPrefix))
         return false
     end
 
