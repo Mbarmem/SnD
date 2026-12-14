@@ -153,7 +153,6 @@ WaitHeartbeatSeconds   = 300
 --    Target    --
 ------------------
 
-HookStatus           = "AutoHook.GetPluginState"
 ZoneId               = 960
 ZoneName             = "Ultima Thule"
 Aetheryte            = "Abode of the Ea"
@@ -319,7 +318,8 @@ function ValidateSpots()
 end
 
 function PrepareSiderealWhale()
-    if not IsOnJob or not TravelWithRetry or not LifestreamAbort or not CallIpc then
+    local missingTravel = type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function"
+    if missingTravel or type(IsOnJob) ~= "function" or type(AutoHookIsEnabled) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -331,7 +331,7 @@ function PrepareSiderealWhale()
         return false
     end
 
-    if CallIpc(HookStatus, { "bool" }) ~= false then
+    if AutoHookIsEnabled() ~= false then
         Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that AutoHook is available and switched off..!!", LogPrefix))
         return false
@@ -662,7 +662,7 @@ function StartSession(presetName, label, endsAt)
         return false
     end
 
-    if CallIpc(HookStatus, { "bool" }) ~= false then
+    if AutoHookIsEnabled() ~= false then
         Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that AutoHook is available and switched off..!!", LogPrefix))
         State = nil
@@ -684,7 +684,7 @@ function StartSession(presetName, label, endsAt)
     HookStarted = true
     SetAutoHookState(true)
     Wait(ActionDelay)
-    if CallIpc(HookStatus, { "bool" }) ~= true then
+    if AutoHookIsEnabled() ~= true then
         Echo(string.format("Could not enable AutoHook..!!"), LogPrefix)
         LogInfo(string.format("%s Could not enable AutoHook..!!", LogPrefix))
         State = nil
