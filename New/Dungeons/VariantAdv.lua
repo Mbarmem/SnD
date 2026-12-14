@@ -34,9 +34,9 @@ configs:
 --    General    --
 -------------------
 
-PrimaryPlayer       = Config.Get("PrimaryPlayer")
-RepairThreshold     = Config.Get("RepairThreshold")
-LogPrefix           = "[VariantAdv]"
+PrimaryPlayer   = Config.Get("PrimaryPlayer")
+RepairThreshold = Config.Get("RepairThreshold")
+LogPrefix       = "[VariantAdv]"
 
 ----------------------------
 --    State Management    --
@@ -47,23 +47,23 @@ FinderOpened     = false
 LeaveMenuOpened  = false
 AbandonRequested = false
 CombatState      = { rotation = "off" }
-RunsPlayed          = 0
-State               = nil
-StateStartedAt      = nil
+RunsPlayed       = 0
+State            = nil
+StateStartedAt   = nil
 TransitionAt     = nil
-DeadStartedAt       = nil
-EncounterEndedAt    = nil
-LootBaseline        = nil
-LootFinished        = false
+DeadStartedAt    = nil
+EncounterEndedAt = nil
+LootBaseline     = nil
+LootFinished     = false
 InDutyStates     = nil
 QueueRequested   = false
 OfferAccepted    = false
 PreviousPreset   = nil
 SelectedPreset   = nil
-QueueInitialized    = false
-CombatStarted       = false
-RouteSelected       = false
-CharacterState = {}
+QueueInitialized = false
+CombatStarted    = false
+RouteSelected    = false
+CharacterState   = {}
 
 --============================ CONSTANT ==========================--
 
@@ -293,14 +293,14 @@ end
 -----------------
 
 function SetState(newState)
-    State = newState
-    StateStartedAt = os.time()
+    State            = newState
+    StateStartedAt   = os.time()
     QueueInitialized = false
-    CombatStarted = false
-    DeadStartedAt = nil
+    CombatStarted    = false
+    DeadStartedAt    = nil
     EncounterEndedAt = nil
-    LootBaseline = nil
-    RouteSelected = false
+    LootBaseline     = nil
+    RouteSelected    = false
 
     LogDebug(string.format("%s State changed -> %s..!!", LogPrefix, GetStateName(newState)))
 end
@@ -492,7 +492,7 @@ function CharacterState.QueueForDuty()
         end
 
         QueueInitialized = true
-        StateStartedAt = os.time()
+        StateStartedAt   = os.time()
     end
 
     if StateTimedOut(Timeouts.Queue) then
@@ -607,7 +607,7 @@ end
 
 function CharacterState.KillBoss()
     if IsDead() then
-        DeadStartedAt = DeadStartedAt or os.time()
+        DeadStartedAt    = DeadStartedAt or os.time()
         EncounterEndedAt = nil
 
         if os.time() - DeadStartedAt < Timeouts.Release and AcceptPrompt(RaisePrompt) then
@@ -625,7 +625,7 @@ function CharacterState.KillBoss()
     DeadStartedAt = nil
 
     if IsInCombat() then
-        CombatStarted = true
+        CombatStarted    = true
         EncounterEndedAt = nil
 
         if StateTimedOut(Timeouts.Fight) then
