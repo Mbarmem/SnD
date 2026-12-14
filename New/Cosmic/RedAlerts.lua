@@ -92,8 +92,8 @@ AlertTimeout    = 15
 --    Run    --
 ---------------
 
-ReportTarget = "Collection Point"
-ReportRange  = 4
+ReportTarget   = "Collection Point"
+ReportRange    = 4
 TargetAttempts = 20
 
 --------------------
