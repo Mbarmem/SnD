@@ -76,7 +76,7 @@ MoveRange       = 1
 
 Locations = {
     sanctuary = {
-        zoneId  = 1055,
+        zoneId = 1055,
 
         workshop = {
             name      = "Tactful Taskmaster",
@@ -111,11 +111,11 @@ Locations = {
         },
 
         furball = {
-            name       = "Felicitous Furball",
-            x          = -273,
-            y          = 41,
-            z          = 210,
-            option     = 2,
+            name   = "Felicitous Furball",
+            x      = -273,
+            y      = 41,
+            z      = 210,
+            option = 2,
         },
 
         export = {
@@ -205,6 +205,7 @@ end
 
 function ReleaseNpc()
     local closed = true
+
     if MenuOwned and NpcSelected() then
         local deadline = os.time() + MenuTimeout
         while NpcSelected() and not IsAddonReady("SelectYesno") and not IsAddonReady("SelectIconString") do
@@ -274,6 +275,7 @@ end
 
 function RestoreRun()
     local restored = true
+
     if AdvanceOwned then
         AdvanceOwned = not HasPlugin("TextAdvance") or not TextAdvanceSetControl(LogPrefix, false)
 
