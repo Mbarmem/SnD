@@ -23,7 +23,11 @@ dependencies:
 --    General    --
 -------------------
 
-LogPrefix  = "[ClusterFarm]"
+LogPrefix = "[ClusterFarm]"
+
+----------------------------
+--    State Management    --
+----------------------------
 
 CombatState  = { rotation = "off", ai = false }
 AtOutpost    = false
@@ -31,7 +35,12 @@ AtFarm       = false
 Departure    = nil
 OwnedTarget  = nil
 RetryNoticed = false
+
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
 
 ActionDelay = 1
 CheckDelay  = 2
@@ -54,7 +63,12 @@ AetheryteName = "Bozjan Aetheryte"
 ShardRange    = 3
 TravelRange   = 30
 FarmRange     = 2
+
 --=========================== FUNCTIONS ==========================--
+
+-------------------
+--    Cleanup    --
+-------------------
 
 function StopCombat()
     local rotation = RotationSolverSetModeWithState(CombatState, "off", ActionDelay)
@@ -72,6 +86,10 @@ function OnCleanup()
         ClearTarget()
     end
 end
+
+----------------
+--    Move    --
+----------------
 
 function CanEnterZadnor()
     return IsInZone(Zones.Gangos.Id) and IsOutsideDuty() and IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsPlayerCasting() and not LifestreamIsBusy() and not PathIsRunning() and not PathfindInProgress()
@@ -172,6 +190,10 @@ function ReachFarm()
     distance = GetDistanceToPoint(FarmPoint.x, FarmPoint.y, FarmPoint.z)
     return distance ~= nil and distance <= FarmRange
 end
+
+----------------
+--    Main    --
+----------------
 
 function RunClusterFarm()
     if type(Teleport) ~= "function" or type(WaitUntil) ~= "function" or type(BossModRebornIsAIEnabled) ~= "function" or type(CombatPluginsIdle) ~= "function" or type(ExecuteStanceAction) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(BossModRebornSetAIWithState) ~= "function" or type(IsOutsideDuty) ~= "function" or type(WaitForNavMesh) ~= "function" then
