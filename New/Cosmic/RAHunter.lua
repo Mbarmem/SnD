@@ -41,12 +41,12 @@ configs:
 --    General    --
 -------------------
 
-SinusEnabledConfig      = Config.Get("Sinus Enabled")
-PhaennaEnabledConfig    = Config.Get("Phaenna Enabled")
-OizysEnabledConfig      = Config.Get("Oizys Enabled")
-AuxesiaEnabledConfig    = Config.Get("Auxesia Enabled")
-ZoneWaitConfig          = Config.Get("Zone Wait")
-LogPrefix               = "[RAHunter]"
+SinusEnabledConfig   = Config.Get("Sinus Enabled")
+PhaennaEnabledConfig = Config.Get("Phaenna Enabled")
+OizysEnabledConfig   = Config.Get("Oizys Enabled")
+AuxesiaEnabledConfig = Config.Get("Auxesia Enabled")
+ZoneWaitConfig       = Config.Get("Zone Wait")
+LogPrefix            = "[RAHunter]"
 
 ----------------------------
 --    State Management    --
@@ -78,21 +78,21 @@ AlertReadyTimeout  = 5
 TravelRetryDelay   = 15
 AlertGrace         = 120
 AnnouncementGrace  = 60
-CallbackDelay           = 1.5       -- delay after UI callbacks to reduce addon/client instability
-TalkAdvanceDelay        = 1.0       -- delay between Talk callbacks
-PostInteractDelay       = 2.0       -- allow menu addons time to settle after interacting
-AddonPollInterval       = 0.5       -- polling interval for addon readiness/state checks
-NodePollInterval        = 1.0       -- polling interval for UI text reads
-StartupDelay            = 3.0       -- grace period after pressing Start before doing anything
+CallbackDelay      = 1.5       -- delay after UI callbacks to reduce addon/client instability
+TalkAdvanceDelay   = 1.0       -- delay between Talk callbacks
+PostInteractDelay  = 2.0       -- allow menu addons time to settle after interacting
+AddonPollInterval  = 0.5       -- polling interval for addon readiness/state checks
+NodePollInterval   = 1.0       -- polling interval for UI text reads
+StartupDelay       = 3.0       -- grace period after pressing Start before doing anything
 
 -------------------
 --    General    --
 -------------------
 
 UseIce               = true
-UseStellarReturn        = true
-UseCruisingwayCoords    = true
-TravelOption            = 0
+UseStellarReturn     = true
+UseCruisingwayCoords = true
+TravelOption         = 0
 TravelWindows        = {"SelectYesno", "WKSPlanetSelect", "SelectString", "Talk"}
 TargetRetries        = 20
 MissingTimerChecks   = 3
@@ -113,28 +113,28 @@ ZoneCycle = {
         display     = "Sinus",
         enabled     = SinusEnabledConfig,
         territory   = SinusTerritory,
-        cruisingway = {-40.92, 11.89, -97.29},
+        cruisingway = { -40.92,  11.89,  -97.29},
         planet      = {0, 1}
     },
     {
         display     = "Phaenna",
         enabled     = PhaennaEnabledConfig,
         territory   = PhaennaTerritory,
-        cruisingway = {278.09, 52.02, -378.46},
+        cruisingway = { 278.09,  52.02, -378.46},
         planet      = {1, 1}
     },
     {
         display     = "Oizys",
         enabled     = OizysEnabledConfig,
         territory   = OizysTerritory,
-        cruisingway = {-202.93, 0.49, 67.31},
+        cruisingway = {-202.93,   0.49,   67.31},
         planet      = {2, 1}
     },
     {
         display     = "Auxesia",
         enabled     = AuxesiaEnabledConfig,
         territory   = AuxesiaTerritory,
-        cruisingway = {364.68, 204.13, 394.90},
+        cruisingway = { 364.68, 204.13,  394.90},
         planet      = {3, 1}
     },
 }
@@ -211,6 +211,7 @@ function ZoneByTerritory(territory)
             return zone
         end
     end
+
     return nil
 end
 
@@ -362,7 +363,6 @@ function TravelViaCruisingway(target)
     end
 
     local here = ZoneByTerritory(GetZoneID())
-
     if not here then
         Echo(string.format("Enter a Cosmic Exploration sector before travelling to %s..!!", target.display), LogPrefix)
         LogInfo(string.format("%s Enter a Cosmic Exploration sector before travelling to %s..!!", LogPrefix, target.display))
