@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Lord of Verminion - A barebones script for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -298,8 +298,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("Lord of Verminion script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s Lord of Verminion script completed successfully..!!", LogPrefix))
+    Echo(string.format("LoV script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s LoV script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
