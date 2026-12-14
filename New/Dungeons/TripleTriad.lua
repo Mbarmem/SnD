@@ -38,11 +38,11 @@ LogPrefix    = "[TripleTriad]"
 --    State Management    --
 ----------------------------
 
-Started         = false
-StartDeadline   = 0
-WaitingForEntry = false
-BossAIStarted   = false
-RotationStarted = false
+Started          = false
+StartDeadline    = 0
+WaitingForEntry  = false
+BossAIStarted    = false
+RotationStarted  = false
 PreviousSettings = {}
 
 --============================ CONSTANT ==========================--
