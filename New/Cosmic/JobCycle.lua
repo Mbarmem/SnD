@@ -73,17 +73,17 @@ Order = {
 --------------------
 
 CanonicalByKey = {
-    carpenter      = "Carpenter",      crp = "Carpenter",
-    blacksmith     = "Blacksmith",     bsm = "Blacksmith",
-    armorer        = "Armorer",        arm = "Armorer",
-    goldsmith      = "Goldsmith",      gsm = "Goldsmith",
-    leatherworker  = "Leatherworker",  ltw = "Leatherworker",
-    weaver         = "Weaver",         wvr = "Weaver",
-    alchemist      = "Alchemist",      alc = "Alchemist",
-    culinarian     = "Culinarian",     cul = "Culinarian",
-    miner          = "Miner",          min = "Miner",
-    botanist       = "Botanist",       btn = "Botanist",
-    fisher         = "Fisher",         fsh = "Fisher",
+    carpenter     = "Carpenter",     crp = "Carpenter",
+    blacksmith    = "Blacksmith",    bsm = "Blacksmith",
+    armorer       = "Armorer",       arm = "Armorer",
+    goldsmith     = "Goldsmith",     gsm = "Goldsmith",
+    leatherworker = "Leatherworker", ltw = "Leatherworker",
+    weaver        = "Weaver",        wvr = "Weaver",
+    alchemist     = "Alchemist",     alc = "Alchemist",
+    culinarian    = "Culinarian",    cul = "Culinarian",
+    miner         = "Miner",         min = "Miner",
+    botanist      = "Botanist",      btn = "Botanist",
+    fisher        = "Fisher",        fsh = "Fisher",
 }
 
 --=========================== FUNCTIONS ==========================--
@@ -126,6 +126,7 @@ end
 
 function NextJobIndex()
     local current = CurrentJobName()
+
     for index, name in ipairs(Order) do
         if current == name then
             return index % #Order + 1
@@ -190,7 +191,7 @@ end
 ----------------
 
 function RunJobCycle()
-    local missingIce = type(IceStart) ~= "function" or type(IceStop) ~= "function" or type(IceIsRunning) ~= "function"
+    local missingIce    = type(IceStart) ~= "function" or type(IceStop) ~= "function" or type(IceIsRunning) ~= "function"
     local missingPlayer = type(SwitchJob) ~= "function" or type(GetPlayerPosition) ~= "function" or type(GetDistance) ~= "function"
     if missingIce or missingPlayer or type(WaitForPlayer) ~= "function" or type(WaitUntil) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
@@ -228,11 +229,12 @@ function RunJobCycle()
             IceState.started = false
         end
 
-        local now = os.time()
+        local now      = os.time()
         local position = GetPlayerPosition()
         if not Player or not Player.Job or not PositionAvailable(position) or IsBetweenAreas() then
             missingUntil = missingUntil or now + LoadTimeout
-            origin = nil
+            origin       = nil
+
             if now >= missingUntil then
                 Echo(string.format("Could not read the current job or player position..!!"), LogPrefix)
                 LogInfo(string.format("%s Could not read the current job or player position..!!", LogPrefix))
@@ -240,6 +242,7 @@ function RunJobCycle()
             end
         else
             missingUntil = nil
+
             if not CycleReady() then
                 origin = nil
             elseif not origin or GetDistance(origin, position) > MoveThreshold then
@@ -250,7 +253,7 @@ function RunJobCycle()
                     return false
                 end
 
-                index = index % #Order + 1
+                index  = index % #Order + 1
                 origin = nil
             end
         end
