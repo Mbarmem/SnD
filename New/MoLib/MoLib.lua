@@ -1762,6 +1762,41 @@ end
 
 --------------------------------------------------------------------
 
+--- Stops only an owned ICE session and retains ownership until idle is confirmed
+--- @param state table        caller state passed to IceStart
+--- @param timeout number?    [optional] seconds to wait (default 10), nonpositive values check idle only
+--- @return boolean idle      true when the scheduler is idle, false otherwise
+--- @overload fun(state: table): boolean
+function IceStop(state, timeout)
+    local running = IceIsRunning()
+    if running == false then
+        state.started = false
+        LogDebug("[MoLib] IceStop: already idle")
+        return true
+    end
+
+    if not running or not state.started or (timeout or 10) <= 0 then
+        LogDebug("[MoLib] IceStop: scheduler unavailable, unowned or no time available")
+        return false
+    end
+
+    if not CallIpcAction("ICE.Disable", { "object" }) then
+        LogDebug("[MoLib] IceStop: disable action unavailable")
+        return false
+    end
+
+    if not WaitUntil(function() return IceIsRunning() == false end, timeout or 10) then
+        LogDebug("[MoLib] IceStop: could not confirm shutdown")
+        return false
+    end
+
+    state.started = false
+    LogDebug("[MoLib] IceStop: stopped")
+    return true
+end
+
+--------------------------------------------------------------------
+
 --==================--
 --    Lifestream    --
 --==================--
