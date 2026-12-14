@@ -1455,6 +1455,29 @@ end
 
 --------------------------------------------------------------------
 
+--- Requests a BossModReborn AI preset and checks the selection
+--- @param name string?        [optional] preset name, nil clears the active preset
+--- @return boolean success    true when the requested selection is active, false otherwise
+--- @overload fun(): boolean
+function BossModRebornSetPreset(name)
+    if name ~= nil and (type(name) ~= "string" or not name:find("%S") or name:find("%c")) then
+        LogDebug("[MoLib] BossModRebornSetPreset: invalid name")
+        return false
+    end
+
+    if not IsIpcReady("BossMod.AI.GetPreset", { "string" }) or not CallIpcAction("BossMod.AI.SetPreset", { "string" }, name or "") then
+        LogDebug("[MoLib] BossModRebornSetPreset: preset IPC unavailable")
+        return false
+    end
+
+    local current = BossModRebornGetPreset()
+    local success = current == (name or "")
+    LogDebug(string.format("[MoLib] BossModRebornSetPreset: %s -> %s", tostring(name), tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
