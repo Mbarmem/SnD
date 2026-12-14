@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 0.3.3
-description: Multi-Account AutoDuty Hybrid - Primary Runner + Secondary Monitor
+version: 0.3.4
+description: Multi-account AutoDuty - Lead dungeon runs or monitor party offers until stopped
 plugin_dependencies:
 - AutoDuty
 - Automaton
@@ -21,8 +21,9 @@ configs:
     description: Enable this only on the primary/leader account.
     default: false
   ZoneID:
-    description: The Zone ID / AutoDuty Duty ID of the dungeon to farm.
+    description: Dungeon territory ID to run or accept on both accounts.
     default: 1044
+    min: 1
   MaxRuns:
     description: Number of runs to complete (primary role only). Set to 0 for infinite.
     default: 0
@@ -42,11 +43,14 @@ configs:
       - "Scenario"
       - "Variant"
   MaxTime:
-    description: Max time in dungeon before abandoning (secondary role only).
+    description: Maximum seconds in the dungeon before requesting an exit (secondary only).
     default: 1800
+    min: 1
   RepairThreshold:
-    description: Gear % at which to trigger repairs. Set to 0 to disable.
+    description: Repair below this durability percentage before queueing or after secondary duty exit. Set to 0 to disable.
     default: 20
+    min: 0
+    max: 100
   RequiredPartySize:
     description: Required number of party members before queueing or accepting a duty.
     default: 4
@@ -72,21 +76,102 @@ RepairThreshold   = Config.Get("RepairThreshold")
 RequiredPartySize = Config.Get("RequiredPartySize")
 LogPrefix         = "[MultiAD]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+YesAlreadyPaused = false
+PreviousSettings = {}
+DutyStarted      = false
+StartDeadline    = 0
+QueueRequested   = false
+CombatState      = { rotation = "off", ai = false }
+
 --============================ CONSTANT ==========================--
 
---------------------
---    Timeouts    --
---------------------
+-------------------
+--    Timings    --
+-------------------
 
+DeathWarningDelay = 120
+CheckDelay        = 1
+StartTimeout      = 15
+PollDelay         = 0.2
+RetryDelay        = 5
+PartyTimeout      = 300
 BoundTimeout    = 60
 RunTimeout      = 1800
 PartyCheckDelay = 2
+StartGrace        = 2
+PluginTimeout     = 5
+
+-------------------
+--    Plugins    --
+-------------------
+
+DutyModeKey = "Meta.DutyModeEnum"
+UnsyncedKey = "Meta.Unsynced"
 
 --=========================== FUNCTIONS ==========================--
 
-----------------
---    Misc    --
-----------------
+-------------------
+--    Cleanup    --
+-------------------
+
+function DutyStopped()
+    return not AutoDutyIsRunning() and not AutoDutyIsNavigating() and AutoDutyIsStopped()
+end
+
+function RestoreYesAlready()
+    if YesAlreadyPaused then
+        SetYesAlready(true)
+        YesAlreadyPaused = not WaitUntil(IsYesAlreadyRunning, PluginTimeout, PollDelay)
+    end
+
+    return not YesAlreadyPaused
+end
+
+function StopOwnedDuty()
+    if DutyStarted then
+        local remaining = StartDeadline - os.time()
+        if not DutyStopped() or (remaining > 0 and WaitUntil(function() return not DutyStopped() end, remaining, PollDelay)) then
+            AutoDutyStop()
+        end
+    end
+
+    if QueueRequested then
+        local state = DFGetQueueState()
+        if not IsBoundByDuty() and not IsBetweenAreas() and (state == "Pending" or state == "Queued" or state == "Ready") then
+            DFCancelQueue()
+            QueueRequested = not WaitUntil(function() return DFGetQueueState() == "None" or IsBetweenAreas() or IsBoundByDuty() end, PluginTimeout, PollDelay)
+        else
+            QueueRequested = false
+        end
+    end
+
+    if DutyStarted then
+        DutyStarted = not WaitUntil(DutyStopped, StartTimeout, PollDelay)
+    end
+
+    local rotation = RotationSolverSetModeWithState(CombatState, "off", PollDelay)
+    local ai       = BossModRebornSetAIWithState(CombatState, false, PollDelay)
+    return not DutyStarted and not QueueRequested and rotation and ai
+end
+
+function OnCleanup()
+    local owned    = DutyStarted or QueueRequested or CombatState.ai or CombatState.aiPending or CombatState.rotation ~= "off" or CombatState.rotationPending
+    local stopped  = not owned or StopOwnedDuty()
+    local restored = not next(PreviousSettings) or AutoDutyRestoreSettings(PreviousSettings)
+    local enabled  = RestoreYesAlready()
+    if not stopped or not restored or not enabled then
+        Echo(string.format("Check AutoDuty, the queue, rotation, AI and YesAlready after cleanup..!!"), LogPrefix)
+        LogInfo(string.format("%s Check AutoDuty, the queue, rotation, AI and YesAlready after cleanup..!!", LogPrefix))
+    end
+end
+
+-------------------
+--    Prepare    --
+-------------------
 
 function RunsText()
     if MaxRuns == 0 then
@@ -96,299 +181,391 @@ function RunsText()
     return tostring(MaxRuns)
 end
 
-function HasRequiredParty()
-    return HasPartySize(RequiredPartySize)
+function ReadyToQueue()
+    return IsOutsideDuty() and not IsDead() and DutyStopped() and CombatPluginsIdle() and not IsAddonReady("ContentsFinderConfirm")
 end
 
-function WaitForRequiredParty()
-    local lastCount = -1
-
-    while not HasRequiredParty() do
-        local partyCount = GetPartyCount()
-
-        if partyCount ~= lastCount then
-            LogInfo(string.format("%s Waiting for required party size: %d / %d members.", LogPrefix, partyCount, RequiredPartySize))
-            lastCount = partyCount
-        end
-
-        if AutoDutyIsRunning() then
-            LogInfo(string.format("%s AutoDuty is running without the required party size. Stopping AutoDuty.", LogPrefix))
-            AutoDutyStop()
-        end
-
-        Wait(PartyCheckDelay)
-    end
-
-    LogInfo(string.format("%s Required party size detected: %d / %d members.", LogPrefix, GetPartyCount(), RequiredPartySize))
+function InConfiguredDuty()
+    return IsBoundByDuty() and not IsBetweenAreas() and IsInZone(ZoneID)
 end
 
---------------------------------------------------------------------
-
-function WaitUntilBoundWithPartyCheck(timeout)
-    local startTime = os.time()
-    local lastPartyCount = RequiredPartySize
-
-    while not IsBoundByDuty() do
-        local partyCount = GetPartyCount()
-
-        if partyCount ~= RequiredPartySize then
-            if partyCount ~= lastPartyCount then
-                LogInfo(string.format("%s Party changed while queueing: %d / %d members.", LogPrefix, partyCount, RequiredPartySize))
-                lastPartyCount = partyCount
-            end
-
-            return false, "party"
-        end
-
-        if (os.time() - startTime) >= timeout then
-            return false, "timeout"
-        end
-
-        Wait(1)
+function StartCombat()
+    if not InConfiguredDuty() or not CombatPluginsIdle() or (not PrimaryPlayer and not DutyStopped()) then
+        return false
     end
 
-    return true, nil
+    if not BossModRebornSetAIWithState(CombatState, true, PollDelay) or not InConfiguredDuty() or (not PrimaryPlayer and not DutyStopped()) then
+        return false
+    end
+
+    return RotationSolverSetModeWithState(CombatState, "auto", PollDelay)
+end
+
+function ConfirmExit()
+    local requested = false
+    local deadline  = os.time() + BoundTimeout
+    while os.time() < deadline do
+        if IsOutsideDuty() and not IsInZone(ZoneID) then
+            return WaitForPlayer(deadline - os.time()) and IsOutsideDuty() and not IsDead() and not IsInZone(ZoneID)
+        end
+
+        if not requested and InConfiguredDuty() and CanLeaveInstance() then
+            requested = LeaveInstance()
+        end
+
+        Wait(CheckDelay)
+    end
+
+    return false
 end
 
 -------------------
 --    Primary    --
 -------------------
 
-function RunPrimary()
-    LogInfo(string.format("%s Primary mode started.", LogPrefix))
-    LogInfo(string.format("%s ZoneID/DutyID: %s", LogPrefix, tostring(ZoneID)))
-    LogInfo(string.format("%s DutyMode: %s", LogPrefix, tostring(DutyMode)))
-    LogInfo(string.format("%s Unsynced: %s", LogPrefix, tostring(Unsynced)))
-    LogInfo(string.format("%s MaxRuns: %s", LogPrefix, RunsText()))
-    LogInfo(string.format("%s Required party size: %d", LogPrefix, RequiredPartySize))
+function PreparePrimary()
+    if not WaitForRequiredParty(RequiredPartySize, LogPrefix, PartyCheckDelay, PartyTimeout) then
+        Echo(string.format("Timed out waiting for %d party members..!!", RequiredPartySize), LogPrefix)
+        LogInfo(string.format("%s Timed out waiting for %d party members..!!", LogPrefix, RequiredPartySize))
+        return false
+    end
 
-    local runCount = 0
+    if not WaitForPlayer(BoundTimeout) or not ReadyToQueue() then
+        Echo(string.format("Check player readiness, duty status and combat plugins before queueing..!!"), LogPrefix)
+        LogInfo(string.format("%s Check player readiness, duty status and combat plugins before queueing..!!", LogPrefix))
+        return false
+    end
 
-    while MaxRuns == 0 or runCount < MaxRuns do
-        WaitForRequiredParty()
-        local nextRun = runCount + 1
-        LogInfo(string.format("%s Preparing run %s / %s.", LogPrefix, tostring(nextRun), RunsText()))
+    if RepairThreshold > 0 and NeedsRepair(RepairThreshold) and not Repair(RepairThreshold) then
+        Echo(string.format("Could not repair equipment before queueing..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not repair equipment before queueing..!!", LogPrefix))
+        return false
+    end
 
-        if RepairThreshold > 0 and NeedsRepair(RepairThreshold) then
-            LogInfo(string.format("%s Gear below %d%% durability. Repairing before queueing.", LogPrefix, RepairThreshold))
-            Repair(RepairThreshold)
-            Wait(1)
+    if not ReadyToQueue() or DFIsDutyComplete() == nil then
+        Echo(string.format("Check the duty state and plugins after repairs..!!"), LogPrefix)
+        LogInfo(string.format("%s Check the duty state and plugins after repairs..!!", LogPrefix))
+        return false
+    end
+
+    if not HasPartySize(RequiredPartySize) then
+        return true, false
+    end
+
+    local mode     = DutyMode == "Duty Support" and "Support" or DutyMode
+    local unsynced = tostring(Unsynced)
+    local applied  = AutoDutyApplySetting(PreviousSettings, UnsyncedKey, unsynced) and ReadyToQueue() and AutoDutyApplySetting(PreviousSettings, DutyModeKey, mode)
+    local sync     = AutoDutyGetConfig(UnsyncedKey)
+    local current  = AutoDutyGetConfig(DutyModeKey)
+    if not applied or type(sync) ~= "string" or sync:lower() ~= unsynced or type(current) ~= "string" or current:lower() ~= mode:lower() or not ReadyToQueue() then
+        Echo(string.format("Check AutoDuty settings, queue and combat plugins..!!"), LogPrefix)
+        LogInfo(string.format("%s Check AutoDuty settings, queue and combat plugins..!!", LogPrefix))
+        return false
+    end
+
+    return true, true
+end
+
+function EnterConfiguredDuty()
+    local deadline = os.time() + BoundTimeout
+    while os.time() < deadline do
+        if InConfiguredDuty() then
+            QueueRequested = false
+            return true
         end
 
-        AutoDutySetConfig("Meta.Unsynced", tostring(Unsynced))
-        Wait(2)
-        AutoDutySetConfig("Meta.DutyModeEnum", DutyMode)
-        Wait(2)
-        -- Final check after repairs and configuration.
-        if not HasRequiredParty() then
-            LogInfo(string.format("%s Party changed before AutoDuty start: %d / %d members. Cancelling attempt.", LogPrefix, GetPartyCount(), RequiredPartySize))
-            AutoDutyStop()
-            Wait(PartyCheckDelay)
-        else
-            LogInfo(string.format("%s Starting run %s / %s with %d party members.", LogPrefix, tostring(nextRun), RunsText(), GetPartyCount()))
-            AutoDutyRun(ZoneID, 1, true)
-            Wait(2)
-            Execute("/bmrai on")
-            Execute("/rotation auto")
-            Wait(1)
-            LogInfo(string.format("%s Waiting until bound by duty.", LogPrefix))
-            local bound, failureReason = WaitUntilBoundWithPartyCheck(BoundTimeout)
+        if not IsBetweenAreas() and not IsBoundByDuty() and not HasPartySize(RequiredPartySize) then
+            return false
+        end
 
-            if not bound then
-                if failureReason == "party" then
-                    LogInfo(string.format("%s Required party size was lost before entering the duty. Stopping AutoDuty.", LogPrefix))
-                else
-                    LogInfo(string.format("%s Timed out waiting to be bound by duty. Aborting this attempt.", LogPrefix))
-                end
+        Wait(PollDelay)
+    end
 
-                Execute("/rotation off")
-                AutoDutyStop()
-                Wait(5)
-            else
-                LogInfo(string.format("%s Bound by duty. Waiting for AutoDuty to finish.", LogPrefix))
-                local startTime = os.time()
-                local stuck = false
+    return false
+end
 
-                while AutoDutyIsRunning() do
-                    if (os.time() - startTime) >= RunTimeout then
-                        LogInfo(string.format("%s AutoDuty has been running for over %ds. Forcing stop.", LogPrefix, RunTimeout))
-                        stuck = true
-                        break
-                    end
+function MonitorPrimary()
+    local completed = false
+    local deadline  = os.time() + RunTimeout
+    while os.time() < deadline and IsBoundByDuty() do
+        if not IsBetweenAreas() then
+            if not IsInZone(ZoneID) then
+                return false
+            end
 
-                    Wait(5)
-                end
-
-                if stuck then
-                    Execute("/rotation off")
-                    AutoDutyStop()
-                    Wait(5)
-                else
-                    runCount = runCount + 1
-                end
-
-                Execute("/rotation off")
-                WaitForPlayer()
-
-                if not stuck then
-                    LogInfo(string.format("%s Run finished %s / %s.", LogPrefix, tostring(runCount), RunsText()))
-                end
-
-                AutoDutyStop()
-                Wait(5)
+            if DFIsDutyComplete() then
+                completed = true
             end
         end
+
+        if DutyStopped() and not IsBetweenAreas() then
+            break
+        end
+
+        Wait(PollDelay)
     end
 
-    LogInfo(string.format("%s MaxRuns completed. Primary script finished.", LogPrefix))
-    Echo("Multi-Account AutoDuty primary completed successfully..!!", LogPrefix)
+    return completed
+end
 
-    while true do
-        Wait(30)
+function RunPrimaryDuty()
+    StartDeadline  = os.time() + StartGrace
+    DutyStarted    = true
+    QueueRequested = true
+    AutoDutyRun(ZoneID, 1, true)
+
+    local started   = WaitUntil(function() return not DutyStopped() or InConfiguredDuty() or not HasPartySize(RequiredPartySize) end, StartTimeout, PollDelay)
+    local entered   = started and EnterConfiguredDuty()
+    local combat    = entered and not DutyStopped() and StartCombat()
+    local completed = combat and MonitorPrimary()
+    local stopped   = StopOwnedDuty()
+    if not stopped or not ConfirmExit() then
+        Echo(string.format("Could not confirm AutoDuty shutdown, queue withdrawal and duty exit..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm AutoDuty shutdown, queue withdrawal and duty exit..!!", LogPrefix))
+        return false
     end
+
+    if entered and not combat then
+        Echo(string.format("Could not start AutoDuty and combat plugins in the configured duty..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not start AutoDuty and combat plugins in the configured duty..!!", LogPrefix))
+        return false
+    end
+
+    return true, completed
+end
+
+function RunPrimary()
+    LogInfo(string.format("%s Primary mode for zone %d, mode %s, unsynced %s, party size %d..!!", LogPrefix, ZoneID, DutyMode, tostring(Unsynced), RequiredPartySize))
+
+    local runCount = 0
+    while MaxRuns == 0 or runCount < MaxRuns do
+        local ready, configured = PreparePrimary()
+        if not ready then
+            return false
+        end
+
+        if configured and HasPartySize(RequiredPartySize) and ReadyToQueue() then
+            LogInfo(string.format("%s Preparing run %d / %s..!!", LogPrefix, runCount + 1, RunsText()))
+
+            local success, completed = RunPrimaryDuty()
+            if not success then
+                return false
+            end
+
+            if completed then
+                runCount = runCount + 1
+                LogInfo(string.format("%s Run finished %d / %s..!!", LogPrefix, runCount, RunsText()))
+            else
+                LogInfo(string.format("%s Duty did not complete. Retrying after exit..!!", LogPrefix))
+            end
+        end
+
+        if MaxRuns == 0 or runCount < MaxRuns then
+            Wait(RetryDelay)
+        end
+    end
+
+    if next(PreviousSettings) and not AutoDutyRestoreSettings(PreviousSettings) then
+        Echo(string.format("Could not restore AutoDuty settings after the final run..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not restore AutoDuty settings after the final run..!!", LogPrefix))
+        return false
+    end
+
+    return true
 end
 
 ---------------------
 --    Secondary    --
 ---------------------
 
-function RunSecondary()
-    LogInfo(string.format("%s Secondary mode started.", LogPrefix))
-    LogInfo(string.format("%s ZoneID: %s", LogPrefix, tostring(ZoneID)))
-    LogInfo(string.format("%s MaxTime: %s", LogPrefix, tostring(MaxTime)))
-    LogInfo(string.format("%s RepairThreshold: %s", LogPrefix, tostring(RepairThreshold)))
-    LogInfo(string.format("%s Required party size: %d", LogPrefix, RequiredPartySize))
+function PauseYesAlready()
+    local enabled = IsYesAlreadyRunning()
+    if enabled == false then
+        return true
+    end
 
+    if enabled then
+        YesAlreadyPaused = true
+        SetYesAlready(false)
+
+        if WaitUntil(function() return IsYesAlreadyRunning() == false end, PluginTimeout, PollDelay) then
+            return true
+        end
+    end
+
+    Echo(string.format("Could not confirm YesAlready is paused..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not confirm YesAlready is paused..!!", LogPrefix))
+    return false
+end
+
+function MonitorSecondary()
+    local deadAt
+    local deadline = os.time() + MaxTime
+    local warned   = false
     local gearFine = true
-    local inDungeonTime = 0
-    local isDeadTime = 0
-    local maxZoneTime = 0
-    local wasInDungeon = false
-
-    Execute("/bmrai on")
-    Execute("/rotation auto")
-
-    while true do
-        Wait(1)
-        local currentlyInDungeon = IsInZone(ZoneID)
-
-        -- Detect entry.
-        if currentlyInDungeon and not wasInDungeon then
-            LogInfo(string.format("%s Entered configured duty zone.", LogPrefix))
-            Execute("/bmrai on")
-            Execute("/rotation auto")
-            wasInDungeon = true
-            inDungeonTime = 0
-            isDeadTime = 0
-            maxZoneTime = 0
-        end
-
-        -- Detect exit before resetting counters.
-        if not currentlyInDungeon and wasInDungeon then
-            LogInfo(string.format("%s Left configured duty zone. Stopping AutoDuty.", LogPrefix))
-
-            AutoDutyStop()
-            Execute("/rotation off")
-            wasInDungeon = false
-            inDungeonTime = 0
-            isDeadTime = 0
-            maxZoneTime = 0
-            WaitForPlayer()
-
-            if not gearFine then
-                LogInfo(string.format("%s Repairing degraded equipment after duty.", LogPrefix))
-                Repair(RepairThreshold)
-                SetYesAlready(true)
-                gearFine = true
-            end
-        end
-
-        if IsPlayerAvailable() and not IsDead() then
-            if currentlyInDungeon then
-                local zoneLeft = InstancedContent.ContentTimeLeft
-
-                if type(zoneLeft) == "number" then
-                    if zoneLeft > maxZoneTime then
-                        maxZoneTime = zoneLeft
-                    end
-
-                    local elapsed = maxZoneTime - zoneLeft
-
-                    if elapsed >= 0 then
-                        inDungeonTime = elapsed
-                    end
-                else
-                    inDungeonTime = inDungeonTime + 1
-                end
-
-                if gearFine and RepairThreshold > 0 and NeedsRepair(RepairThreshold) then
-                    LogInfo(string.format("%s Gear degraded. Will repair after this run.", LogPrefix))
-                    SetYesAlready(false)
-                    gearFine = false
-                end
-
-                if inDungeonTime > MaxTime then
-                    LogInfo(string.format("%s Dungeon time limit exceeded. Leaving instance.", LogPrefix))
-                    LeaveInstance()
-                end
-            else
-                -- AutoDuty must not remain active outside the duty
-                -- without the configured party size.
-                if AutoDutyIsRunning() and not HasRequiredParty() then
-                    LogInfo(string.format("%s AutoDuty is running without the required party size: %d / %d. Stopping.", LogPrefix, GetPartyCount(), RequiredPartySize))
-                    AutoDutyStop()
-                end
-
-                if not gearFine then
-                    LogInfo(string.format("%s Repairing degraded equipment.", LogPrefix))
-                    Repair(RepairThreshold)
-                    SetYesAlready(true)
-                    gearFine = true
-                end
-
-                if IsAddonReady("ContentsFinderConfirm") then
-                    Wait(1)
-
-                    if IsAddonReady("ContentsFinderConfirm") then
-                        local partyCount = GetPartyCount()
-
-                        if HasRequiredParty() then
-                            LogInfo(string.format("%s Duty confirm detected with %d / %d party members. Accepting.", LogPrefix, partyCount, RequiredPartySize))
-                            Execute("/callback ContentsFinderConfirm Commence")
-                            SetYesAlready(true)
-                        else
-                            LogInfo(string.format("%s Duty confirm detected without the required party size: %d / %d. Not accepting.", LogPrefix, partyCount, RequiredPartySize))
-                            AutoDutyStop()
-                        end
-                    end
-                end
-            end
-        end
-
-        if currentlyInDungeon and inDungeonTime > 10 then
-            if IsAddonReady("SelectYesno") then
-                Execute("/click SelectYesno Yes")
+    while os.time() < deadline and (IsBoundByDuty() or IsBetweenAreas()) do
+        if not IsBetweenAreas() then
+            if not IsInZone(ZoneID) or not DutyStopped() then
+                Echo(string.format("The duty changed or another AutoDuty run started..!!"), LogPrefix)
+                LogInfo(string.format("%s The duty changed or another AutoDuty run started..!!", LogPrefix))
+                return false
             end
 
             if IsDead() then
-                isDeadTime = isDeadTime + 1
-
-                if isDeadTime == 120 then
-                    LogInfo(string.format("%s Warning: Player has been dead for over 2 minutes.", LogPrefix))
+                deadAt = deadAt or os.time()
+                if not warned and os.time() >= deadAt + DeathWarningDelay then
+                    warned = true
+                    LogInfo(string.format("%s Player has been dead for two minutes..!!", LogPrefix))
                 end
             else
-                isDeadTime = 0
+                deadAt = nil
+                warned = false
+
+                if gearFine and RepairThreshold > 0 and IsPlayerAvailable() and NeedsRepair(RepairThreshold) then
+                    if not PauseYesAlready() then
+                        return false
+                    end
+
+                    gearFine = false
+                end
             end
         end
+
+        Wait(CheckDelay)
     end
+
+    return true
+end
+
+function RunSecondaryDuty()
+    if not StartCombat() then
+        Echo(string.format("Could not start combat plugins in the configured duty..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not start combat plugins in the configured duty..!!", LogPrefix))
+        return false
+    end
+
+    if not MonitorSecondary() then
+        return false
+    end
+
+    if not StopOwnedDuty() or not ConfirmExit() then
+        Echo(string.format("Could not confirm secondary combat shutdown and duty exit..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm secondary combat shutdown and duty exit..!!", LogPrefix))
+        return false
+    end
+
+    if not RestoreYesAlready() then
+        Echo(string.format("Could not restore YesAlready after duty..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not restore YesAlready after duty..!!", LogPrefix))
+        return false
+    end
+
+    if RepairThreshold > 0 and (not ReadyToQueue() or not Repair(RepairThreshold)) then
+        Echo(string.format("Could not confirm repairs after duty..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm repairs after duty..!!", LogPrefix))
+        return false
+    end
+
+    return true
+end
+
+function RunSecondary()
+    LogInfo(string.format("%s Monitoring offers for zone %d with party size %d..!!", LogPrefix, ZoneID, RequiredPartySize))
+
+    local deadline
+    local accepted = false
+    while true do
+        if InConfiguredDuty() then
+            if not RunSecondaryDuty() then
+                return false
+            end
+
+            accepted = false
+            deadline = nil
+        elseif not IsBetweenAreas() and IsBoundByDuty() then
+            Echo(string.format("Entered a different duty. Check ZoneID..!!"), LogPrefix)
+            LogInfo(string.format("%s Entered a different duty. Check ZoneID..!!", LogPrefix))
+            return false
+        else
+            if not IsAddonReady("ContentsFinderConfirm") then
+                accepted = false
+                if IsOutsideDuty() then
+                    deadline = nil
+                end
+            elseif not accepted and not IsBetweenAreas() and not IsBoundByDuty() and not IsDead() and HasPartySize(RequiredPartySize) then
+                if not DutyStopped() or not CombatPluginsIdle() then
+                    Echo(string.format("Check AutoDuty and combat plugins before accepting a duty..!!"), LogPrefix)
+                    LogInfo(string.format("%s Check AutoDuty and combat plugins before accepting a duty..!!", LogPrefix))
+                    return false
+                end
+
+                accepted = DFConfirmDuty(ZoneID, false)
+                if accepted then
+                    deadline = os.time() + BoundTimeout
+                end
+            end
+
+            if deadline and os.time() >= deadline then
+                Echo(string.format("Could not confirm entry into the configured duty..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not confirm entry into the configured duty..!!", LogPrefix))
+                return false
+            end
+        end
+
+        Wait(PollDelay)
+    end
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunMultiAD()
+    local missingPlayer = type(WaitForPlayer) ~= "function" or type(Repair) ~= "function" or type(NeedsRepair) ~= "function" or type(LeaveInstance) ~= "function" or type(CanLeaveInstance) ~= "function"
+    local missingDuty   = type(WaitUntil) ~= "function" or type(IsOutsideDuty) ~= "function" or type(DFGetQueueState) ~= "function" or type(HasPartySize) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyIsRunning) ~= "function"
+    local missingCombat = type(RotationSolverSetModeWithState) ~= "function" or type(BossModRebornSetAIWithState) ~= "function" or type(BossModRebornIsAIEnabled) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(CombatPluginsIdle) ~= "function"
+    local missingLeader = PrimaryPlayer and (type(WaitForRequiredParty) ~= "function" or type(DFIsDutyComplete) ~= "function" or type(DFCancelQueue) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function")
+    local missingMember = not PrimaryPlayer and (type(DFConfirmDuty) ~= "function" or type(IsYesAlreadyRunning) ~= "function" or type(SetYesAlready) ~= "function")
+    if missingPlayer or missingDuty or missingCombat or missingLeader or missingMember then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    local invalidDuty = type(ZoneID) ~= "number" or ZoneID < 1 or ZoneID % 1 ~= 0 or type(RequiredPartySize) ~= "number" or RequiredPartySize < 1 or RequiredPartySize > 8 or RequiredPartySize % 1 ~= 0
+    local invalidGear = type(RepairThreshold) ~= "number" or RepairThreshold < 0 or RepairThreshold > 100
+    local invalidRuns = PrimaryPlayer and (type(MaxRuns) ~= "number" or MaxRuns < 0 or MaxRuns > 100 or MaxRuns % 1 ~= 0 or type(DutyMode) ~= "string" or not DutyMode:match("%S") or type(Unsynced) ~= "boolean")
+    local invalidTime = not PrimaryPlayer and (type(MaxTime) ~= "number" or MaxTime < 1)
+    if invalidDuty or invalidGear or invalidRuns or invalidTime or type(PrimaryPlayer) ~= "boolean" then
+        Echo(string.format("Check the duty, party size, repair threshold and run limits in MultiAD settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Check the duty, party size, repair threshold and run limits in MultiAD settings..!!", LogPrefix))
+        return false
+    end
+
+    if not WaitForPlayer(BoundTimeout) or not ReadyToQueue() or (PrimaryPlayer and DFIsDutyComplete() == nil) then
+        Echo(string.format("Check duty state and start with AutoDuty, rotation and AI idle..!!"), LogPrefix)
+        LogInfo(string.format("%s Check duty state and start with AutoDuty, rotation and AI idle..!!", LogPrefix))
+        return false
+    end
+
+    if PrimaryPlayer then
+        return RunPrimary()
+    end
+
+    return RunSecondary()
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("MultiAD script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s MultiAD script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-if PrimaryPlayer then
-    RunPrimary()
-else
-    RunSecondary()
-end
+Finish(RunMultiAD())
 
 --============================== END =============================--
