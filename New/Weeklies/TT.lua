@@ -1,22 +1,18 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.2
-description: Triple Triad - A barebones script for weeklies
-plugin_dependencies:
-- Lifestream
-- Saucy
-- vnavmesh
+version: 3.1.3
+description: Triple Triad - Play regular or tournament matches in the Battle Hall
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
   name: latest
   type: unknown
 configs:
   AutoSelectMode:
-    description: Automatically choose tournament or regular based on the biweekly Triple Triad tournament schedule.
+    description: Play tournament matches during tournament weeks. Otherwise check for prizes and play regular matches.
     default: true
   TournamentWeekReference:
-    description: Known tournament week date in YYYY-MM-DD format. Default is 2026-06-23.
+    description: Date in a tournament week (YYYY-MM-DD). Weekly reset is Tuesday at 08:00 UTC. Invalid dates use 2026-06-23.
     default: "2026-06-23"
   PlayRegular:
     description: Play the regular Triple Triad weekly when AutoSelectMode is disabled.
@@ -24,12 +20,15 @@ configs:
   RegularMatches:
     description: Number of regular matches to play.
     default: 15
+    min: 1
   PlayTournament:
     description: Play Triple Triad Tournament matches when AutoSelectMode is disabled.
     default: false
   TournamentMatches:
     description: Number of tournament matches to play.
     default: 20
+    min: 1
+    max: 20
 
 [[End Metadata]]
 --]=====]
@@ -46,44 +45,212 @@ PlayRegular             = Config.Get("PlayRegular")
 RegularMatches          = Config.Get("RegularMatches")
 PlayTournament          = Config.Get("PlayTournament")
 TournamentMatches       = Config.Get("TournamentMatches")
-ClaimTournamentPrizes   = false
-Collection              = "Weeklies"
-WaitPlugins             = { "TextAdvance", "YesAlready" }
 LogPrefix               = "[TT]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+ClaimTournamentPrizes = false
+CollectionStarted     = false
+QueueRequested        = false
+OfferVerified         = false
+SaucyStarted          = false
+StopFailed            = false
+DialogueTarget        = nil
+OwnedTarget           = nil
+
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
+
+LoadTimeout    = 90
+QueueTimeout   = 60
+MenuTimeout    = 30
+StartTimeout   = 30
+IdleTimeout    = 15
+MatchSeconds   = 120
+MinimumTimeout = 1800
+PollDelay      = 0.2
+MenuDelay      = 1
+SettleSeconds  = 2
+SubmitTimeout  = 5
+WithdrawTimeout = 10
+MoveTimeout    = 120
 
 --------------------
 --    Schedule    --
 --------------------
 
-SecondsPerWeek          = 7 * 24 * 60 * 60
-WeeklyResetOffsetUtc    = (5 * 24 * 60 * 60) + (8 * 60 * 60) -- Tuesday 11:00 AST / 08:00 UTC, relative to Unix epoch Thursday.
+EpochYear      = 1970
+EpochDays      = 719162
+DaysPerYear    = 365
+LeapInterval   = 4
+Century        = 100
+LeapCycle      = 400
+MonthDays      = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+February       = 2
+SecondsPerDay  = 86400
+NoonUtc        = 43200
+WeeksPerCycle  = 2
+SecondsPerWeek = 604800
+ResetOffset    = 460800
+DefaultDate    = "2026-06-23"
+TournamentCap  = 20
+
+------------------
+--    Travel    --
+------------------
+
+TravelAttempts = 3
+QueueAttempts  = 2
+KeeperDestination = "Entrance & Card Squares"
+BattleHallDuty = 195
+KeeperRange    = 3
+OpponentRange  = 1.5
+ChallengeRange = 2
+BattleHallZone = 579
+SaucerZone     = 144
+
+----------------
+--    NPCs    --
+----------------
+
+InvalidEntityId = 0xE0000000
+Recordkeeper   = "Tournament Recordkeeper"
+TournamentNpc = "Flichoirel the Lordling"
+RegularNpc = "Nell Half-full"
+
+-------------------
+--    Plugins    --
+-------------------
+
+Collection = "Weeklies"
+WaitPlugins    = { "TextAdvance", "YesAlready", "Lifestream", "Saucy", "vnavmesh" }
 
 --=========================== FUNCTIONS ==========================--
 
-----------------------
---    Collection    --
-----------------------
+-----------------------
+--    Collections    --
+-----------------------
 
 function EnableRunCollection()
-    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins })
+    if RunCollection then
+        Echo(string.format("Finish the active collection run before starting TT..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish the active collection run before starting TT..!!", LogPrefix))
+        return false
+    end
+
+    CollectionStarted = true
+
+    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins, timeout = LoadTimeout })
     if not success then
-        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
-        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+        Echo(string.format("Could not switch to Weeklies: %s..!!", reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to Weeklies: %s..!!", LogPrefix, reason))
     end
 
     return success
 end
 
--- SND runs this when the script finishes, fails or is stopped
-function OnCleanup()
-    EndCollection()
+-------------------
+--    Cleanup    --
+-------------------
+
+function StopSaucy()
+    if SaucyStarted then
+        SaucyStarted = not SaucySetTriad(0)
+        if SaucyStarted then
+            if not StopFailed then
+                StopFailed = true
+                Echo(string.format("Could not stop the Saucy match session..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not stop the Saucy match session..!!", LogPrefix))
+            end
+
+            return false
+        end
+    end
+
+    return true
 end
 
---------------------
---    Schedule    --
---------------------
+function WithdrawQueue()
+    if not QueueRequested then
+        return true
+    end
+
+    local state = DFGetQueueState()
+    if state == "Ready" and IsAddonReady("ContentsFinderConfirm") and not OfferVerified then
+        QueueRequested = false
+        Echo(string.format("Check the unverified duty offer in Duty Finder..!!"), LogPrefix)
+        LogInfo(string.format("%s Check the unverified duty offer in Duty Finder..!!", LogPrefix))
+        return false
+    end
+
+    if state == "None" or state == "Accepted" or state == "InContent" or IsBoundByDuty() or IsBetweenAreas() then
+        QueueRequested = false
+        return true
+    end
+
+    QueueRequested = false
+    if not DFCancelQueue() or not WaitUntil(function() return DFGetQueueState() == "None" end, WithdrawTimeout, PollDelay) then
+        Echo(string.format("Could not confirm withdrawal from the Battle Hall queue..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm withdrawal from the Battle Hall queue..!!", LogPrefix))
+        return false
+    end
+
+    return true
+end
+
+function HasNpcDialogue()
+    return DialogueTarget and not IsBetweenAreas() and not IsPlayingMiniGame() and HasTarget(DialogueTarget.name, false, DialogueTarget.id)
+end
+
+function ReleaseNpc()
+    if HasNpcDialogue() and IsAddonReady("Talk") then
+        Execute("/callback Talk true 0")
+        Wait(PollDelay)
+    end
+
+    if HasNpcDialogue() then
+        if IsAddonReady("SelectYesno") and DialogueTarget.prompt then
+            Execute("/callback SelectYesno true 1")
+        elseif IsAddonReady("TripleTriadRanking") and DialogueTarget.name == Recordkeeper then
+            Execute("/callback TripleTriadRanking true -1")
+        elseif IsAddonReady("SelectIconString") and DialogueTarget.name ~= Recordkeeper then
+            Execute("/callback SelectIconString true -1")
+        elseif IsAddonReady("SelectString") then
+            Execute("/callback SelectString true -1")
+        end
+    end
+
+    DialogueTarget = nil
+    if OwnedTarget and not IsBetweenAreas() and HasTarget(OwnedTarget.name, false, OwnedTarget.id) then
+        ClearTarget()
+    end
+
+    OwnedTarget = nil
+end
+
+-- SND runs this when the script finishes, fails or is stopped
+function OnCleanup()
+    StopSaucy()
+    WithdrawQueue()
+    ReleaseNpc()
+
+    if CollectionStarted then
+        CollectionStarted = not EndCollection()
+        if CollectionStarted then
+            Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+        end
+    end
+end
+
+-------------------
+--    Prepare    --
+-------------------
 
 function ParseDate(dateText)
     local year, month, day = tostring(dateText):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
@@ -92,304 +259,305 @@ function ParseDate(dateText)
         return nil
     end
 
-    return os.time({
-        year = tonumber(year),
-        month = tonumber(month),
-        day = tonumber(day),
-        hour = 12,
-        min = 0,
-        sec = 0
-    })
-end
+    year, month, day = tonumber(year), tonumber(month), tonumber(day)
 
-function GetTTWeekIndex(unixSeconds)
-    return math.floor((unixSeconds - WeeklyResetOffsetUtc) / SecondsPerWeek)
-end
-
-function IsTournamentWeek()
-    local referenceTime = ParseDate(TournamentWeekReference)
-
-    if not referenceTime then
-        LogInfo(string.format("%s Invalid TournamentWeekReference '%s'. Defaulting to tournament week.", LogPrefix, tostring(TournamentWeekReference)))
-        referenceTime = ParseDate("2026-06-23")
+    local leap = year % LeapInterval == 0 and (year % Century ~= 0 or year % LeapCycle == 0)
+    local days = MonthDays[month]
+    if leap and month == February then
+        days = days + 1
     end
 
-    local weeksSinceReference = GetTTWeekIndex(os.time()) - GetTTWeekIndex(referenceTime)
-    return weeksSinceReference % 2 == 0
+    if year < EpochYear or not days or day < 1 or day > days then
+        return nil
+    end
+
+    local priorYears = year - 1
+    local total = priorYears * DaysPerYear + priorYears // LeapInterval - priorYears // Century + priorYears // LeapCycle - EpochDays + day - 1
+    for index = 1, month - 1 do
+        total = total + MonthDays[index]
+    end
+
+    if leap and month > February then
+        total = total + 1
+    end
+
+    return total * SecondsPerDay + NoonUtc
+end
+
+function GetTTWeekIndex(seconds)
+    return math.floor((seconds - ResetOffset) / SecondsPerWeek)
 end
 
 function SelectPlayMode()
-    if AutoSelectMode == false then
-        LogInfo(string.format("%s AutoSelectMode disabled. Using manual config: PlayTournament=%s, PlayRegular=%s.", LogPrefix, tostring(PlayTournament), tostring(PlayRegular)))
-        return
+    if type(AutoSelectMode) ~= "boolean" or (not AutoSelectMode and (type(PlayTournament) ~= "boolean" or type(PlayRegular) ~= "boolean")) then
+        Echo(string.format("Check the Triple Triad mode settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Check the Triple Triad mode settings..!!", LogPrefix))
+        return false
     end
 
-    PlayTournament = IsTournamentWeek()
-    PlayRegular = not PlayTournament
-    ClaimTournamentPrizes = PlayRegular
+    if AutoSelectMode then
+        local reference = ParseDate(TournamentWeekReference)
+        if not reference then
+            LogInfo(string.format("%s Invalid TournamentWeekReference. Using %s..!!", LogPrefix, DefaultDate))
+            reference = ParseDate(DefaultDate)
+        end
 
-    if PlayTournament then
-        LogInfo(string.format("%s AutoSelectMode selected tournament matches.", LogPrefix))
-    else
-        LogInfo(string.format("%s AutoSelectMode selected regular matches.", LogPrefix))
+        PlayTournament        = (GetTTWeekIndex(os.time()) - GetTTWeekIndex(reference)) % WeeksPerCycle == 0
+        PlayRegular           = not PlayTournament
+        ClaimTournamentPrizes = PlayRegular
     end
+
+    if not PlayTournament and not PlayRegular then
+        Echo(string.format("No Triple Triad mode selected. Skipping..!!"), LogPrefix)
+        LogInfo(string.format("%s No Triple Triad mode selected. Skipping..!!", LogPrefix))
+        return false
+    end
+
+    local function validCount(count, limit)
+        return type(count) == "number" and count >= 1 and count <= limit and count % 1 == 0
+    end
+
+    if (PlayRegular and not validCount(RegularMatches, (math.maxinteger - os.time()) // MatchSeconds)) or (PlayTournament and not validCount(TournamentMatches, TournamentCap)) then
+        Echo(string.format("Check the configured Triple Triad match counts..!!"), LogPrefix)
+        LogInfo(string.format("%s Check the configured Triple Triad match counts..!!", LogPrefix))
+        return false
+    end
+
+    return true
 end
 
 ----------------------
 --    Tournament    --
 ----------------------
 
-function EnrollTournament()
-    LogInfo(string.format("%s Enrolling in tournament...", LogPrefix))
-    MoveToTarget("Tournament Recordkeeper", 3)
-    Interact("Tournament Recordkeeper")
+function MenuOpen()
+    return IsAddonReady("Talk") or IsAddonReady("SelectString") or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") or IsAddonReady("TripleTriadRanking")
+end
 
-    while not IsAddonReady("SelectString") do
-        if IsAddonReady("Talk") then
-            Execute("/click Talk Click")
-        end
-        Wait(1)
+function ReadyForTT()
+    return IsPlayerAvailable() and not IsDead() and not IsBetweenAreas() and not IsInCombat() and not IsPlayerCasting() and not IsPlayingMiniGame() and not MenuOpen() and not IsAddonReady("ContentsFinderConfirm") and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning() and SaucyIsTriadEnabled() == false
+end
+
+function InBattleHall()
+    return IsInZone(BattleHallZone) and IsBoundByDuty() and not IsBetweenAreas() and not IsDead()
+end
+
+function ValidDutyState()
+    local state = DFGetQueueState()
+    if IsInDutyQueue() then
+        return false
     end
 
-    Execute("/callback SelectString true 0")
+    if InBattleHall() then
+        return state == "None" or state == "InContent"
+    end
 
-    local alreadyEnrolled = false
-    local start = os.time()
-    repeat
-        if IsAddonReady("TripleTriadRanking") then
-            alreadyEnrolled = true
+    return not IsBoundByDuty() and state == "None"
+end
+
+function CanQueue()
+    return CanTravel() and not IsInDutyQueue() and ReadyForTT()
+end
+
+function NearKeeper()
+    local npc = IsInZone(SaucerZone) and Entity.GetEntityByName(Recordkeeper)
+    return npc and npc.Name == Recordkeeper and npc.IsTargetable
+end
+
+function ApproachNpc(name, range)
+    if not WaitForPlayer(LoadTimeout) or not WaitForNavMesh(LoadTimeout) or not ReadyForTT() then
+        return nil
+    end
+
+    local npc = HasTarget(name, false) and Entity.Target or Entity.GetEntityByName(name)
+    local id  = npc and npc.EntityId
+    if type(id) ~= "number" or id <= 0 or id == InvalidEntityId or npc.Name ~= name or not npc.IsTargetable then
+        return nil
+    end
+
+    if not HasTarget(name, false, id) then
+        OwnedTarget = { name = name, id = id }
+        if not Target(name, nil, nil, false) then
+            return nil
+        end
+    end
+
+    local pos = HasTarget(name, false, id) and Entity.Target.Position
+    if not pos or not pos.X or not pos.Y or not pos.Z or not ReadyForTT() or not MoveTo(pos.X, pos.Y, pos.Z, range, false, MoveTimeout) or not HasTarget(name, false, id) or not ReadyForTT() then
+        return nil
+    end
+
+    return id
+end
+
+function OpenNpc(name, id, range)
+    DialogueTarget = { name = name, id = id }
+    if not InteractTarget(name, id, range) then
+        DialogueTarget = nil
+        Echo(string.format("Could not interact with %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Could not interact with %s..!!", LogPrefix, name))
+        return false
+    end
+
+    return true
+end
+
+function VisitRecordkeeper()
+    if not TravelWithRetry(KeeperDestination, NearKeeper, LogPrefix, { attempts = TravelAttempts, canContinue = CanTravel, readyTimeout = LoadTimeout }) or not NearKeeper() or not CanQueue() then
+        Echo(string.format("Could not reach %s..!!", KeeperDestination), LogPrefix)
+        LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, KeeperDestination))
+        return false
+    end
+
+    local id = ApproachNpc(Recordkeeper, KeeperRange)
+    if not id or not IsInZone(SaucerZone) or not CanQueue() then
+        Echo(string.format("Could not reach the Tournament Recordkeeper..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not reach the Tournament Recordkeeper..!!", LogPrefix))
+        return false
+    end
+
+    if not OpenNpc(Recordkeeper, id, KeeperRange) then
+        return false
+    end
+
+    local dismissed = false
+    local talked    = false
+    local selected  = false
+    local confirmed = false
+    local ranking   = false
+    local idleSince = nil
+    local deadline  = os.time() + MenuTimeout
+    while IsInZone(SaucerZone) and CanTravel() and not IsBetweenAreas() and os.time() < deadline do
+        if MenuOpen() and not HasTarget(Recordkeeper, false, id) then
             break
         end
 
         if IsAddonReady("SelectYesno") then
+            idleSince = nil
+            if selected and not confirmed then
+                confirmed = true
+                Execute("/callback SelectYesno true 0")
+                DialogueTarget.prompt = false
+            end
+        elseif IsAddonReady("Talk") then
+            talked    = true
+            idleSince = nil
+            Execute("/callback Talk true 0")
+        elseif IsAddonReady("TripleTriadRanking") then
+            idleSince = nil
+            Execute(PlayTournament and not ranking and "/callback TripleTriadRanking true -2" or "/callback TripleTriadRanking true -1")
+            ranking = true
+        elseif IsAddonReady("SelectString") then
+            idleSince = nil
+            if not selected then
+                selected = true
+                DialogueTarget.prompt = true
+                Execute("/callback SelectString true 0")
+            elseif not dismissed and (ranking or confirmed or ClaimTournamentPrizes) then
+                dismissed = true
+                Execute(PlayTournament and "/callback SelectString true 3" or "/callback SelectString true -1")
+            end
+        elseif IsPlayerAvailable() and not MenuOpen() and (confirmed or ranking or (ClaimTournamentPrizes and (selected or talked))) then
+            idleSince = idleSince or os.time()
+            if os.time() - idleSince >= SettleSeconds then
+                ReleaseNpc()
+                return true
+            end
+        else
+            idleSince = nil
+        end
+
+        Wait(MenuDelay)
+    end
+
+    Echo(string.format("Could not confirm the Tournament Recordkeeper dialogue..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not confirm the Tournament Recordkeeper dialogue..!!", LogPrefix))
+    return false
+end
+
+-------------------
+--    Matches    --
+-------------------
+
+function PlayMatchesAgainst(name, matches, option)
+    local id = InBattleHall() and ApproachNpc(name, OpponentRange)
+    if not id or not InBattleHall() or not ValidDutyState() or not ReadyForTT() then
+        Echo(string.format("Cannot challenge %s. Check the opponent and Saucy..!!", name), LogPrefix)
+        LogInfo(string.format("%s Cannot challenge %s. Check the opponent and Saucy..!!", LogPrefix, name))
+        return false
+    end
+
+    SaucyStarted = true
+    if not SaucySetTriad(matches) then
+        SaucyStarted = false
+        Echo(string.format("Could not start Saucy Triple Triad..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not start Saucy Triple Triad..!!", LogPrefix))
+        return false
+    end
+
+    if not InBattleHall() or not IsPlayerAvailable() or SaucyIsTriadEnabled() ~= true or IsPlayingMiniGame() or MenuOpen() then
+        Echo(string.format("Could not start a challenge against %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Could not start a challenge against %s..!!", LogPrefix, name))
+        return false
+    end
+
+    if not OpenNpc(name, id, ChallengeRange) then
+        return false
+    end
+
+    local played    = 0
+    local playing   = false
+    local deadline  = os.time() + math.max(MinimumTimeout, matches * MatchSeconds)
+    local idleUntil = os.time() + StartTimeout
+    local nextClick = 0
+    while InBattleHall() and os.time() < deadline do
+        local active = IsPlayingMiniGame()
+        if active == nil then
             break
         end
 
-        if IsAddonReady("Talk") then
-            Execute("/click Talk Click")
-        end
-        Wait(1)
-    until (os.time() - start) >= 30
-
-    if alreadyEnrolled then
-        LogInfo(string.format("%s Already enrolled in tournament, closing NPC window...", LogPrefix))
-        Execute("/callback TripleTriadRanking true -2")
-        Wait(1)
-
-        if IsAddonReady("TripleTriadRanking") then
-            Execute("/callback TripleTriadRanking true -1")
-            Wait(1)
-        end
-
-        if IsAddonReady("SelectString") then
-            Execute("/callback SelectString true 3")
-        end
-    else
-        Execute("/callback SelectYesno true 0")
-
-        -- The registered Talk opens a moment after the Yes, so keep clicking until the player is free.
-        local talkStart = os.time()
-        local freeSince = nil
-        repeat
-            Wait(1)
-            if IsAddonReady("Talk") then
-                Execute("/click Talk Click")
-                freeSince = nil
-            elseif IsPlayerAvailable() then
-                freeSince = freeSince or os.time()
-            else
-                freeSince = nil
-            end
-        until (freeSince and (os.time() - freeSince) >= 2) or (os.time() - talkStart) >= 20
-    end
-
-    WaitForPlayer()
-end
-
-function ClaimTournamentRewards()
-    LogInfo(string.format("%s Claiming tournament prizes...", LogPrefix))
-    MoveToTarget("Tournament Recordkeeper", 3)
-    Interact("Tournament Recordkeeper")
-
-    local start = os.time()
-    local idleSince = nil
-    local sawAddon = false
-    local selectedPrizeOption = false
-    repeat
-        if IsAddonReady("SelectString") then
-            sawAddon = true
-            idleSince = nil
-            if selectedPrizeOption then
-                Execute("/callback SelectString true -1")
-            else
-                Execute("/callback SelectString true 0")
-                selectedPrizeOption = true
-            end
-            Wait(1)
-        elseif IsAddonReady("SelectYesno") then
-            sawAddon = true
-            idleSince = nil
-            Execute("/callback SelectYesno true 0")
-            Wait(1)
-        elseif IsAddonReady("TripleTriadRanking") then
-            sawAddon = true
-            idleSince = nil
-            Execute("/callback TripleTriadRanking true -1")
-            Wait(1)
-        elseif IsAddonReady("Talk") then
-            sawAddon = true
-            idleSince = nil
-            Execute("/click Talk Click")
-            Wait(1)
-        else
-            idleSince = idleSince or os.time()
-            if sawAddon and (os.time() - idleSince) >= 2 then
+        if active then
+            playing = true
+        elseif playing then
+            playing = false
+            played  = played + 1
+            idleUntil = os.time() + IdleTimeout
+            if played >= matches then
                 break
             end
-            Wait(1)
-        end
-    until (os.time() - start) >= 20
-
-    if IsAddonReady("SelectString") then
-        Execute("/callback SelectString true -1")
-        Wait(1)
-    end
-
-    if IsAddonReady("TripleTriadRanking") then
-        Execute("/callback TripleTriadRanking true -1")
-        Wait(1)
-    end
-
-    while IsAddonReady("Talk") do
-        Execute("/click Talk Click")
-        Wait(1)
-    end
-
-    WaitForPlayer()
-end
-
-function DoTournamentMatches()
-    LogInfo(string.format("%s Starting tournament matches...", LogPrefix))
-    return PlayMatchesAgainst("Flichoirel the Lordling", TournamentMatches, TournamentMatchOption)
-end
-
------------------
---    Triad    --
------------------
-
--- Stopping 3y out leaves the player too far from the NPC. The challenge menu uses
--- SelectIconString, not SelectString, so the script opens and accepts the first one itself.
-NpcStopDistance        = 1.5
-MatchIdleSeconds       = 15
-MatchStartGrace        = 30
-MatchMinTimeout        = 30 * 60
-MatchSecondsEach       = 120 -- matches ran about 55-60s each on client 2
-BattleHallQueueTimeout = 60
-
--- During a tournament the challenge opens a second SelectString: Normal Match, Tournament, Cancel
-NormalMatchOption      = 0
-TournamentMatchOption  = 1
-
-function AcceptChallengeMenu(matchOption)
-    if IsAddonReady("SelectIconString") then
-        Execute("/callback SelectIconString true 0") -- Triple Triad Challenge
-        return true
-    end
-
-    if IsAddonReady("SelectString") then
-        Execute(string.format("/callback SelectString true %d", matchOption)) -- Normal Match or Tournament
-        return true
-    end
-
-    return false
-end
-
--- Opens and accepts the first challenge; Saucy plays it and starts the matches after it.
-function StartChallenge(npcName, matchOption)
-    for attempt = 1, 3 do
-        if IsPlayingMiniGame() then
-            return true
-        end
-
-        Interact(npcName)
-
-        local start = os.time()
-        repeat
-            -- Without YesAlready, accept the challenge menu ourselves. With it enabled,
-            -- YesAlready can consume that menu before this script sees it; the minigame
-            -- transition is then the authoritative confirmation that the challenge began.
-            if IsPlayingMiniGame() then
-                return true
-            elseif AcceptChallengeMenu(matchOption) then
-                Wait(1)
-                return true
+        elseif SaucyIsTriadEnabled() ~= true or os.time() >= idleUntil then
+            break
+        elseif os.time() >= nextClick then
+            if MenuOpen() and not HasTarget(name, false, id) then
+                break
             end
 
-            if IsAddonReady("Talk") then
-                Execute("/click Talk Click")
+            if IsAddonReady("SelectIconString") then
+                Execute("/callback SelectIconString true 0")
+            elseif IsAddonReady("SelectString") then
+                Execute(string.format("/callback SelectString true %d", option))
+            elseif IsAddonReady("Talk") then
+                Execute("/callback Talk true 0")
             end
-            Wait(0.5)
-        until (os.time() - start) >= 4
 
-        LogInfo(string.format("%s %s did not open a challenge menu (attempt %d/3).", LogPrefix, npcName, attempt))
-    end
-
-    LogInfo(string.format("%s Could not start a challenge with %s; skipping matches.", LogPrefix, npcName))
-    return false
-end
-
-function PlayMatchesAgainst(npcName, matches, matchOption)
-    WaitForPlayer()
-    MoveToTarget(npcName, NpcStopDistance)
-    Wait(1)
-
-    if not Target(npcName) then
-        LogInfo(string.format("%s Could not target %s, skipping matches.", LogPrefix, npcName))
-        return false
-    end
-
-    -- Enable Saucy before the first challenge: the run that worked had Saucy on before the
-    -- deck window opened, and none has shown it taking over a window that was already open.
-    Execute("/saucy tt play " .. matches)
-    Execute("/saucy tt go")
-
-    if not StartChallenge(npcName, matchOption) then
-        Execute("/saucy tt stop")
-        return false
-    end
-
-    -- Saucy re-challenges between matches, so a short idle gap is not the end; a long one is.
-    -- Allow a longer wait before the first match, since nothing may be on screen yet.
-    local overallTimeout = math.max(MatchMinTimeout, matches * MatchSecondsEach)
-    local matchStart = os.time()
-    local lastBusy = os.time() + (MatchStartGrace - MatchIdleSeconds)
-    repeat
-        if AcceptChallengeMenu(matchOption) then
-            lastBusy = os.time()
-        elseif IsAddonReady("Talk") then
-            Execute("/click Talk Click")
-            lastBusy = os.time()
-        elseif IsPlayingMiniGame() or IsOccupiedInQuestEvent() then
-            lastBusy = os.time()
+            nextClick = os.time() + MenuDelay
         end
-        Wait(1)
-    until (os.time() - lastBusy) >= MatchIdleSeconds or (os.time() - matchStart) >= overallTimeout
 
-    if (os.time() - matchStart) >= overallTimeout then
-        LogInfo(string.format("%s Timed out after %d seconds while playing %s; stopping Saucy.", LogPrefix, overallTimeout, npcName))
-        Execute("/saucy tt stop") -- otherwise Saucy keeps playing and the leave is refused mid-match
-        WaitForPlayer()
+        Wait(PollDelay)
+    end
+
+    if not StopSaucy() then
         return false
     end
 
-    LogInfo(string.format("%s Matches against %s finished.", LogPrefix, npcName))
-    WaitForPlayer()
+    if played ~= matches or not WaitForPlayer(LoadTimeout) or not InBattleHall() or IsPlayingMiniGame() or MenuOpen() then
+        Echo(string.format("Could not confirm all matches against %s. Observed %d of %d..!!", name, played, matches), LogPrefix)
+        LogInfo(string.format("%s Could not confirm all matches against %s. Observed %d of %d..!!", LogPrefix, name, played, matches))
+        return false
+    end
+
+    ReleaseNpc()
     return true
-end
-
-function DoRegularTT()
-    LogInfo(string.format("%s Starting regular Triple Triad...", LogPrefix))
-    return PlayMatchesAgainst("Nell Half-full", RegularMatches, NormalMatchOption)
 end
 
 ----------------
@@ -397,85 +565,150 @@ end
 ----------------
 
 function BattleHall()
-    LogInfo(string.format("%s Entering Battle Hall...", LogPrefix))
-    for attempt = 1, 2 do
-        DFQueueDuty(195) -- The Triple Triad Battlehall
-        local queueStart = os.time()
-
-        repeat
-            Wait(1)
-            if IsAddonReady("ContentsFinderConfirm") then
-                Wait(1)
-                Execute("/click ContentsFinderConfirm Commence")
-            end
-        until IsBoundByDuty() or (os.time() - queueStart) >= BattleHallQueueTimeout
-
-        if IsBoundByDuty() then
-            return true
+    for attempt = 1, QueueAttempts do
+        if not CanQueue() then
+            break
         end
 
-        LogInfo(string.format("%s Battle Hall queue attempt %d/2 timed out.", LogPrefix, attempt))
+        OfferVerified = false
+        QueueRequested = true
+        if not DFQueueDuty(BattleHallDuty) then
+            QueueRequested = false
+            break
+        end
+
+        local observed  = false
+        local verifyBy  = nil
+        local submitted = os.time()
+        local deadline  = submitted + QueueTimeout
+        while os.time() < deadline do
+            local state = DFGetQueueState()
+            if IsBoundByDuty() or IsBetweenAreas() or state == "InContent" then
+                QueueRequested = false
+                if WaitUntil(InBattleHall, LoadTimeout, PollDelay) and WaitForPlayer(LoadTimeout) and InBattleHall() then
+                    return true
+                end
+
+                break
+            end
+
+            if state == "None" and (observed or os.time() - submitted >= SubmitTimeout) then
+                QueueRequested = false
+                break
+            end
+
+            if state == "Pending" or state == "Queued" or state == "Ready" or state == "Accepted" then
+                observed = true
+            end
+
+            if state == "Ready" and IsAddonReady("ContentsFinderConfirm") then
+                OfferVerified = DFConfirmDuty(BattleHallZone, OfferVerified)
+                verifyBy = verifyBy or os.time() + SubmitTimeout
+                if not OfferVerified and os.time() >= verifyBy then
+                    QueueRequested = false
+                    Echo(string.format("Could not verify the Battle Hall duty offer. Check Duty Finder..!!"), LogPrefix)
+                    LogInfo(string.format("%s Could not verify the Battle Hall duty offer. Check Duty Finder..!!", LogPrefix))
+                    return false
+                end
+            else
+                OfferVerified = false
+                verifyBy = nil
+            end
+
+            Wait(PollDelay)
+        end
+
+        if not WithdrawQueue() then
+            return false
+        end
+
+        if attempt < QueueAttempts and CanQueue() then
+            LogDebug(string.format("%s Retrying Battle Hall registration..!!", LogPrefix))
+            Wait(MenuDelay)
+        else
+            break
+        end
     end
 
-    LogInfo(string.format("%s Could not enter Battle Hall after two queue attempts.", LogPrefix))
+    Echo(string.format("Could not enter the Battle Hall..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not enter the Battle Hall..!!", LogPrefix))
     return false
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunTT()
+    if not SelectPlayMode() then
+        return false
+    end
+
+    local plugins = type(SaucyIsTriadEnabled) == "function" and type(SaucySetTriad) == "function" and type(StartCollection) == "function" and type(EndCollection) == "function"
+    local travel = type(InteractTarget) == "function" and type(TravelWithRetry) == "function" and type(CanTravel) == "function" and type(WaitUntil) == "function"
+    local duty = type(DFConfirmDuty) == "function" and type(DFGetQueueState) == "function" and type(DFQueueDuty) == "function" and type(DFCancelQueue) == "function"
+    if not plugins or not travel or not duty then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) or IsDead() or IsBetweenAreas() or IsPlayingMiniGame() or MenuOpen() or IsAddonReady("ContentsFinderConfirm") or not ValidDutyState() or SaucyIsTriadEnabled() then
+        Echo(string.format("Check player readiness, Saucy and the duty queue before starting TT..!!"), LogPrefix)
+        LogInfo(string.format("%s Check player readiness, Saucy and the duty queue before starting TT..!!", LogPrefix))
+        return false
+    end
+
+    if not EnableRunCollection() then
+        return false
+    end
+
+    if not ReadyForTT() or not ValidDutyState() then
+        Echo(string.format("Check that Saucy, navigation and Duty Finder are idle..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that Saucy, navigation and Duty Finder are idle..!!", LogPrefix))
+        return false
+    end
+
+    local entered = not InBattleHall()
+    if entered then
+        if (PlayTournament or ClaimTournamentPrizes) and not VisitRecordkeeper() then
+            return false
+        end
+
+        if not BattleHall() then
+            return false
+        end
+    end
+
+    local completed = not PlayTournament or PlayMatchesAgainst(TournamentNpc, TournamentMatches, 1)
+    if completed and PlayRegular then
+        completed = PlayMatchesAgainst(RegularNpc, RegularMatches, 0)
+    end
+
+    if not completed and (not entered or not InBattleHall() or SaucyStarted or not ReadyForTT()) then
+        return false
+    end
+
+    if not InBattleHall() or not ReadyForTT() or not LeaveInstance() or not WaitForCondition("BoundByDuty", false, LoadTimeout) or not WaitForPlayer(LoadTimeout) or IsInZone(BattleHallZone) or IsBoundByDuty() or IsBetweenAreas() then
+        Echo(string.format("Could not confirm leaving the Battle Hall..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm leaving the Battle Hall..!!", LogPrefix))
+        return false
+    end
+
+    return completed
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("TT script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s TT script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-if not EnableRunCollection() then
-    return
-end
-
-SelectPlayMode()
-Completed = true
-
-if not PlayTournament and not PlayRegular then
-    LogInfo(string.format("%s Nothing to do. Enable PlayRegular or PlayTournament.", LogPrefix))
-else
-    local inBattleHall = IsInZone(579)
-    if not inBattleHall then
-
-        if PlayTournament then
-            Teleport("Entrance & Card Squares")
-            EnrollTournament()
-        elseif ClaimTournamentPrizes then
-            Teleport("Entrance & Card Squares")
-            ClaimTournamentRewards()
-        end
-
-        inBattleHall = BattleHall()
-    end
-
-    if not inBattleHall then
-        Completed = false
-    else
-        WaitForPlayer()
-
-        if PlayTournament then
-            Completed = DoTournamentMatches() and Completed
-        end
-
-        if PlayRegular then
-            Completed = DoRegularTT() and Completed
-        end
-
-        if LeaveInstance() then
-            Completed = WaitForCondition("BoundByDuty", false) and Completed
-        else
-            LogInfo(string.format("%s Could not leave Battle Hall.", LogPrefix))
-            Completed = false
-        end
-        WaitForPlayer()
-    end
-end
-
-if Completed then
-    Echo("Triple Triad script completed successfully..!!", LogPrefix)
-    LogInfo(string.format("%s Triple Triad script completed successfully..!!", LogPrefix))
-else
-    Echo("Triple Triad script finished with errors or skipped matches.", LogPrefix)
-    LogInfo(string.format("%s Triple Triad script finished with errors or skipped matches.", LogPrefix))
-end
+Finish(RunTT())
 
 --============================== END =============================--
