@@ -4180,32 +4180,37 @@ end
 
 --------------------------------------------------------------------
 
---- Attempts to mount using a specific mount name or Mount Roulette if none is provided
---- @param mountName string?    [optional] the name of the mount to use; if nil or empty, uses Mount Roulette
---- @return nil
---- @overload fun(): nil
-function Mount(mountName)
-    if IsMounted() then
-        LogDebug("[MoLib] Mount: already mounted")
-        return
+--- Attempts to mount by name or uses Mount Roulette for a missing or empty name
+--- @param mountName string?    [optional] mount name without quotes or control characters
+--- @param timeout number?      [optional] seconds to wait (default 10), nonpositive values only check
+--- @return boolean mounted     true if mounted, false otherwise
+--- @overload fun(): boolean
+--- @overload fun(mountName: string): boolean
+function Mount(mountName, timeout)
+    if mountName ~= nil and mountName ~= "" and (type(mountName) ~= "string" or not mountName:find("%S") or mountName:find('[%c"]')) then
+        LogDebug("[MoLib] Mount: invalid mount name")
+        return false
     end
 
-    local startTime = os.time()
-    repeat
+    local deadline = os.time() + (timeout or 10)
+    while not IsMounted() do
+        local remaining = deadline - os.time()
+        if remaining <= 0 then
+            LogDebug("[MoLib] Mount: timed out")
+            return false
+        end
+
         if mountName and mountName ~= "" then
-            LogDebug(string.format("[MoLib] Mount: attempting to mount: %s", mountName))
             Execute(string.format('/mount "%s"', mountName))
         else
-            LogDebug("[MoLib] Mount: attempting Mount Roulette")
             ExecuteGeneralAction(CharacterAction.GeneralActions.mount)
         end
 
-        Wait(1)
-    until IsMounted() or (os.time() - startTime) > 10
-
-    if not IsMounted() then
-        LogDebug("[MoLib] Mount: failed to mount within timeout")
+        Wait(math.min(1, remaining))
     end
+
+    LogDebug("[MoLib] Mount: mounted")
+    return true
 end
 
 --------------------------------------------------------------------
