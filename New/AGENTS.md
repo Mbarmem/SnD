@@ -311,6 +311,19 @@ end
   is an unlimited wait the user selects through a documented setting, as
   described in section 1.
 
+### Plugin control
+
+- Control a plugin through its IPC whenever it registers a gate for the action.
+  Use `CallIpc` for gates that return a value and `CallIpcAction` for gates
+  that return nothing. Confirm the gate name in the plugin's code first.
+- Use a plugin slash command only when the plugin has no gate for that action.
+  Confirm the result through an IPC state read or a game state within a
+  deadline, never by a fixed pause alone.
+- Start plugin helper names with the plugin name (`CaZoStart`,
+  `IceIsRunning`), and file them under that plugin's IPC sub-section.
+- When an existing helper sends a slash command for an action the plugin
+  offers over IPC, switch it in its own fix commit or record it in Audit.md.
+
 ### Returns and logging
 
 - Before building a slash command, reject missing or blank names and names
