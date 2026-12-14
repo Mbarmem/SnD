@@ -72,10 +72,10 @@ ArrivalRange   = 1
 ---------------------
 
 Locations = {
-    { name = "Moongripper", zone = "Urqopacha", zoneId = 1187, aetheryte = "Worlar's Echo", spotName = "Sunken Stars", worldX = -57.21, worldZ = 304.67 },
-    { name = "Sprouting Perch", zone = "Heritage Found", zoneId = 1191, aetheryte = "The Outskirts", spotName = "Outskirts Shallows", worldX = -144.75, worldZ = -770.15 },
-    { name = "Shin Snuffler", zone = "Yak T'el", zoneId = 1189, aetheryte = "Iq Br'aax", spotName = "Ankledeep", worldX = -669.03, worldZ = 289.21 },
-    { name = "Hwittayoanaan Cichlid", zone = "Shaaloani", zoneId = 1190, aetheryte = "Mehwahhetsoan", spotName = "Niikwerepi", worldX = 420.92, worldZ = -708.28 },
+    { name = "Moongripper",           zone = "Urqopacha",      zoneId = 1187, aetheryte = "Worlar's Echo", spotName = "Sunken Stars",       worldX = -57.21,  worldZ = 304.67 },
+    { name = "Sprouting Perch",       zone = "Heritage Found", zoneId = 1191, aetheryte = "The Outskirts", spotName = "Outskirts Shallows", worldX = -144.75, worldZ = -770.15 },
+    { name = "Shin Snuffler",         zone = "Yak T'el",       zoneId = 1189, aetheryte = "Iq Br'aax",     spotName = "Ankledeep",          worldX = -669.03, worldZ = 289.21 },
+    { name = "Hwittayoanaan Cichlid", zone = "Shaaloani",      zoneId = 1190, aetheryte = "Mehwahhetsoan", spotName = "Niikwerepi",         worldX = 420.92,  worldZ = -708.28 },
 }
 
 --=========================== FUNCTIONS ==========================--
@@ -162,7 +162,7 @@ end
 ------------------
 
 function TravelToZone(loc)
-    local named = loc.aetheryte and loc.aetheryte ~= ""
+    local named    = loc.aetheryte and loc.aetheryte ~= ""
     local sameZone = IsInZone(loc.zoneId)
     if sameZone and not named and not loc.noMount then
         return true
@@ -177,12 +177,14 @@ function TravelToZone(loc)
 
     -- A named aetheryte or walking approach needs a fresh trip even in the same zone.
     local confirmed = not sameZone
+
     local function arrived()
         return confirmed and IsInZone(loc.zoneId)
     end
 
     local function travel(name)
         local success = Teleport(name, TravelTimeout, loc.zoneId)
+
         confirmed = confirmed or success
         return success
     end
@@ -216,7 +218,7 @@ function FlyToSpot(loc)
         return false
     end
 
-    local point = QueryMeshPointOnFloor(loc.worldX, SearchHeight, loc.worldZ, false, SearchRadius)
+    local point   = QueryMeshPointOnFloor(loc.worldX, SearchHeight, loc.worldZ, false, SearchRadius)
     local targetY = (type(point) == "userdata" or type(point) == "table") and Coordinate(point.Y)
     if not targetY then
         Echo(string.format("Could not find a landing height for %s..!!", loc.spotName), LogPrefix)
@@ -246,7 +248,7 @@ function FlyToSpot(loc)
         return false
     end
 
-    local stopped = WaitUntil(MovementIdle, StopTimeout, PollDelay)
+    local stopped  = WaitUntil(MovementIdle, StopTimeout, PollDelay)
     local position = CapturePosition()
     if not stopped or not ReadyAtSpot(loc) or not position or DistanceBetween(position.x, position.y, position.z, loc.worldX, targetY, loc.worldZ) > ArrivalRange then
         Echo(string.format("Could not confirm arrival at %s..!!", loc.spotName), LogPrefix)
@@ -298,6 +300,7 @@ function CaptureSpot(loc)
     end
 
     LogInfo(string.format("%s Fishing coordinate for %s: fishX = %.2f, fishZ = %.2f, fishY = %.2f..!!", LogPrefix, loc.name, fishing.x, fishing.z, fishing.y))
+
     table.insert(Results, { name = loc.name, landing = landing, fishing = fishing })
     return true
 end
@@ -308,7 +311,7 @@ end
 
 function RunBigFishCoordCapture()
     local missingTravel = type(GetAetheryteName) ~= "function" or type(Teleport) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(LifestreamAbort) ~= "function" or type(WaitForNavMesh) ~= "function"
-    local missingMove = type(GetPlayerPosition) ~= "function" or type(DistanceBetween) ~= "function" or type(QueryMeshPointOnFloor) ~= "function" or type(MoveTo) ~= "function" or type(Mount) ~= "function" or type(Dismount) ~= "function"
+    local missingMove   = type(GetPlayerPosition) ~= "function" or type(DistanceBetween) ~= "function" or type(QueryMeshPointOnFloor) ~= "function" or type(MoveTo) ~= "function" or type(Mount) ~= "function" or type(Dismount) ~= "function"
     if missingTravel or missingMove or type(WaitForPlayer) ~= "function" or type(WaitUntil) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
