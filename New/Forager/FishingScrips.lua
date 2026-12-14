@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Forager - Script for Fishing Gatherer Scrips
 plugin_dependencies:
 - AutoHook
@@ -403,8 +403,9 @@ function PrepareSettings()
         return false
     end
 
+    local missingAutoHook  = type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookCountPresets) ~= "function"
     local missingRetainers = (DoAutoRetainers or GrandCompanyTurnIn) and type(ARIsBusy) ~= "function"
-    if type(TravelWithRetry) ~= "function" or type(AutoHookIsEnabled) ~= "function" or missingRetainers then
+    if type(TravelWithRetry) ~= "function" or missingAutoHook or missingRetainers then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -416,8 +417,10 @@ function PrepareSettings()
         return false
     end
 
-    PreviousPreset = ReadHookPreset()
-    if not PreviousPreset then
+    PreviousPreset = AutoHookGetSelectedPreset()
+
+    local matches = PreviousPreset ~= nil and AutoHookCountPresets(SelectedFish.autoHookPreset)
+    if not matches or matches == 0 then
         Echo(string.format("Could not read AutoHook settings or find preset %s..!!", SelectedFish.autoHookPreset), LogPrefix)
         LogInfo(string.format("%s Could not read AutoHook settings or find preset %s..!!", LogPrefix, SelectedFish.autoHookPreset))
         return false
@@ -452,51 +455,6 @@ function CanStartFishing()
     end
 
     return true
-end
-
-function ReadHookPreset()
-    local directory = Svc.PluginInterface.ConfigDirectory
-    if not directory or not directory.Parent or not io or not io.open then
-        return nil
-    end
-
-    local file = io.open(tostring(directory.Parent.FullName) .. "/AutoHook.json", "r")
-    if not file then
-        return nil
-    end
-
-    local presets = {}
-    local name
-    local selected
-    local found = false
-    for line in file:lines() do
-        local preset = line:match('"PresetName"%s*:%s*"([^"]*)"')
-        if preset then
-            name = preset
-            if name == SelectedFish.autoHookPreset then
-                found = true
-            end
-        end
-
-        local id = line:match('"UniqueId"%s*:%s*"([^"]+)"')
-        if name and id then
-            presets[id] = name
-            name = nil
-        end
-
-        selected = line:match('"SelectedGuid"%s*:%s*"([^"]*)"')
-        if selected then
-            break
-        end
-    end
-
-    file:close()
-
-    if not found or not selected then
-        return nil
-    end
-
-    return selected == "" and "" or presets[selected]
 end
 
 function EnsureFisher()
