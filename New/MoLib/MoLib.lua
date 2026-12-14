@@ -2404,6 +2404,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks whether the navigation mesh is ready without waiting
+--- @return boolean ready    true when vnavmesh can accept paths, false otherwise
+function VnavmeshIsReady()
+    local ready = IPC.vnavmesh.IsReady() == true
+    LogDebug(string.format("[MoLib] VnavmeshIsReady: %s", tostring(ready)))
+    return ready
+end
+
+--------------------------------------------------------------------
+
 --- Initiates movement without pathfinding using vnavmesh
 --- Accepts either a single waypoint {x, y, z} or a table of waypoints { {x,y,z}, {x,y,z}, ... }
 --- @param coordinates table    a single waypoint {x,y,z} or a list of waypoints
