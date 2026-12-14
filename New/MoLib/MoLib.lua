@@ -3904,6 +3904,52 @@ end
 
 --------------------------------------------------------------------
 
+--- Accepts a matching duty offer once and resets the acceptance flag when the window closes
+--- @param destination number|string    territory ID or English duty name
+--- @param accepted boolean?            [optional] previous result for this queue attempt (default false)
+--- @return boolean accepted            true while the accepted offer remains visible, false otherwise
+--- @overload fun(destination: number|string): boolean
+function DFConfirmDuty(destination, accepted)
+    if not IsAddonReady("ContentsFinderConfirm") then
+        return false
+    end
+
+    if accepted then
+        return true
+    end
+
+    local name = destination
+    if type(destination) == "number" then
+        local row = Excel.GetRow("TerritoryType", destination)
+        name = row and row.ContentFinderCondition and row.ContentFinderCondition.Name
+    end
+
+    if not name or not tostring(name):find("%S") then
+        LogDebug("[MoLib] DFConfirmDuty: expected duty unavailable")
+        return false
+    end
+
+    local addon = Addons.GetAddon("ContentsFinderConfirm")
+    if not addon or not addon.Ready or not addon.AtkValues or not luanet or not luanet.each then
+        return false
+    end
+
+    local expected = tostring(name):lower():match("^%s*(.-)%s*$")
+    for value in luanet.each(addon.AtkValues) do
+        local text = tostring(value.ValueString or ""):lower():match("^%s*(.-)%s*$")
+        if text == expected and IsAddonReady("ContentsFinderConfirm") then
+            LogDebug(string.format("[MoLib] DFConfirmDuty: accepting %s", expected))
+            Execute("/click ContentsFinderConfirm Commence")
+            return true
+        end
+    end
+
+    LogDebug(string.format("[MoLib] DFConfirmDuty: no match for %s", expected))
+    return false
+end
+
+--------------------------------------------------------------------
+
 --- Queues a duty through Duty Finder
 --- @param dutyId number    the ContentFinderCondition ID
 --- @return boolean sent    true if the queue command was sent
