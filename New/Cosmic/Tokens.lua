@@ -127,9 +127,9 @@ InvalidEntityId = 0xE0000000
 --    Hub    --
 ---------------
 
-BellName        = "Summoning Bell"
-HubNames        = { BellName, "Scanningway", "Kaede" }
-CreditNodePath  = { 1, 15, 17, 3 }
+BellName       = "Summoning Bell"
+HubNames       = { BellName, "Scanningway", "Kaede" }
+CreditNodePath = { 1, 15, 17, 3 }
 
 --------------------
 --    Job Keys    --
@@ -291,6 +291,7 @@ end
 
 function LoadJobData()
     local sheet = Excel and Excel.GetSheet and Excel.GetSheet("ClassJob")
+
     for id, key in pairs(JobKeys) do
         local row  = sheet and sheet:GetRow(id)
         local name = NormalizeJobText(row and row.Name)
@@ -311,6 +312,7 @@ function LoadJobData()
     local count = JobsConfig and (JobsConfig.Count or #JobsConfig) or 0
     if count > 0 then
         local first = JobsConfig[0] ~= nil and 0 or 1
+
         for index = first, first + count - 1 do
             local name = JobNames[NormalizeJobText(JobsConfig[index])]
             if not name then
@@ -379,8 +381,10 @@ function GetRandomSpotAround()
     end
 
     local index
+
     if LastSpotIndex and LastSpotIndex <= count then
         index = math.random(1, count - 1)
+
         if index >= LastSpotIndex then
             index = index + 1
         end
@@ -533,6 +537,7 @@ function RunJobs()
     elseif #Jobs > 0 then
         if JobIndex == 0 or TimedJob or ResumeIce then
             TimedJob = nil
+
             local index = math.max(1, JobIndex)
             if not SwitchIceJob(Jobs[index]) then
                 return false
@@ -544,6 +549,7 @@ function RunJobs()
 
         if #Jobs > 1 then
             IdleSince = IdleSince or os.time()
+
             if os.time() >= IdleSince + CycleDelay then
                 if JobIndex == #Jobs then
                     if not StopOwnedIce() then
@@ -566,6 +572,7 @@ function RunJobs()
     end
 
     TimedJob = timed
+
     if not IceState.started then
         return StartIce(timed or Jobs[JobIndex])
     end
@@ -595,6 +602,7 @@ function MonitorMission()
     end
 
     NotebookSince = NotebookSince or os.time()
+
     if not ReportSent and os.time() >= NotebookSince + ReportDelay and IceIsRunning() == true then
         ReportSent = true
         Execute("/callback WKSMissionInfomation true 11")
@@ -637,6 +645,7 @@ function ReadCreditMenu()
     end
 
     local choices = {}
+
     for value in luanet.each(addon.AtkValues) do
         local text = tostring(value.ValueString or "")
         if text:find("%a%a%a") or text:find("[\128-\255]") then
@@ -671,6 +680,7 @@ function AcquireTextAdvance()
         end
 
         TextOwned = true
+
         if not TextAdvanceSetControl(LogPrefix, true) then
             Echo(string.format("Could not acquire TextAdvance control..!!"), LogPrefix)
             LogInfo(string.format("%s Could not acquire TextAdvance control..!!", LogPrefix))
@@ -718,6 +728,7 @@ function ApproachVendor(retrying)
     end
 
     SpotPos = { position }
+
     for _, name in ipairs(HubNames) do
         local spot = HubPosition(name, HubSearchRange)
         if spot then
@@ -747,6 +758,7 @@ function SelectCreditMenus(balance)
     end
 
     MenuOwned = true
+
     if not InteractTarget(VendorName, VendorId, VendorRange) then
         MenuOwned = false
         Echo(string.format("Could not interact with %s..!!", VendorName), LogPrefix)
@@ -755,8 +767,10 @@ function SelectCreditMenus(balance)
     end
 
     local previous
+
     for step = 1, CreditMenuSteps do
         local current
+
         local ready = WaitUntil(function()
             current = ReadCreditMenu()
             return current ~= nil and current ~= previous
