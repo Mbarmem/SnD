@@ -2271,6 +2271,39 @@ end
 
 --------------------------------------------------------------------
 
+--- Acquires or releases temporary TextAdvance control for a named caller
+--- @param owner string        caller identifier
+--- @param enabled boolean     true to acquire, false to release
+--- @param timeout number?     [optional] seconds to wait (default 5), nonpositive values only check
+--- @return boolean success    true when the requested change is confirmed
+--- @overload fun(owner: string, enabled: boolean): boolean
+function TextAdvanceSetControl(owner, enabled, timeout)
+    local function ready()
+        return IPC.TextAdvance.IsInExternalControl() == enabled and (not enabled or TextAdvanceIsEnabled() == true)
+    end
+
+    if (timeout or 5) <= 0 then
+        return ready()
+    end
+
+    if enabled then
+        local config = GetLoadedPluginType("SomethingNeedDoing", "SomethingNeedDoing.External.TextAdvance+ExternalTerritoryConfig")
+        if not config or IPC.TextAdvance.IsInExternalControl() ~= false or not IPC.TextAdvance.EnableExternalControl(owner, Activator.CreateInstance(config)) then
+            LogDebug("[MoLib] TextAdvanceSetControl: request declined")
+            return false
+        end
+    elseif IPC.TextAdvance.IsInExternalControl() and not IPC.TextAdvance.DisableExternalControl(owner) then
+        LogDebug("[MoLib] TextAdvanceSetControl: release declined")
+        return false
+    end
+
+    local success = WaitUntil(ready, timeout or 5, 0.1)
+    LogDebug(string.format("[MoLib] TextAdvanceSetControl: %s -> %s", owner, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
