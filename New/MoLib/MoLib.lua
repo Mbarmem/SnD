@@ -713,6 +713,7 @@ IpcTypes = {
     float  = "System.Single",
     double = "System.Double",
     string = "System.String",
+    object = "System.Object",
 }
 
 --- Subscribers already built, keyed by gate name and type list
@@ -818,6 +819,34 @@ function CallIpc(name, typeNames, ...)
     local result = subscriber:InvokeFunc(...)
     LogDebug(string.format("[MoLib] CallIpc: '%s' -> %s", name, tostring(result)))
     return result
+end
+
+--------------------------------------------------------------------
+
+--- Invokes a registered IPC action without expecting a return value
+--- @param name string           name of the call gate
+--- @param typeNames string[]    argument types, optionally followed by the unused object return type
+--- @param ... any               arguments in the order expected by the action
+--- @return boolean sent         true when invoked, false when unavailable
+function CallIpcAction(name, typeNames, ...)
+    local types = typeNames
+    if #types == select("#", ...) then
+        types = { table.unpack(typeNames) }
+        types[#types + 1] = "object"
+    elseif #types ~= select("#", ...) + 1 then
+        LogDebug(string.format("[MoLib] CallIpcAction: %s argument count mismatch", name))
+        return false
+    end
+
+    local subscriber = GetIpcSubscriber(name, types)
+    if not subscriber or not subscriber.HasAction then
+        LogDebug(string.format("[MoLib] CallIpcAction: %s unavailable", name))
+        return false
+    end
+
+    subscriber:InvokeAction(...)
+    LogDebug(string.format("[MoLib] CallIpcAction: %s invoked", name))
+    return true
 end
 
 --------------------------------------------------------------------
