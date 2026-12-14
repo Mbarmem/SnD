@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.2
+version: 1.3.3
 description: Pilgrim's Traverse - Floors 1 to 70 through DeDo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -235,8 +235,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("Pilgrim's Traverse script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s Pilgrim's Traverse script completed successfully..!!", LogPrefix))
+    Echo(string.format("PilgrimsTraverse script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s PilgrimsTraverse script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
