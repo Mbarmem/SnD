@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -17,7 +17,7 @@ dependencies:
   type: unknown
 configs:
   PrimaryPlayer:
-    description: If true, this character handles route-start interactions while the secondary waits.
+    description: Enable on the leader to register the duty and open the route book. Both players vote and use Aetherial Flow.
     default: false
   RepairThreshold:
     description: Repairs gear before queueing for a new run when durability falls below this percentage. Set to 0 to disable.
@@ -34,55 +34,56 @@ configs:
 --    General    --
 -------------------
 
-RunsPlayed          = 0
-State               = nil
-StateStartedAt      = nil
-DeadStartedAt       = nil
-EncounterEndedAt    = nil
-LootBaseline        = nil
-LootFinished        = false
-QueueInitialized    = false
-CombatStarted       = false
-RouteSelected       = false
 PrimaryPlayer       = Config.Get("PrimaryPlayer")
 RepairThreshold     = Config.Get("RepairThreshold")
-LogPrefix           = "[Variant]"
-
---============================ CONSTANT ==========================--
+LogPrefix           = "[VariantAdv]"
 
 ----------------------------
 --    State Management    --
 ----------------------------
 
+ControlHeld      = false
+FinderOpened     = false
+LeaveMenuOpened  = false
+AbandonRequested = false
+CombatState      = { rotation = "off" }
+RunsPlayed          = 0
+State               = nil
+StateStartedAt      = nil
+TransitionAt     = nil
+DeadStartedAt       = nil
+EncounterEndedAt    = nil
+LootBaseline        = nil
+LootFinished        = false
+InDutyStates     = nil
+QueueRequested   = false
+OfferAccepted    = false
+PreviousPreset   = nil
+SelectedPreset   = nil
+QueueInitialized    = false
+CombatStarted       = false
+RouteSelected       = false
 CharacterState = {}
 
------------------
---    Zones    --
------------------
-
-Zones = {
-    MerchantTale = {
-        Id   = 1316,
-        Name = "The Merchant's Tale",
-    },
-}
+--============================ CONSTANT ==========================--
 
 -------------------
---    Objects    --
+--    Timings    --
 -------------------
 
-BossName      = "Pari of Plenty"
-ChestName     = "Personal Spoils"
-LootItemId    = 50847 -- Corvosi brass, granted by every Personal Spoils
-ReturnPrompt  = "Return to the starting point"
-RaisePrompt   = "Accept Raise from"
-AbandonPrompt = "Abandon duty"
-
---------------------
---    Timeouts    --
---------------------
+AddonTimeout = 3
+StepDelay    = 0.5
+PollDelay    = 0.2
+CheckDelay   = 1
+MenuDelay    = 1.5
+SettleDelay  = 2
+ActionDelay  = 0.3
 
 Timeouts = {
+    RepairRetry  = 15,
+    TravelRetry  = 5,
+    Movement     = 120,
+    Withdrawal   = 5,
     Home         = 120, -- Lifestream trip to the meeting point
     Queue        = 300, -- meeting the partner, or waiting for the primary to queue
     Enter        = 90,
@@ -98,6 +99,29 @@ Timeouts = {
     LeaveMenu    = 10,  -- time left for LeaveInstance before using the duty menu
     Leave        = 60,
 }
+
+-----------------
+--    Zones    --
+-----------------
+
+MerchantZoneId = 1316
+
+-------------------
+--    Objects    --
+-------------------
+
+InteractionRange = 3
+PullRange        = 2
+TargetRetries    = 10
+
+BookName      = "The Merchant's Tale: Abridged"
+FlowName      = "Aetherial Flow"
+BossName      = "Pari of Plenty"
+ChestName     = "Personal Spoils"
+LootItemId    = 50847 -- Corvosi brass, granted by every Personal Spoils
+ReturnPrompt  = "Return to the starting point"
+RaisePrompt   = "Accept Raise from"
+AbandonPrompt = "Abandon duty"
 
 ----------------
 --    Jobs    --
@@ -119,30 +143,103 @@ MeleeJobIds = {
     [41] = true, -- Viper
 }
 
-HealerJobIds = {
-    [24] = true, -- White Mage
-    [28] = true, -- Scholar
-    [33] = true, -- Astrologian
-    [40] = true, -- Sage
-}
-
 --=========================== FUNCTIONS ==========================--
 
-----------------
---    Misc    --
-----------------
+-------------------
+--    Cleanup    --
+-------------------
 
-function RotationON()
-    LogInfo(string.format("%s Setting rotation to Auto mode...", LogPrefix))
-    Execute("/rotation auto LowHP")
-    Wait(0.5)
+function ReleaseControl()
+    if ControlHeld then
+        Execute("/release CONTROL")
+        ControlHeld = false
+    end
 end
+
+function WithdrawQueue()
+    if not QueueRequested then
+        return true
+    end
+
+    if IsOutsideDuty() or IsBoundByDuty() or IsBetweenAreas() then
+        QueueRequested = false
+        return true
+    end
+
+    DFCancelQueue()
+
+    local withdrawn = WaitUntil(function() return IsOutsideDuty() or IsBoundByDuty() or IsBetweenAreas() end, Timeouts.Withdrawal, PollDelay)
+    if not withdrawn then
+        QueueRequested = false
+        Echo(string.format("Could not confirm withdrawal from the variant queue..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm withdrawal from the variant queue..!!", LogPrefix))
+        return false
+    end
+
+    QueueRequested = false
+    return true
+end
+
+function CloseMenus()
+    if FinderOpened and IsAddonReady("VVDFinder") then
+        Execute("/callback VVDFinder true -1")
+    end
+
+    if LeaveMenuOpened and IsAddonReady("ContentsFinderMenu") and not IsAddonReady("SelectYesno") then
+        Execute("/callback ContentsFinderMenu true -1")
+    end
+
+    FinderOpened     = false
+    LeaveMenuOpened  = false
+    AbandonRequested = false
+end
+
+function RestorePreset()
+    if not SelectedPreset then
+        return
+    end
+
+    if not IsIpcReady("BossMod.Presets.GetActive", { "string" }) then
+        Echo(string.format("Cannot verify the BossMod preset during cleanup..!!"), LogPrefix)
+        LogInfo(string.format("%s Cannot verify the BossMod preset during cleanup..!!", LogPrefix))
+        return
+    end
+
+    if BossModGetPreset() == SelectedPreset then
+        local restored = BossModSetPreset(PreviousPreset)
+        if not restored or not WaitUntil(function() return (BossModGetPreset() or "") == (PreviousPreset or "") end, AddonTimeout, PollDelay) then
+            Echo(string.format("Could not restore the previous BossMod preset..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not restore the previous BossMod preset..!!", LogPrefix))
+            return
+        end
+    end
+
+    SelectedPreset = nil
+end
+
+function OnCleanup()
+    ReleaseControl()
+    WithdrawQueue()
+    CloseMenus()
+
+    if CombatState.rotation ~= "off" or CombatState.rotationPending then
+        if not RotationSolverSetModeWithState(CombatState, "off", StepDelay) then
+            Echo(string.format("Could not stop RotationSolver..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not stop RotationSolver..!!", LogPrefix))
+        end
+    end
+
+    RestorePreset()
+end
+
+-------------------
+--    Prepare    --
+-------------------
 
 function GetAIVPreset()
     local jobId = GetClassJobId()
-
-    if not jobId then
-        LogInfo(string.format("%s Unable to determine job; leaving the current BossMod preset selected.", LogPrefix))
+    if not jobId or jobId == 0 then
+        LogInfo(string.format("%s Unable to determine job. Leaving the current BossMod preset selected..!!", LogPrefix))
         return nil
     end
 
@@ -154,24 +251,46 @@ function GetAIVPreset()
         return "AIV(M)"
     end
 
-    if HealerJobIds[jobId] then
-        return "AIV(R)"
-    end
-
-    -- Casters and physical ranged jobs use the ranged preset.
+    -- Healers, casters and physical ranged jobs use the ranged preset.
     return "AIV(R)"
 end
 
-function AiON()
+function ApplyJobPreset()
     local preset = GetAIVPreset()
-
     if preset then
-        LogInfo(string.format("%s Selecting BossMod preset %s...", LogPrefix, preset))
-        Execute(string.format("/vbm ar set %s", preset))
-        Wait(0.5)
+        if not IsIpcReady("BossMod.Presets.GetActive", { "string" }) then
+            Echo(string.format("Cannot read the active BossMod preset..!!"), LogPrefix)
+            LogInfo(string.format("%s Cannot read the active BossMod preset..!!", LogPrefix))
+            return false
+        end
+
+        PreviousPreset = BossModGetPreset()
+        if PreviousPreset == preset then
+            return true
+        end
+
+        if PreviousPreset == "" then
+            PreviousPreset = nil
+        end
+
+        SelectedPreset = preset
+        LogInfo(string.format("%s Selecting BossMod preset %s..!!", LogPrefix, preset))
+
+        if not BossModSetPreset(preset) or not WaitUntil(function() return BossModGetPreset() == preset end, AddonTimeout, PollDelay) then
+            Echo(string.format("Could not select BossMod preset %s..!!", preset), LogPrefix)
+            LogInfo(string.format("%s Could not select BossMod preset %s..!!", LogPrefix, preset))
+            return false
+        end
+
+        Wait(StepDelay)
     end
 
+    return true
 end
+
+-----------------
+--    State    --
+-----------------
 
 function SetState(newState)
     State = newState
@@ -182,7 +301,8 @@ function SetState(newState)
     EncounterEndedAt = nil
     LootBaseline = nil
     RouteSelected = false
-    LogInfo(string.format("%s State changed -> %s", LogPrefix, GetStateName(newState)))
+
+    LogDebug(string.format("%s State changed -> %s..!!", LogPrefix, GetStateName(newState)))
 end
 
 function StateTimedOut(seconds)
@@ -190,22 +310,13 @@ function StateTimedOut(seconds)
 end
 
 function FailRun(reason)
-    LogInfo(string.format("%s %s; leaving the instance.", LogPrefix, reason))
-    PathStop()
-    SetState(CharacterState.LeaveRun)
-end
+    LogInfo(string.format("%s %s. Leaving the instance..!!", LogPrefix, reason))
 
-function WaitUntil(condition, timeout)
-    local deadline = os.time() + timeout
-
-    while not condition() do
-        if os.time() >= deadline then
-            return false
-        end
-        Wait(0.2)
+    if State == CharacterState.LootChest then
+        LootFinished = true
     end
 
-    return true
+    SetState(CharacterState.LeaveRun)
 end
 
 function GetStateName(state)
@@ -220,57 +331,23 @@ end
 
 function IsPartnerReady()
     local partner = Entity.NearestOtherCharacter
-    if not partner then
-        return false
-    end
+    return partner and partner.CurrentHp and partner.CurrentHp > 0 and partner.IsTargetable
+end
 
-    if partner.CurrentHp <= 0 then
-        return false
-    end
+function InMerchantDuty()
+    return not IsBetweenAreas() and IsBoundByDuty() and IsInZone(MerchantZoneId)
+end
 
-    if not partner.IsTargetable then
-        return false
-    end
+function MovementIdle()
+    return not PathIsRunning() and not PathfindInProgress() and not LifestreamIsBusy()
+end
 
-    return true
+function ReadyToQueue()
+    return IsOutsideDuty() and CanTravel() and IsPlayerAvailable() and not IsPlayerCasting() and MovementIdle() and not IsAddonReady("ContentsFinderConfirm") and not IsAddonReady("SelectYesno")
 end
 
 function IsInArena()
     return Entity.GetEntityByName(BossName) ~= nil or Entity.GetEntityByName(ChestName) ~= nil
-end
-
-function IsOutsideInstance()
-    return not IsInZone(Zones.MerchantTale.Id) and not IsBetweenAreas()
-end
-
-function GetPromptText()
-    local addon = Addons.GetAddon("SelectYesno")
-    local value = addon and addon.Exists and addon:GetAtkValue(0)
-    local text = value and value.ValueString or ""
-
-    if text == "" then
-        text = GetNodeText("SelectYesno", 1, 2) or ""
-    end
-
-    return (string.gsub(text, "%s+", " "))
-end
-
-function IsPrompt(prefix)
-    if not IsAddonReady("SelectYesno") then
-        return false
-    end
-
-    return string.find(GetPromptText(), prefix, 1, true) ~= nil
-end
-
-function AcceptPrompt(prefix)
-    if not IsPrompt(prefix) then
-        return false
-    end
-
-    Execute("/callback SelectYesno true 0")
-    Wait(1)
-    return true
 end
 
 function IsPartnerInCombat()
@@ -278,35 +355,115 @@ function IsPartnerInCombat()
     return partner ~= nil and partner.IsInCombat == true
 end
 
---- Leaves through the duty menu, for when the direct leave request is refused.
+-------------------
+--    Prompts    --
+-------------------
+
+function GetPromptText()
+    local addon = Addons.GetAddon("SelectYesno")
+    local value = addon and addon.Exists and addon:GetAtkValue(0)
+    local text  = value and value.ValueString or ""
+    if text == "" then
+        text = GetNodeText("SelectYesno", 1, 2) or ""
+    end
+
+    return text:gsub("%s+", " "):match("^%s*(.-)%s*$")
+end
+
+function IsPrompt(prefix)
+    if not IsAddonReady("SelectYesno") then
+        return false
+    end
+
+    return GetPromptText():sub(1, #prefix) == prefix
+end
+
+function AcceptPrompt(prefix)
+    if not InMerchantDuty() or not IsPrompt(prefix) then
+        return false
+    end
+
+    Execute("/callback SelectYesno true 0")
+    Wait(CheckDelay)
+    return true
+end
+
 function AbandonDuty()
-    if AcceptPrompt(AbandonPrompt) then
+    if IsAddonReady("SelectYesno") then
+        if AbandonRequested and AcceptPrompt(AbandonPrompt) then
+            AbandonRequested = false
+        end
+
         return
     end
 
     if not IsAddonReady("ContentsFinderMenu") then
+        LeaveMenuOpened = true
         Execute("/dfinder")
-        Wait(1)
+        Wait(CheckDelay)
     end
 
-    if IsAddonReady("ContentsFinderMenu") then
+    if LeaveMenuOpened and InMerchantDuty() and IsAddonReady("ContentsFinderMenu") and not IsAddonReady("SelectYesno") then
+        AbandonRequested = true
         Execute("/callback ContentsFinderMenu true 0")
-        Wait(1)
-        AcceptPrompt(AbandonPrompt)
+        Wait(CheckDelay)
+
+        if AcceptPrompt(AbandonPrompt) then
+            AbandonRequested = false
+        end
     end
 end
 
-function GoHome()
-    IPC.Lifestream.ExecuteCommand("auto")
-    Wait(1)
+------------------
+--    Travel    --
+------------------
 
-    if WaitUntil(function() return not LifestreamIsBusy() and IsPlayerAvailable() end, Timeouts.Home) then
-        return true
+function GoHome()
+    if not ReadyToQueue() then
+        return false
     end
 
-    LogInfo(string.format("%s Lifestream did not finish in time; retrying.", LogPrefix))
-    Execute("/li stop")
-    return false
+    if not Lifestream("auto", Timeouts.Home) then
+        LogInfo(string.format("%s Could not reach the meeting point. Retrying after a delay..!!", LogPrefix))
+        Wait(Timeouts.TravelRetry)
+        return false
+    end
+
+    return ReadyToQueue()
+end
+
+function Approach(name, range, timeout)
+    if not InMerchantDuty() or not MovementIdle() or not Target(name, TargetRetries, PollDelay, false) then
+        return nil
+    end
+
+    local target   = Entity.Target
+    local id       = target and target.EntityId
+    local position = target and target.Position
+    if type(id) ~= "number" or id <= 0 or id == 0xE0000000 or target.Name ~= name or not position or type(position.X) ~= "number" or type(position.Y) ~= "number" or type(position.Z) ~= "number" or not InMerchantDuty() or not MovementIdle() then
+        return nil
+    end
+
+    local remaining = math.min(Timeouts.Movement, timeout - (os.time() - StateStartedAt))
+    if remaining <= 0 or not MoveTo(position.X, position.Y, position.Z, range, false, remaining) then
+        return nil
+    end
+
+    if not InMerchantDuty() or not HasTarget(name, false, id) then
+        return nil
+    end
+
+    return id
+end
+
+function UseObject(name, timeout)
+    local id = Approach(name, InteractionRange, timeout)
+    if not id then
+        return false
+    end
+
+    Wait(ActionDelay)
+    return InMerchantDuty() and not StateTimedOut(timeout) and MovementIdle() and IsPlayerAvailable() and InteractTarget(name, id, InteractionRange)
 end
 
 ----------------
@@ -314,23 +471,20 @@ end
 ----------------
 
 function CharacterState.QueueForDuty()
-    if IsInZone(Zones.MerchantTale.Id) then
+    if InMerchantDuty() or (not PrimaryPlayer and IsAddonReady("ContentsFinderConfirm")) then
         SetState(CharacterState.EnterVariant)
         return
     end
 
-    if not PrimaryPlayer and IsAddonReady("ContentsFinderConfirm") then
-        SetState(CharacterState.EnterVariant)
-        return
-    end
-
-    if not IsPlayerAvailable() then
+    if not ReadyToQueue() then
         return
     end
 
     if not QueueInitialized then
-        if RepairThreshold > 0 then
-            Repair(RepairThreshold)
+        if RepairThreshold > 0 and not Repair(RepairThreshold) then
+            LogInfo(string.format("%s Repair failed. Retrying before queueing..!!", LogPrefix))
+            Wait(Timeouts.RepairRetry)
+            return
         end
 
         if not GoHome() then
@@ -342,51 +496,75 @@ function CharacterState.QueueForDuty()
     end
 
     if StateTimedOut(Timeouts.Queue) then
-        LogInfo(string.format("%s Timed out waiting to queue; returning to the meeting point.", LogPrefix))
+        LogInfo(string.format("%s Timed out waiting to queue. Returning to the meeting point..!!", LogPrefix))
+        CloseMenus()
         SetState(CharacterState.QueueForDuty)
         return
     end
 
-    if not PrimaryPlayer then
-        if IsBoundByDuty() or IsBetweenAreas() then
-            SetState(CharacterState.EnterVariant)
-        end
+    if not PrimaryPlayer or not IsPartnerReady() then
         return
     end
 
-    if not IsPartnerReady() then
+    if IsAddonReady("VVDFinder") and not FinderOpened then
         return
     end
 
     if not IsAddonReady("VVDFinder") then
+        ControlHeld = true
         Execute("/hold CONTROL")
+
+        FinderOpened = true
         Execute("/send L")
-        Wait(1.5)
-        Execute("/release CONTROL")
-        Wait(1)
+        Wait(MenuDelay)
+        ReleaseControl()
+        Wait(CheckDelay)
     end
 
-    if IsAddonReady("VVDFinder") then
+    if FinderOpened and IsAddonReady("VVDFinder") and ReadyToQueue() and IsPartnerReady() then
+        QueueRequested = true
         Execute("/callback VVDFinder true 12")
         SetState(CharacterState.EnterVariant)
     end
 end
 
 function CharacterState.EnterVariant()
-    if IsInZone(Zones.MerchantTale.Id) then
-        LootFinished = false
+    if InMerchantDuty() then
+        QueueRequested = false
+        OfferAccepted  = false
+        LootFinished   = false
+
+        CloseMenus()
         SetState(CharacterState.StartRoute)
         return
     end
 
-    if WaitForAddon("ContentsFinderConfirm", 3) then
-        Execute("/callback ContentsFinderConfirm Commence")
-        Wait(2)
+    if QueueRequested and IsOutsideDuty() and not IsAddonReady("ContentsFinderConfirm") and StateTimedOut(Timeouts.Withdrawal) then
+        QueueRequested = false
+        OfferAccepted  = false
+
+        CloseMenus()
+        SetState(CharacterState.QueueForDuty)
         return
     end
 
-    if StateTimedOut(Timeouts.Enter) and IsOutsideInstance() then
-        LogInfo(string.format("%s Timed out entering the instance; requeueing.", LogPrefix))
+    if not IsBetweenAreas() and not IsBoundByDuty() and (QueueRequested or not PrimaryPlayer) then
+        local accepted = DFConfirmDuty(MerchantZoneId, OfferAccepted)
+        if accepted and not OfferAccepted then
+            StateStartedAt = os.time()
+        end
+
+        OfferAccepted = accepted
+    end
+
+    if StateTimedOut(Timeouts.Enter) and not IsBetweenAreas() and not IsBoundByDuty() then
+        if not WithdrawQueue() then
+            return false
+        end
+
+        OfferAccepted = false
+        CloseMenus()
+        LogInfo(string.format("%s Timed out entering the instance. Waiting to queue again..!!", LogPrefix))
         SetState(CharacterState.QueueForDuty)
     end
 end
@@ -402,34 +580,28 @@ function CharacterState.StartRoute()
         return
     end
 
-    if not IsPlayerAvailable() then
-        return
-    end
-
-    -- The partner may already have taken the Aetherial Flow once the route is selected.
-    if not RouteSelected and not IsPartnerReady() then
-        return
-    end
-
-    if WaitForAddon("VVDVoteRoute", 3) then
-        Execute("/callback VVDVoteRoute true 1 1")
-        Wait(1)
-        RouteSelected = true
-        return
-    elseif PrimaryPlayer and MoveToTarget("The Merchant's Tale: Abridged", 3) then
-        Wait(0.3)
-        Interact("The Merchant's Tale: Abridged")
+    if not MovementIdle() then
         return
     end
 
     if not RouteSelected then
+        if IsAddonReady("VVDVoteRoute") then
+            RouteSelected = true
+            Execute("/callback VVDVoteRoute true 1 1")
+            Wait(CheckDelay)
+        elseif PrimaryPlayer and IsPartnerReady() and IsPlayerAvailable() and Entity.GetEntityByName(BookName) then
+            if not UseObject(BookName, Timeouts.Route) or not WaitForAddon("VVDVoteRoute", AddonTimeout) then
+                FailRun("Could not confirm the route book interaction")
+            end
+        end
+
         return
     end
 
-    if MoveToTarget("Aetherial Flow", 3) then
-        Wait(0.3)
-        Interact("Aetherial Flow")
-        WaitUntil(IsInArena, Timeouts.Flow)
+    if IsPlayerAvailable() and not IsAddonReady("VVDVoteRoute") and Entity.GetEntityByName(FlowName) then
+        if not UseObject(FlowName, Timeouts.Route) or not WaitUntil(IsInArena, Timeouts.Flow, PollDelay) then
+            FailRun("Could not confirm Aetherial Flow")
+        end
     end
 end
 
@@ -438,7 +610,7 @@ function CharacterState.KillBoss()
         DeadStartedAt = DeadStartedAt or os.time()
         EncounterEndedAt = nil
 
-        if AcceptPrompt(RaisePrompt) then
+        if os.time() - DeadStartedAt < Timeouts.Release and AcceptPrompt(RaisePrompt) then
             return
         end
 
@@ -446,6 +618,7 @@ function CharacterState.KillBoss()
         if deadFor >= Timeouts.Release or (deadFor >= Timeouts.Raise and AcceptPrompt(ReturnPrompt)) then
             FailRun("Died without a raise")
         end
+
         return
     end
 
@@ -458,10 +631,11 @@ function CharacterState.KillBoss()
         if StateTimedOut(Timeouts.Fight) then
             FailRun("The fight timed out")
         end
+
         return
     end
 
-    -- Only the chest proves a kill; the boss also disappears on a wipe.
+    -- The boss also disappears on a wipe. Wait for the chest.
     if Entity.GetEntityByName(ChestName) then
         SetState(CharacterState.LootChest)
         return
@@ -479,6 +653,7 @@ function CharacterState.KillBoss()
         if os.time() - EncounterEndedAt >= Timeouts.EncounterEnd then
             FailRun("Combat ended without Personal Spoils")
         end
+
         return
     end
 
@@ -487,93 +662,155 @@ function CharacterState.KillBoss()
         return
     end
 
-    if IsPlayerAvailable() and IsPartnerReady() then
-        MoveToTarget(BossName)
+    if IsPlayerAvailable() and IsPartnerReady() and MovementIdle() then
+        if not Approach(BossName, PullRange, Timeouts.Pull) and InMerchantDuty() and not IsInCombat() then
+            FailRun("Could not reach the boss")
+        end
     end
+end
+
+function IsLooted()
+    local count = GetItemCount(LootItemId)
+    return count and count > LootBaseline
 end
 
 function CharacterState.LootChest()
-    LootBaseline = LootBaseline or GetItemCount(LootItemId)
-
-    local function IsLooted()
-        return GetItemCount(LootItemId) > LootBaseline
+    if not LootBaseline then
+        LootBaseline = GetItemCount(LootItemId)
+        if not LootBaseline or LootBaseline < 0 then
+            FailRun("Could not read the Corvosi brass count")
+            return
+        end
     end
 
-    if IsPlayerAvailable() and not IsLooted() and MoveToTarget(ChestName, 3) then
-        Wait(0.3)
-        Interact(ChestName)
-        WaitUntil(IsLooted, Timeouts.LootConfirm)
+    if not IsLooted() then
+        if StateTimedOut(Timeouts.Loot) then
+            FailRun("Personal Spoils could not be confirmed")
+            return
+        end
+
+        if not IsPlayerAvailable() or not MovementIdle() then
+            return
+        end
+
+        if not UseObject(ChestName, Timeouts.Loot) or not WaitUntil(IsLooted, Timeouts.LootConfirm, PollDelay) then
+            FailRun("Could not confirm the chest reward")
+            return
+        end
     end
 
-    if IsLooted() then
-        LootFinished = true
-        RunsPlayed = RunsPlayed + 1
-        LogInfo(string.format("%s Runs played: %s", LogPrefix, RunsPlayed))
-        SetState(CharacterState.LeaveRun)
-        return
-    end
-
-    if StateTimedOut(Timeouts.Loot) then
-        LootFinished = true
-        FailRun("Personal Spoils could not be confirmed")
-    end
+    LootFinished = true
+    RunsPlayed   = RunsPlayed + 1
+    LogInfo(string.format("%s Runs played -> %d..!!", LogPrefix, RunsPlayed))
+    SetState(CharacterState.LeaveRun)
 end
 
 function CharacterState.LeaveRun()
-    if IsOutsideInstance() then
-        SetState(CharacterState.QueueForDuty)
-        return
-    end
-
     if not LootFinished and not IsDead() and not IsInCombat() and Entity.GetEntityByName(ChestName) then
         SetState(CharacterState.LootChest)
         return
     end
 
     if StateTimedOut(Timeouts.Leave) then
-        LogInfo(string.format("%s Still unable to leave the instance; retrying.", LogPrefix))
-        SetState(CharacterState.LeaveRun)
-        return
+        Echo(string.format("Could not leave The Merchant's Tale. Check the duty menu..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not leave The Merchant's Tale. Check the duty menu..!!", LogPrefix))
+        return false
     end
 
     if IsDead() and AcceptPrompt(ReturnPrompt) then
         return
     end
 
-    if IsBetweenAreas() then
+    if IsInCombat() or IsDead() then
         return
     end
 
-    if StateTimedOut(Timeouts.LeaveMenu) and not IsInCombat() then
-        LogInfo(string.format("%s Still in the instance; leaving through the duty menu.", LogPrefix))
+    if StateTimedOut(Timeouts.LeaveMenu) then
         AbandonDuty()
-    else
+    elseif not IsAddonReady("SelectYesno") then
         LeaveInstance()
     end
 
-    Wait(2)
+    Wait(SettleDelay)
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunVariantAdv()
+    local missingBoss   = type(BossModSetPreset) ~= "function" or type(BossModGetPreset) ~= "function" or type(IsIpcReady) ~= "function" or type(GetClassJobId) ~= "function"
+    local missingCombat = type(RotationSolverSetModeWithState) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverChangeMode) ~= "function"
+    local missingTravel = type(CanTravel) ~= "function" or type(Lifestream) ~= "function" or type(LifestreamIsBusy) ~= "function" or type(PathIsRunning) ~= "function" or type(PathfindInProgress) ~= "function" or type(MoveTo) ~= "function"
+    local missingDuty   = type(IsOutsideDuty) ~= "function" or type(DFConfirmDuty) ~= "function" or type(DFCancelQueue) ~= "function" or type(DFGetQueueState) ~= "function" or type(LeaveInstance) ~= "function"
+    local missingAction = type(Target) ~= "function" or type(HasTarget) ~= "function" or type(InteractTarget) ~= "function" or type(WaitUntil) ~= "function" or type(Repair) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForAddon) ~= "function" or type(GetItemCount) ~= "function"
+    if missingBoss or missingCombat or missingTravel or missingDuty or missingAction then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    InDutyStates = {
+        [CharacterState.StartRoute] = true,
+        [CharacterState.KillBoss]   = true,
+        [CharacterState.LootChest]  = true,
+        [CharacterState.LeaveRun]   = true,
+    }
+
+    if not WaitForPlayer(Timeouts.Enter) or not ReadyToQueue() or IsAddonReady("VVDFinder") or IsAddonReady("ContentsFinderMenu") or RotationSolverIsActive() ~= false then
+        Echo(string.format("Start outside a duty with travel, movement, menus and rotation idle..!!"), LogPrefix)
+        LogInfo(string.format("%s Start outside a duty with travel, movement, menus and rotation idle..!!", LogPrefix))
+        return false
+    end
+
+    if not ApplyJobPreset() then
+        return false
+    end
+
+    if not ReadyToQueue() or not RotationSolverSetModeWithState(CombatState, "auto LowHP", StepDelay) then
+        Echo(string.format("Could not enable rotation..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not enable rotation..!!", LogPrefix))
+        return false
+    end
+
+    SetState(CharacterState.QueueForDuty)
+
+    while true do
+        if not IsBetweenAreas() and IsBoundByDuty() and not IsInZone(MerchantZoneId) then
+            Echo(string.format("Entered a different duty. Stopping VariantAdv..!!"), LogPrefix)
+            LogInfo(string.format("%s Entered a different duty. Stopping VariantAdv..!!", LogPrefix))
+            return false
+        end
+
+        if FinderOpened and State == CharacterState.EnterVariant and not IsAddonReady("VVDFinder") then
+            FinderOpened = false
+        end
+
+        if InDutyStates[State] and IsOutsideDuty() and not IsInZone(MerchantZoneId) then
+            TransitionAt = nil
+            CloseMenus()
+            SetState(CharacterState.QueueForDuty)
+        elseif IsBetweenAreas() or (InDutyStates[State] and not InMerchantDuty()) then
+            TransitionAt = TransitionAt or os.time()
+            if os.time() - TransitionAt >= Timeouts.Enter then
+                Echo(string.format("Could not confirm the duty transition..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not confirm the duty transition..!!", LogPrefix))
+                return false
+            end
+        else
+            TransitionAt = nil
+
+            if State() == false then
+                return false
+            end
+        end
+
+        Wait(CheckDelay)
+    end
 end
 
 --=========================== EXECUTION ==========================--
 
-InDutyStates = {
-    [CharacterState.StartRoute] = true,
-    [CharacterState.KillBoss]   = true,
-    [CharacterState.LootChest]  = true,
-}
-
-RotationON()
-AiON()
-SetState(CharacterState.QueueForDuty)
-
-while true do
-    if InDutyStates[State] and IsOutsideInstance() then
-        LogInfo(string.format("%s No longer in the instance; requeueing.", LogPrefix))
-        SetState(CharacterState.QueueForDuty)
-    end
-
-    State()
-    Wait(1)
-end
+RunVariantAdv()
 
 --============================== END =============================--
