@@ -58,8 +58,8 @@ LogPrefix        = "[WondrousTails]"
 --    State Management    --
 ----------------------------
 
-Started         = false
-WaitingForEntry = false
+Started           = false
+WaitingForEntry   = false
 CollectionStarted = false
 PreviousSettings  = {}
 RotationState     = { rotation = "off" }
@@ -67,11 +67,11 @@ KhloeSession      = nil
 TrialTargetId     = nil
 StartDeadline     = nil
 CleanupReported   = false
-ApproachTarget  = nil
-FailedDuties    = {}
-EntryTimeouts   = {}
-BlacklistPath   = nil
-BlacklistWeek   = nil
+ApproachTarget    = nil
+FailedDuties      = {}
+EntryTimeouts     = {}
+BlacklistPath     = nil
+BlacklistWeek     = nil
 
 --============================ CONSTANT ==========================--
 
@@ -82,19 +82,19 @@ BlacklistWeek   = nil
 CleanupTimeout   = 10
 StartTimeout     = 5
 SecondsPerMinute = 60
-LoadTimeout     = 90
-JobTimeout      = 10
-TalkTimeout     = 60
-EntryTimeout    = 300
-PullDelay       = 10
-PullInterval    = 5
-ApproachPoll    = 0.2
-RecoveryTimeout = 45
-ResetOffsetUtc  = 5 * 86400 + 8 * 3600
-SecondsPerWeek  = 7 * 86400
-ExitTimeout     = 90
-JournalTimeout  = 10
-PollSeconds     = 1
+LoadTimeout      = 90
+JobTimeout       = 10
+TalkTimeout      = 60
+EntryTimeout     = 300
+PullDelay        = 10
+PullInterval     = 5
+ApproachPoll     = 0.2
+RecoveryTimeout  = 45
+ResetOffsetUtc   = 5 * 86400 + 8 * 3600
+SecondsPerWeek   = 7 * 86400
+ExitTimeout      = 90
+JournalTimeout   = 10
+PollSeconds      = 1
 
 ---------------
 --    Run    --
@@ -110,11 +110,11 @@ ApproachLimit   = 25
 EngageLimits    = { min = 20, max = 300 }
 DutyLimits      = { min = 5, max = 90 }
 JournalPlugins  = { "Lifestream", "vnavmesh" }
-WaitPlugins    = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready", "Lifestream", "vnavmesh" }
-Idyllshire     = 478
-Khloe          = { Name = "Khloe Aliapoh", X = -19.97, Y = 211.0, Z = 0.53 }
-MaxStickers    = 9
-LastEntry      = 12
+WaitPlugins     = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready", "Lifestream", "vnavmesh" }
+Idyllshire      = 478
+Khloe           = { Name = "Khloe Aliapoh", X = -19.97, Y = 211.0, Z = 0.53 }
+MaxStickers     = 9
+LastEntry       = 12
 
 ------------------
 --    Duties    --
@@ -257,6 +257,7 @@ function StopApproach()
         if PathfindInProgress() or PathIsRunning() then
             PathStop()
         end
+
         ApproachTarget = nil
     end
 end
@@ -269,7 +270,7 @@ function ReleaseKhloe()
                 Execute("/callback SelectString true -1")
             elseif IsAddonReady("Talk") then
                 Execute("/callback Talk true 0")
-    end
+            end
         end
 
         if session.owned and HasTarget(Khloe.Name, false, session.id) then
@@ -299,8 +300,8 @@ function StopDuty()
             AutoDutyStop()
             Started = not WaitUntil(DutyStopped, CleanupTimeout, ApproachPoll)
         else
-        Started = false
-    end
+            Started = false
+        end
 
         StartDeadline = nil
     end
@@ -312,7 +313,7 @@ function StopDuty()
         local state = DFGetQueueState()
         if not IsBoundByDuty() and not IsBetweenAreas() and (state == "Pending" or state == "Queued" or state == "Ready") then
             withdrawn = DFCancelQueue() and WaitUntil(function() return DFGetQueueState() == "None" end, CleanupTimeout, ApproachPoll)
-    end
+        end
     end
 
     local stopped = true
@@ -343,8 +344,8 @@ function OnCleanup()
         CollectionStarted = not EndCollection()
 
         if CollectionStarted then
-        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
-        LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+            Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
         end
     end
 end
@@ -560,12 +561,13 @@ function PrepareJournal()
 
         if not selected and ReadableJournal(bingo) and IsAddonReady("SelectString") then
             local expired = bingo.HasWeeklyBingoJournal and bingo.IsWeeklyBingoExpired
-            handingIn = bingo.HasWeeklyBingoJournal and not expired and bingo.WeeklyBingoNumPlacedStickers >= MaxStickers
+            handingIn     = bingo.HasWeeklyBingoJournal and not expired and bingo.WeeklyBingoNumPlacedStickers >= MaxStickers
             Execute(string.format("/callback SelectString true %d", expired and 1 or 0))
             selected = true
         elseif IsAddonReady("Talk") then
             Execute("/callback Talk true 0")
         end
+
         Wait(PollSeconds)
     until os.time() >= deadline
 
@@ -583,7 +585,7 @@ function FindDuty(row)
     local key      = row.Data
     if taskType ~= 0 then
         local description = row.Text and row.Text.Description
-        key = description and tostring(description)
+        key               = description and tostring(description)
         if WondrousTailsDuties[taskType] and (not key or not key:find("%S")) then
             return nil, false, true
         end
@@ -641,6 +643,7 @@ function LoadFailedDuties()
             end
         end
     end
+
     file:close()
 end
 
@@ -655,6 +658,7 @@ function SaveFailedDuties()
         for dutyId in pairs(FailedDuties) do
             table.insert(lines, tostring(dutyId))
         end
+
         local saved = file:write(table.concat(lines, "\n"))
         if file:close() and saved then
             return
@@ -717,7 +721,7 @@ function ApproachTrialTarget(target)
 
     local x, y, z = GetApproachPoint(position, goal, reach / distance)
     if PathfindAndMoveTo(x, y, z, false) then
-    ApproachTarget = target.EntityId
+        ApproachTarget = target.EntityId
     end
 end
 
@@ -744,7 +748,7 @@ function TryEngage()
 
         if IsTrialTarget(target) then
             TrialTargetId = target.EntityId
-    end
+        end
     end
 
     if not IsTrialTarget(target) or IsInCombat() or GetPartyCount() > 1 then
@@ -783,7 +787,7 @@ function CheckTrial(trial, index)
         end
     end
 
-    local now = os.time()
+    local now     = os.time()
     trial.readyAt = trial.readyAt or now
     if now - trial.readyAt >= EngageTimeout then
         return "Combat did not start"
@@ -824,6 +828,7 @@ function RecoverDuty(index, duty, reason)
                 leaving = LeaveInstance()
             end
         end
+
         Wait(PollSeconds)
     until os.time() >= deadline
 
@@ -850,8 +855,8 @@ end
 
 function ConfigureDuty(duty, dutyMode)
     local unsynced = tostring(dutyMode ~= "Support")
-    local mode = AutoDutyGetConfig("Meta.DutyModeEnum")
-    local sync = AutoDutyGetConfig("Meta.Unsynced")
+    local mode     = AutoDutyGetConfig("Meta.DutyModeEnum")
+    local sync     = AutoDutyGetConfig("Meta.Unsynced")
     if type(mode) ~= "string" or not mode:find("%S") or type(sync) ~= "string" or (sync:lower() ~= "true" and sync:lower() ~= "false") then
         Echo(string.format("Could not read AutoDuty settings for %s..!!", duty.dutyName), LogPrefix)
         LogInfo(string.format("%s Could not read AutoDuty settings for %s..!!", LogPrefix, duty.dutyName))
@@ -884,17 +889,17 @@ function ConfigureDuty(duty, dutyMode)
 end
 
 function WaitForEntry(duty)
-    local sawDuty  = false
+    local sawDuty = false
     local entered = WaitUntil(function()
         local bound = IsBoundByDuty()
         sawDuty     = sawDuty or bound
         return bound and not IsBetweenAreas() and IsInZone(duty.dutyId)
     end, EntryTimeout, PollSeconds)
     if entered then
-            WaitingForEntry = false
+        WaitingForEntry = false
         StartDeadline   = nil
-            return true, true
-        end
+        return true, true
+    end
 
     if sawDuty or IsBoundByDuty() or IsBetweenAreas() then
         WaitingForEntry = false
@@ -942,6 +947,7 @@ function WaitForExit(index, duty, dutyMode)
             trial.readyAt = nil
             exitDeadline  = nil
         end
+
         Wait(ApproachTarget and ApproachPoll or PollSeconds)
     until os.time() >= deadline
 
@@ -956,9 +962,11 @@ function ConfirmEntry(index, duty)
                 FailedDuties[duty.dutyId] = nil
                 SaveFailedDuties()
             end
+
             LogInfo(string.format("%s Confirmed entry %d for %s..!!", LogPrefix, index + 1, duty.dutyName))
             return true, true
         end
+
         Wait(PollSeconds)
     until os.time() >= deadline
 
@@ -971,6 +979,7 @@ function ConfirmEntry(index, duty)
     if not FailedDuties[duty.dutyId] then
         BlacklistDuty(duty, "No journal credit received")
     end
+
     return true, false
 end
 
@@ -1071,7 +1080,7 @@ function RunEntries()
         end
 
         if status == WeeklyBingoTaskStatus.Open then
-            local row = bingo:GetWeeklyBingoOrderDataRow(index)
+            local row                           = bingo:GetWeeklyBingoOrderDataRow(index)
             local duty, blacklisted, unreadable = FindDuty(row)
             if unreadable then
                 unresolved = unresolved + 1
@@ -1091,6 +1100,7 @@ function RunEntries()
                 if not success then
                     return false
                 end
+
                 if credited then
                     confirmed = confirmed + 1
                 end
