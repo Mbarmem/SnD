@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.3
-description: Dungeon Farm for Levelling (Free Trial) - restricted to Free Trial job list
+version: 1.0.4
+description: Dungeon Farm - Level Free Trial jobs with AutoDuty and update their gearsets
 plugin_dependencies:
 - AutoDuty
 - Automaton
@@ -19,7 +19,7 @@ dependencies:
   type: unknown
 configs:
   StopAtLevel:
-    description: Automatically stops leveling once all selected jobs reach the specified level.
+    description: Stop when all jobs with a unique matching gearset at level 28 or higher reach this level.
     default: 60
     min: 1
     max: 100
@@ -32,7 +32,7 @@ configs:
     description: Enable eating food for extra experience gain.
     default: false
   Food:
-    description: The food item to consume for extra experience gain.
+    description: Food name with optional <hq> suffix. Leave blank to skip food.
     default: "Apple Juice <hq>"
 
 [[End Metadata]]
@@ -48,13 +48,16 @@ StopAtLevel    = Config.Get("StopAtLevel")
 MaxRunsPerTier = Config.Get("MaxRunsPerTier")
 UseFood        = Config.Get("UseFood")
 Food           = Config.Get("Food")
-LogPrefix      = "[LevelFarmer]"
+ScriptName     = "Level(FT)"
+LogPrefix      = "[Level(FT)]"
 
 ----------------------------
 --    State Management    --
 ----------------------------
 
 Started           = false
+StartDeadline     = 0
+PreviousSettings  = {}
 RotationStarted   = false
 RestoreYesAlready = false
 FoodItemId        = nil
@@ -72,10 +75,21 @@ DutyTimeout        = 90 * 60
 PollSeconds        = 1
 ActionDelay        = 1
 PromptTimeout      = 1
+StartGrace         = 2
 PromptDelay        = 0.5
 JobTimeout         = 10
 GearsetDelay       = 1.5
 FoodRefreshSeconds = 1500
+CleanupTimeout     = 5
+DutyPollDelay      = 0.25
+
+---------------
+--    Run    --
+---------------
+
+RepairThreshold = 20
+FoodStatusId    = 48
+StallMultiplier = 3
 
 ----------------
 --    Jobs    --
@@ -107,127 +121,127 @@ Jobs = {
 
 Dungeons = {
     {
-        Name         = "Haukke Manor",
+        name         = "Haukke Manor",
         dutyId       = 1040,
         dutyMode     = "Support",
         dutyLevel    = 28
     },
     {
-        Name         = "Brayflox's Longstop",
+        name         = "Brayflox's Longstop",
         dutyId       = 1041,
         dutyMode     = "Support",
         dutyLevel    = 32
     },
     {
-        Name         = "The Sunken Temple of Qarn",
+        name         = "The Sunken Temple of Qarn",
         dutyId       = 1267,
         dutyMode     = "Support",
         dutyLevel    = 35
     },
     {
-        Name         = "Cutter's Cry",
+        name         = "Cutter's Cry",
         dutyId       = 1303,
         dutyMode     = "Support",
         dutyLevel    = 38
     },
     {
-        Name         = "The Stone Vigil",
+        name         = "The Stone Vigil",
         dutyId       = 1042,
         dutyMode     = "Support",
         dutyLevel    = 41
     },
     {
-        Name         = "The Porta Decumana",
+        name         = "The Porta Decumana",
         dutyId       = 1048,
         dutyMode     = "Support",
         dutyLevel    = 50
     },
     {
-        Name         = "Castrum Abania",
+        name         = "Castrum Abania",
         dutyId       = 1145,
         dutyMode     = "Support",
         dutyLevel    = 69
     },
     {
-        Name         = "Holminster Switch",
+        name         = "Holminster Switch",
         dutyId       = 837,
         dutyMode     = "Support",
         dutyLevel    = 71
     },
     {
-        Name         = "The Qitana Ravel",
+        name         = "The Qitana Ravel",
         dutyId       = 823,
         dutyMode     = "Support",
         dutyLevel    = 75
     },
     {
-        Name         = "Malikah's Well",
+        name         = "Malikah's Well",
         dutyId       = 836,
         dutyMode     = "Support",
         dutyLevel    = 77
     },
     {
-        Name         = "Mt. Gulg",
+        name         = "Mt. Gulg",
         dutyId       = 822,
         dutyMode     = "Support",
         dutyLevel    = 79
     },
     {
-        Name         = "The Tower of Zot",
+        name         = "The Tower of Zot",
         dutyId       = 952,
         dutyMode     = "Trust",
         dutyLevel    = 81
     },
     {
-        Name         = "The Tower of Babil",
+        name         = "The Tower of Babil",
         dutyId       = 969,
         dutyMode     = "Trust",
         dutyLevel    = 83
     },
     {
-        Name         = "Vanaspati",
+        name         = "Vanaspati",
         dutyId       = 970,
         dutyMode     = "Trust",
         dutyLevel    = 85
     },
     {
-        Name         = "Ktisis Hyperboreia",
+        name         = "Ktisis Hyperboreia",
         dutyId       = 974,
         dutyMode     = "Trust",
         dutyLevel    = 87
     },
     {
-        Name         = "The Aitiascope",
+        name         = "The Aitiascope",
         dutyId       = 978,
         dutyMode     = "Trust",
         dutyLevel    = 89
     },
     {
-        Name         = "Ihuykatumu",
+        name         = "Ihuykatumu",
         dutyId       = 1167,
         dutyMode     = "Trust",
         dutyLevel    = 91
     },
     {
-        Name         = "Worqor Zormor",
+        name         = "Worqor Zormor",
         dutyId       = 1193,
         dutyMode     = "Trust",
         dutyLevel    = 93
     },
     {
-        Name         = "The Skydeep Cenote",
+        name         = "The Skydeep Cenote",
         dutyId       = 1194,
         dutyMode     = "Trust",
         dutyLevel    = 95
     },
     {
-        Name         = "Vanguard",
+        name         = "Vanguard",
         dutyId       = 1198,
         dutyMode     = "Trust",
         dutyLevel    = 97
     },
     {
-        Name         = "Origenics",
+        name         = "Origenics",
         dutyId       = 1208,
         dutyMode     = "Trust",
         dutyLevel    = 99
@@ -240,27 +254,53 @@ Dungeons = {
 --    Cleanup    --
 -------------------
 
+function DutyIdle()
+    return not AutoDutyIsRunning() and not AutoDutyIsNavigating()
+end
+
+function DutyStopped()
+    return DutyIdle() and AutoDutyIsStopped()
+end
+
 function StopDungeon()
     if Started then
-        Started = false
-        if AutoDutyIsRunning() then
+        local remaining = StartDeadline - os.time()
+        if not DutyStopped() or (remaining > 0 and WaitUntil(function() return not DutyStopped() end, remaining, DutyPollDelay)) then
             AutoDutyStop()
+            if not WaitUntil(DutyStopped, CleanupTimeout, DutyPollDelay) then
+                Echo(string.format("Could not stop AutoDuty..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not stop AutoDuty..!!", LogPrefix))
+            end
         end
+
+        Started = false
     end
 
     if RotationStarted then
-        RotationStarted = false
-        Execute("/rotation off")
+        RotationStarted = not RotationSolverChangeMode("off")
     end
 end
 
--- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
     StopDungeon()
 
+    if RotationStarted then
+        Echo(string.format("Could not stop RotationSolver during cleanup..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not stop RotationSolver during cleanup..!!", LogPrefix))
+    end
+
+    if next(PreviousSettings) and not AutoDutyRestoreSettings(PreviousSettings) then
+        Echo(string.format("Could not restore the previous AutoDuty settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not restore the previous AutoDuty settings..!!", LogPrefix))
+    end
+
     if RestoreYesAlready then
-        RestoreYesAlready = false
         SetYesAlready(false)
+        RestoreYesAlready = not WaitUntil(function() return IsYesAlreadyRunning() == false end, CleanupTimeout, DutyPollDelay)
+        if RestoreYesAlready then
+            Echo(string.format("Could not restore YesAlready..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not restore YesAlready..!!", LogPrefix))
+        end
     end
 end
 
@@ -268,16 +308,30 @@ end
 --    Prepare    --
 -------------------
 
+function CanPrepareJob()
+    return IsOutsideDuty() and DutyStopped() and RotationSolverIsActive() == false and not IsAddonReady("SelectYesno") and not IsAddonReady("ContentsFinderConfirm") and not IsAddonReady("Repair")
+end
+
 function PrepareLevelFarmer()
-    if not FindJobGearset or not EquipGearset or not IsGearsetActive or not SaveGearset then
+    local missingDuty = type(DFGetQueueState) ~= "function" or type(IsOutsideDuty) ~= "function" or type(DFIsDutyComplete) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(WaitUntil) ~= "function" or type(Repair) ~= "function"
+    local missingGear = type(GetNodeText) ~= "function" or type(FindJobGearset) ~= "function" or type(EquipGearset) ~= "function" or type(IsGearsetActive) ~= "function" or type(SaveGearset) ~= "function"
+    local missingMode = type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(IsYesAlreadyRunning) ~= "function" or type(SetYesAlready) ~= "function"
+    local missingRun  = type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsRunning) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function"
+    if missingDuty or missingGear or missingMode or missingRun then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
     end
 
+    if type(StopAtLevel) ~= "number" or StopAtLevel < 1 or StopAtLevel > 100 or StopAtLevel % 1 ~= 0 or type(MaxRunsPerTier) ~= "number" or MaxRunsPerTier < 1 or MaxRunsPerTier > 100 or MaxRunsPerTier % 1 ~= 0 then
+        Echo(string.format("Set StopAtLevel and MaxRunsPerTier to whole numbers from 1 to 100..!!"), LogPrefix)
+        LogInfo(string.format("%s Set StopAtLevel and MaxRunsPerTier to whole numbers from 1 to 100..!!", LogPrefix))
+        return false
+    end
+
     if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() then
-        Echo(string.format("Player unavailable or a duty is already active..!!"), LogPrefix)
-        LogInfo(string.format("%s Player unavailable or a duty is already active..!!", LogPrefix))
+        Echo(string.format("Check player readiness, duty queues, open prompts, AutoDuty and RotationSolver..!!"), LogPrefix)
+        LogInfo(string.format("%s Check player readiness, duty queues, open prompts, AutoDuty and RotationSolver..!!", LogPrefix))
         return false
     end
 
@@ -293,9 +347,14 @@ function PrepareFood()
         return
     end
 
-    local name = Food:lower():match("^%s*(.-)%s*$")
-    FoodHq = name:match("<hq>$") ~= nil
-    name = name:gsub("%s*<hq>$", "")
+    Food = Food:match("^%s*(.-)%s*$")
+
+    FoodHq = Food:lower():match("<hq>$") ~= nil
+
+    local name = Food:lower():gsub("%s*<hq>$", "")
+    if name == "" then
+        return
+    end
 
     local items = Excel.GetSheet("Item")
     if items then
@@ -312,12 +371,12 @@ function PrepareFood()
 end
 
 function FoodCheck()
-    if not FoodItemId or (HasStatusId(48) and GetStatusTimeRemaining(48) >= FoodRefreshSeconds) then
+    if not FoodItemId or (HasStatusId(FoodStatusId) and (GetStatusTimeRemaining(FoodStatusId) or FoodRefreshSeconds) >= FoodRefreshSeconds) then
         return
     end
 
-    local count = FoodHq and Inventory.GetHqItemCount(FoodItemId) or Inventory.GetItemCount(FoodItemId)
-    if count > 0 then
+    local count = FoodHq and (Inventory.GetHqItemCount(FoodItemId) or 0) or Inventory.GetItemCount(FoodItemId)
+    if count and count > 0 then
         LogInfo(string.format("%s Using %s..!!", LogPrefix, Food))
         Execute(string.format("/item %s", Food))
         Wait(ActionDelay)
@@ -330,45 +389,47 @@ end
 
 function ConfirmGearPrompt()
     if WaitForAddon("SelectYesno", PromptTimeout) then
-        Execute("/callback SelectYesno true 0")
-        Wait(PromptDelay)
+        local text = GetNodeText("SelectYesno", 15)
+        if text and text:lower():match("^equip this gear%s*set%?$") and IsOutsideDuty() and DutyStopped() and RotationSolverIsActive() == false then
+            Execute("/callback SelectYesno true 0")
+            Wait(PromptDelay)
+        end
     end
 end
 
-function CanPrepareJob()
-    return not IsBoundByDuty() and not IsBetweenAreas() and not IsInDutyQueue() and not AutoDutyIsRunning()
-end
-
-function UpdateJobGear(job)
-    if not CanPrepareJob() then
-        return false
-    end
-
-    local gearset = FindJobGearset(job.name)
-    if not gearset or not EquipGearset(gearset, JobTimeout, ConfirmGearPrompt) then
+function UpdateJobGear(job, gearset)
+    if not CanPrepareJob() or not EquipGearset(gearset, JobTimeout, ConfirmGearPrompt) then
+        Echo(string.format("Could not equip the gearset for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not equip the gearset for %s..!!", LogPrefix, job.name))
         return false
     end
 
     Wait(GearsetDelay)
 
     if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsGearsetActive(gearset) then
+        Echo(string.format("Could not confirm the active gearset for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm the active gearset for %s..!!", LogPrefix, job.name))
         return false
     end
 
     Execute("/equiprecommended")
-    ConfirmGearPrompt()
-
-    if not CanPrepareJob() or not SaveGearset(gearset) then
-        return false
-    end
-
-    ConfirmGearPrompt()
     Wait(ActionDelay)
-    if not IsGearsetActive(gearset) then
+
+    if not CanPrepareJob() or not IsGearsetActive(gearset) or not SaveGearset(gearset) then
+        Echo(string.format("Could not save the gearset for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not save the gearset for %s..!!", LogPrefix, job.name))
         return false
     end
 
-    return gearset
+    Wait(ActionDelay)
+
+    if not CanPrepareJob() or not IsGearsetActive(gearset) then
+        Echo(string.format("Could not verify the saved gearset for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not verify the saved gearset for %s..!!", LogPrefix, job.name))
+        return false
+    end
+
+    return true
 end
 
 -------------------------
@@ -381,8 +442,8 @@ function ScanLevels()
     local skipped = {}
 
     for _, job in ipairs(Jobs) do
-        local _, level = FindJobGearset(job.name)
-        if not level or level < Dungeons[1].dutyLevel then
+        local gearset, level = FindJobGearset(job.name)
+        if not gearset or not level or level < Dungeons[1].dutyLevel then
             table.insert(skipped, job.name)
         else
             levels[job.name] = level
@@ -399,6 +460,7 @@ function GetDungeon(level)
         if entry.dutyLevel > level then
             return dungeon, math.min(entry.dutyLevel, StopAtLevel)
         end
+
         dungeon = entry
     end
 
@@ -409,61 +471,103 @@ end
 --    Duty    --
 ----------------
 
-function WaitForDutyState(inDuty, timeout, zoneId)
-    local deadline = os.time() + timeout
-    repeat
-        if inDuty and IsBoundByDuty() and not IsBetweenAreas() and IsInZone(zoneId) then
-            return true
-        elseif not inDuty and not IsBoundByDuty() and not AutoDutyIsRunning() and not IsBetweenAreas() then
-            return true
-        end
-        Wait(PollSeconds)
-    until os.time() >= deadline
+function WaitForDungeon(dungeon)
+    local completed = false
+    local deadline  = os.time() + DutyTimeout
+    while os.time() < deadline do
+        if not IsBetweenAreas() and IsBoundByDuty() then
+            if not IsInZone(dungeon.dutyId) then
+                break
+            end
 
+            if DFIsDutyComplete() then
+                completed = true
+            end
+        elseif IsOutsideDuty() and DutyStopped() then
+            Started = false
+            if completed then
+                return true
+            end
+
+            break
+        end
+
+        Wait(DutyPollDelay)
+    end
+
+    Echo(string.format("Could not confirm completion and exit from %s..!!", dungeon.name), LogPrefix)
+    LogInfo(string.format("%s Could not confirm completion and exit from %s..!!", LogPrefix, dungeon.name))
     return false
 end
 
-function RunDungeon(dungeon, job)
-    local gearset = UpdateJobGear(job)
-    if not gearset then
-        Echo(string.format("Could not confirm %s gearset..!!", job.name), LogPrefix)
-        LogInfo(string.format("%s Could not confirm %s gearset..!!", LogPrefix, job.name))
+function RunDungeon(dungeon, job, gearset)
+    if not UpdateJobGear(job, gearset) then
         return false
     end
 
-    Repair(20)
-    FoodCheck()
+    if not Repair(RepairThreshold) then
+        Echo(string.format("Could not confirm repairs for %s..!!", job.name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm repairs for %s..!!", LogPrefix, job.name))
+        return false
+    end
 
-    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsGearsetActive(gearset) then
+    if CanPrepareJob() and IsGearsetActive(gearset) then
+        FoodCheck()
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsGearsetActive(gearset) or DFIsDutyComplete() == nil or not IsYesAlreadyRunning() then
         Echo(string.format("Could not confirm readiness for %s..!!", job.name), LogPrefix)
         LogInfo(string.format("%s Could not confirm readiness for %s..!!", LogPrefix, job.name))
         return false
     end
 
-    LogInfo(string.format("%s Starting %s on %s..!!", LogPrefix, dungeon.Name, job.name))
-    AutoDutySetConfig("Meta.DutyModeEnum", dungeon.dutyMode)
-    Started = true
+    if not AutoDutyApplySetting(PreviousSettings, "Meta.DutyModeEnum", dungeon.dutyMode) or not CanPrepareJob() or not IsGearsetActive(gearset) then
+        Echo(string.format("Check rotation and AutoDuty settings before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Check rotation and AutoDuty settings before starting..!!", LogPrefix))
+        return false
+    end
+
+    LogInfo(string.format("%s Starting %s on %s..!!", LogPrefix, dungeon.name, job.name))
+
+    StartDeadline = os.time() + StartGrace
+    Started       = true
     AutoDutyRun(dungeon.dutyId, 1, true)
 
-    if not WaitForDutyState(true, EntryTimeout, dungeon.dutyId) then
-        Echo(string.format("Timed out entering %s..!!", dungeon.Name), LogPrefix)
-        LogInfo(string.format("%s Timed out entering %s..!!", LogPrefix, dungeon.Name))
+    local entered = WaitUntil(function() return IsBoundByDuty() and not IsBetweenAreas() and IsInZone(dungeon.dutyId) end, EntryTimeout, PollSeconds)
+    if not entered then
+        Echo(string.format("Timed out entering %s..!!", dungeon.name), LogPrefix)
+        LogInfo(string.format("%s Timed out entering %s..!!", LogPrefix, dungeon.name))
+        return false
+    end
+
+    if not IsGearsetActive(gearset) or RotationSolverIsActive() ~= false or DutyStopped() then
+        Echo(string.format("Check AutoDuty, RotationSolver and the gearset after entry..!!"), LogPrefix)
+        LogInfo(string.format("%s Check AutoDuty, RotationSolver and the gearset after entry..!!", LogPrefix))
         return false
     end
 
     RotationStarted = true
-    Execute("/rotation auto")
+    if not RotationSolverChangeMode("auto") then
+        Echo(string.format("Could not start rotation..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not start rotation..!!", LogPrefix))
+        return false
+    end
 
-    if not WaitForDutyState(false, DutyTimeout) then
-        Echo(string.format("Timed out leaving %s..!!", dungeon.Name), LogPrefix)
-        LogInfo(string.format("%s Timed out leaving %s..!!", LogPrefix, dungeon.Name))
+    if not WaitForDungeon(dungeon) then
         return false
     end
 
     StopDungeon()
-    if not WaitForPlayer(LoadTimeout) or not IsGearsetActive(gearset) then
-        Echo(string.format("Could not confirm %s after %s..!!", job.name, dungeon.Name), LogPrefix)
-        LogInfo(string.format("%s Could not confirm %s after %s..!!", LogPrefix, job.name, dungeon.Name))
+
+    if RotationStarted then
+        Echo(string.format("Could not stop RotationSolver after %s..!!", dungeon.name), LogPrefix)
+        LogInfo(string.format("%s Could not stop RotationSolver after %s..!!", LogPrefix, dungeon.name))
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareJob() or not IsGearsetActive(gearset) then
+        Echo(string.format("Could not confirm %s after %s..!!", job.name, dungeon.name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm %s after %s..!!", LogPrefix, job.name, dungeon.name))
         return false
     end
 
@@ -501,7 +605,7 @@ function RunLevelFarmer()
     end
 
     local progress = {}
-    local runLimit = 3 * MaxRunsPerTier
+    local runLimit = StallMultiplier * MaxRunsPerTier
 
     while true do
         local levels, minimum, skipped = ScanLevels()
@@ -512,38 +616,62 @@ function RunLevelFarmer()
                 return false
             end
 
-            return true, skipped
+            if #skipped > 0 then
+                LogInfo(string.format("%s Skipped jobs -> %s..!!", LogPrefix, table.concat(skipped, ", ")))
+            end
+
+            return true
         end
 
         if not next(progress) then
             PrepareFood()
         end
 
-        if not IsYesAlreadyRunning() then
+        local enabled = IsYesAlreadyRunning()
+        if enabled == false and CanPrepareJob() then
             RestoreYesAlready = true
             SetYesAlready(true)
-            Wait(ActionDelay)
+            enabled = WaitUntil(IsYesAlreadyRunning, CleanupTimeout, DutyPollDelay)
+        end
+
+        if not enabled then
+            Echo(string.format("Could not confirm YesAlready is enabled..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not confirm YesAlready is enabled..!!", LogPrefix))
+            return false
         end
 
         local _, target = GetDungeon(minimum)
         for _, job in ipairs(Jobs) do
-            local level = levels[job.name]
+            local gearset
             local runs  = 0
+            local level = levels[job.name]
+            if level and level < target then
+                local expected = level
+
+                gearset, level = FindJobGearset(job.name)
+                if not gearset or not level or level < expected or (progress[job.name] and level < progress[job.name].level) then
+                    Echo(string.format("Could not refresh the gearset and level for %s..!!", job.name), LogPrefix)
+                    LogInfo(string.format("%s Could not refresh the gearset and level for %s..!!", LogPrefix, job.name))
+                    return false
+                end
+            end
+
             while level and level < target and runs < MaxRunsPerTier do
                 local dungeon = GetDungeon(level)
-                if not RunDungeon(dungeon, job) then
+                if not RunDungeon(dungeon, job, gearset) then
                     return false
                 end
 
-                runs = runs + 1
-                local current = tonumber(Player.Job.Level)
-                if not current then
+                local current = Player.Job and tonumber(Player.Job.Level)
+                if not current or current < level or current > 100 then
                     Echo(string.format("Could not read the level for %s..!!", job.name), LogPrefix)
                     LogInfo(string.format("%s Could not read the level for %s..!!", LogPrefix, job.name))
                     return false
                 end
 
+                runs = runs + 1
                 LogInfo(string.format("%s %s run %d/%d completed at level %d..!!", LogPrefix, job.name, runs, MaxRunsPerTier, current))
+
                 local stalledRuns = TrackJobProgress(progress, job.name, level, current)
                 if stalledRuns > runLimit then
                     Echo(string.format("%s completed %d runs without gaining a level. Check the duty results..!!", job.name, stalledRuns), LogPrefix)
@@ -557,18 +685,13 @@ function RunLevelFarmer()
     end
 end
 
-function Finish(success, skipped)
+function Finish(success)
     if not success then
         return
     end
 
-    local suffix = ""
-    if #skipped > 0 then
-        suffix = string.format(" Skipped jobs -> %s..!!", table.concat(skipped, ", "))
-    end
-
-    Echo(string.format("Level Farmer script completed successfully..!!%s", suffix), LogPrefix)
-    LogInfo(string.format("%s Level Farmer script completed successfully..!!%s", LogPrefix, suffix))
+    Echo(string.format("%s script completed successfully..!!", ScriptName), LogPrefix)
+    LogInfo(string.format("%s %s script completed successfully..!!", LogPrefix, ScriptName))
 end
 
 --=========================== EXECUTION ==========================--
