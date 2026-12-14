@@ -2222,6 +2222,41 @@ end
 
 --------------------------------------------------------------------
 
+--- Starts a match series or stops an owned Triple Triad session
+--- @param matches number      positive match count to start or zero to stop
+--- @param timeout number?     [optional] seconds to wait (default 5), nonpositive values only check
+--- @return boolean success    true when the requested state is confirmed
+--- @overload fun(matches: number): boolean
+function SaucySetTriad(matches, timeout)
+    if type(matches) ~= "number" or matches < 0 or matches % 1 ~= 0 then
+        return false
+    end
+
+    local current = SaucyIsTriadEnabled()
+    local enabled = matches > 0
+    if current == nil or (enabled and current) then
+        LogDebug("[MoLib] SaucySetTriad: unavailable or already running")
+        return false
+    end
+
+    if current == enabled or (timeout or 5) <= 0 then
+        return current == enabled
+    end
+
+    if enabled then
+        Execute(string.format("/saucy tt play %d", matches))
+        Execute("/saucy tt go")
+    else
+        Execute("/saucy tt stop")
+    end
+
+    local success = WaitUntil(function() return SaucyIsTriadEnabled() == enabled end, timeout or 5, 0.1)
+    LogDebug(string.format("[MoLib] SaucySetTriad: %s -> %s", tostring(enabled), tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
