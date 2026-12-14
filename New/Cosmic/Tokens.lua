@@ -1,13 +1,11 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
-description: Cosmic Exploration - Script for Token Farming with ICE integration
+version: 2.0.2
+description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
 - ICE
-- SimpleTweaksPlugin
-- TextAdvance
 - vnavmesh
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -16,32 +14,30 @@ dependencies:
 configs:
   Jobs:
     description: |
-      A list of jobs to cycle through when EXP or class score thresholds are reached,
-      depending on the settings configured in ICE.
-      Enter short or full job name and press enter. One job per line.
-      -- Enable equip job command in Simple Tweaks and leave it as the default. --
-      Leave blank to disable job cycling.
+      Enter one crafting or gathering job name or abbreviation per line.
+      Name each gearset after its job. Leave blank to use the current job.
+      With multiple jobs, advance after 30 idle seconds and stop after the last job.
+      Timed missions take priority while their slot is active.
     default: []
   Cosmic Credits Limit:
     description: |
-      Maximum number of current cosmic credits before missions will pause for Gamba.
-      Match this with the corresponding "Stop at Credits" setting in ICE to synchronize behavior.
-      -- Enable Gamba under Gamble Wheel in ICE settings. --
-      Set to 0 to disable the limit.
+      Pause ICE at this Cosmic Credits balance to play the wheel.
+      Match Stop at Credits in ICE and enable Gamba under Gamble Wheel.
+      Set to 0 to disable spending. Without TextAdvance, spending is disabled.
     default: 0
     min: 0
     max: 10000
   Report Failed Missions:
     description: |
-      Enable to report missions that failed to reach scoring tier.
+      Request a report once after 5 idle seconds in a crafting mission notebook.
     default: false
   EX+ 4hr Timed Missions:
     description: |
-      Enable to swap crafting jobs to the current EX+ 4hr long timed mission job.
+      Use the current four-hour EX+ crafting job. This takes priority over two-hour mode.
     default: false
   EX+ 2hr Timed Missions:
     description: |
-      Enable to swap crafting jobs to the current EX+ 2hr long timed mission job.
+      Use the current two-hour EX+ crafting job where available.
     default: false
 
 [[End Metadata]]
@@ -60,853 +56,908 @@ Ex4TimeConfig   = Config.Get("EX+ 4hr Timed Missions")
 Ex2TimeConfig   = Config.Get("EX+ 2hr Timed Missions")
 LogPrefix       = "[CosmicTokens]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+IceState        = { started = false }
+StopReported    = false
+TextOwned       = false
+ReleaseReported = false
+MenuOwned       = false
+VendorId        = nil
+VendorName      = nil
+TargetOwned     = false
+StartZone       = nil
+ActiveZone           = nil
+BellPosition    = nil
+Positioned      = false
+SpotPos              = {}
+LastSpotIndex        = nil
+LastTokenCount       = nil
+JobNames        = {}
+Jobs          = {}
+JobIndex        = 0
+IdleSince       = nil
+MissionSince    = nil
+NotebookSince   = nil
+ReportSent      = false
+TimedJob        = nil
+ResumeIce       = false
+Completed       = false
+
 --============================ CONSTANT ==========================--
 
---------------------
---    Job Data    --
---------------------
-
-Sheet = Excel.GetSheet("ClassJob")
-assert(Sheet, "ClassJob sheet not found")
-Jobs          = {}
-JobNameByAbbr = {}
-for id = 8, 18 do
-    local row = Sheet:GetRow(id)
-    if row then
-        local name = row.Name or row["Name"]
-        local abbr = row.Abbreviation or row["Abbreviation"]
-        if name and abbr then
-            Jobs[id] = { name = name, abbr = abbr }
-            local abbrKey = tostring(abbr):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-            local jobName = tostring(name):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-            JobNameByAbbr[abbrKey] = jobName
-        end
-    end
-end
-
 -------------------
---    General    --
+--    Timings    --
 -------------------
 
-Run_script           = true
-ReportCount          = 0
-CycleCount           = 0
-JobCount             = 0
-CosmicCredits        = 0
-LastSpotIndex        = nil
-EnabledAutoText      = false
-ActiveZone           = nil
-SpotPos              = {}
-LoopDelay            = 0.1
-CycleLoops           = 100
+LoadTimeout     = 90
+JobTimeout      = 10
+IceTimeout      = 10
+MenuTimeout     = 15
+MissionTimeout  = 600
+MovementTimeout = 5
+ReportDelay     = 5
+CycleDelay      = 30
+RetryDelay      = 5
+PollDelay       = 0.3
+FastPollDelay   = 0.1
+
+---------------
+--    Run    --
+---------------
+
+BellSearchRange = 120
+HubSearchRange  = 80
+BellRange       = 6
+MoveRange       = 3
+VendorRange     = 5
+ReturnRange     = 75
 SpotRadius           = 3
 MinRadius            = 0.5
-LoggedEmptyEx2       = false
-LoggedNearBell       = false
-LastTokenCount       = nil
-LastTokenZone        = nil
-ConfiguredJobStarted = false
+TargetAttempts  = 20
+MaxCredits      = 10000
+
+--------------------
+--    Job Keys    --
+--------------------
+
+JobKeys = {
+    [8]  = "CRP",
+    [9]  = "BSM",
+    [10] = "ARM",
+    [11] = "GSM",
+    [12] = "LTW",
+    [13] = "WVR",
+    [14] = "ALC",
+    [15] = "CUL",
+    [16] = "MIN",
+    [17] = "BTN",
+    [18] = "FSH",
+}
 
 --------------------
 --    Missions    --
 --------------------
 
-ExJobs4H_Default = {
-    [0]  = {Jobs[10].abbr}, -- ARM
-    [4]  = {Jobs[11].abbr}, -- GSM
-    [8]  = {Jobs[12].abbr}, -- LTW
-    [12] = {Jobs[13].abbr}, -- WVR
-    [16] = {Jobs[8].abbr},  -- CRP
-    [20] = {Jobs[9].abbr},  -- BSM
+DefaultEx4 = {
+    [0]  = {"ARM"},
+    [4]  = {"GSM"},
+    [8]  = {"LTW"},
+    [12] = {"WVR"},
+    [16] = {"CRP"},
+    [20] = {"BSM"},
 }
 
-ExJobs2H_Default = {
-    [0]  = {Jobs[12].abbr}, -- LTW
-    [4]  = {Jobs[13].abbr}, -- WVR
-    [8]  = {Jobs[14].abbr}, -- ALC
-    [12] = {Jobs[15].abbr}, -- CUL
-    [16] = {Jobs[10].abbr}, -- ARM
-    [20] = {Jobs[11].abbr}, -- GSM
+DefaultEx2 = {
+    [0]  = {"LTW"},
+    [4]  = {"WVR"},
+    [8]  = {"ALC"},
+    [12] = {"CUL"},
+    [16] = {"ARM"},
+    [20] = {"GSM"},
 }
 
-ExJobs4H_Oizys = {
-    [0]  = {Jobs[10].abbr}, -- ARM
-    [4]  = {Jobs[11].abbr}, -- GSM
-    [8]  = {Jobs[12].abbr}, -- LTW
-    [12] = {Jobs[13].abbr}, -- WVR
-    [16] = {Jobs[8].abbr},  -- CRP
-    [20] = {Jobs[9].abbr},  -- BSM
+OizysEx2 = {
+    [0]  = {"CRP"},
+    [2]  = {"CUL"},
+    [4]  = {"BSM"},
+    [6]  = {"ALC"},
+    [8]  = {"ARM"},
+    [12] = {"GSM"},
+    [16] = {"LTW"},
+    [20] = {"WVR"},
 }
 
-ExJobs2H_Oizys = {
-    [0]  = {Jobs[8].abbr},  -- CRP
-    [2]  = {Jobs[15].abbr}, -- CUL
-    [4]  = {Jobs[9].abbr},  -- BSM
-    [6]  = {Jobs[14].abbr}, -- ALC
-    [8]  = {Jobs[10].abbr}, -- ARM
-    [12] = {Jobs[11].abbr}, -- GSM
-    [16] = {Jobs[12].abbr}, -- LTW
-    [20] = {Jobs[13].abbr}, -- WVR
+AuxesiaEx4 = {
+    [4]  = {"CUL", "ALC"},
+    [12] = {"CRP", "LTW", "WVR"},
+    [20] = {"GSM", "BSM", "ARM"},
 }
 
-ExJobs4H_Auxesia = {
-    [4]  = {Jobs[15].abbr, Jobs[14].abbr},                -- CUL, ALC
-    [12] = {Jobs[8].abbr,  Jobs[12].abbr, Jobs[13].abbr}, -- CRP, LTW, WVR
-    [20] = {Jobs[11].abbr, Jobs[9].abbr,  Jobs[10].abbr}, -- GSM, BSM, ARM
-}
-
-ExJobs2H_Auxesia = {}
-
-ExJobs4H = ExJobs4H_Default
-ExJobs2H = ExJobs2H_Default
-
-----------------
---    Zone    --
-----------------
-
-SinusTerritory   = 1237
-PhaennaTerritory = 1291
-OizysTerritory   = 1504
-AuxesiaTerritory = 1319
+-----------------
+--    Zones    --
+-----------------
 
 Zones = {
-    sinus = {
-        key                = "sinus",
-        display            = "Sinus",
-        match              = {"sinus"},
-        creditNpc          = { id = 1052612, name = nil, position = nil }, -- resolved on discovery
-        tokenItemId        = nil,
-        tracksTokens       = false,
-        gateHub            = nil,
-        spots              = {},
-        discovered         = false,
-        tokenMissingLogged = false,
-    },
-    phaenna = {
-        key                = "phaenna",
-        display            = "Phaenna",
-        match              = {"phaenna"},
-        creditNpc          = { id = 1052642, name = nil, position = nil }, -- resolved on discovery
-        tokenItemId        = 47594,
-        tracksTokens       = true,
-        gateHub            = nil,
-        spots              = {},
-        discovered         = false,
-        tokenMissingLogged = false,
-    },
-    oizys = {
-        key                = "oizys",
-        display            = "Oizys",
-        match              = {"oizys"},
-        creditNpc          = { id = 1052652, name = nil, position = nil }, -- resolved on discovery
-        tokenItemId        = 49802,
-        tracksTokens       = true,
-        gateHub            = nil,
-        spots              = {},
-        discovered         = false,
-        tokenMissingLogged = false,
-    },
-    auxesia = {
-        key                = "auxesia",
-        display            = "Auxesia",
-        match              = {"auxesia"},
-        creditNpc          = { id = 1056826, name = nil, position = nil }, -- resolved on discovery
-        tokenItemId        = 52092,
-        tracksTokens       = true,
-        gateHub            = nil,
-        spots              = {},
-        discovered         = false,
-        tokenMissingLogged = false,
-    }
+    [1237] = { display = "Sinus",   npcId = 1052612, tokenId = nil,   ex4 = DefaultEx4, ex2 = DefaultEx2 },
+    [1291] = { display = "Phaenna", npcId = 1052642, tokenId = 47594, ex4 = DefaultEx4, ex2 = DefaultEx2 },
+    [1310] = { display = "Oizys",   npcId = 1052652, tokenId = 49802, ex4 = DefaultEx4, ex2 = OizysEx2   },
+    [1319] = { display = "Auxesia", npcId = 1056826, tokenId = 52092, ex4 = AuxesiaEx4, ex2 = {}         },
 }
 
 --=========================== FUNCTIONS ==========================--
 
-function ToNumber(s)
-    if type(s) ~= "string" then
-        return tonumber(s)
-    end
-    s = s:match("^%s*(.-)%s*$")
-    s = s:gsub(",", "")
-    return tonumber(s)
-end
+-------------------
+--    Cleanup    --
+-------------------
 
-function GetEorzeaHour()
-    local et = os.time() * 1440 / 70
-    return math.floor((et % 86400) / 3600)
-end
-
-function GetENpcResidentName(dataId)
-    local sheet = Excel.GetSheet("ENpcResident")
-    if not sheet then
-        return nil, "ENpcResident sheet not available"
-    end
-    local row = sheet:GetRow(dataId)
-    if not row then
-        return nil, "no row for id " .. tostring(dataId)
-    end
-    local name = row.Singular or row.Name
-    return name, "ENpcResident"
-end
-
-function Pos(x, y, z)
-    return { X = x, Y = y, Z = z }
-end
-
-function PosFrom(p)
-    if not p then
-        return nil
-    end
-    return Pos(p.X, p.Y, p.Z)
-end
-
-function PlaceNameByTerritory(id)
-    local row  = Excel.GetRow("TerritoryType", id)
-    local name = row and row.PlaceName and row.PlaceName.Name
-    if not name then
-        return nil
-    end
-
-    name = tostring(name)
-    return name ~= "" and name or nil
-end
-
-function ObjName(o)
-    if not o or not o.Name then
-        return nil
-    end
-
-    return o.Name.TextValue or tostring(o.Name)
-end
-
-function FindNearestByName(wantName, maxDist)
-    maxDist = maxDist or 80
-    local playerPos = GetPlayerPosition()
-    if not playerPos then
-        return nil
-    end
-    local best, bestD = nil, 999999
-    for o in luanet.each(Svc.Objects) do
-        local n = ObjName(o)
-        if n and n == wantName and o.Position then
-            local d = GetDistance(playerPos, o.Position)
-            if d < bestD and d <= maxDist then
-                best, bestD = o, d
-            end
-        end
-    end
-    return best
-end
-
-function GetRandomSpotAround(radius, minDist)
-    minDist = minDist or 0
-    if not SpotPos or #SpotPos == 0 then
-        return nil
-    end
-    if #SpotPos == 1 then
-        LastSpotIndex = 1
-        return SpotPos[1]
-    end
-
-    local spotIndex
-    repeat
-        spotIndex = math.random(1, #SpotPos)
-    until spotIndex ~= LastSpotIndex
-    LastSpotIndex = spotIndex
-
-    local center = SpotPos[spotIndex]
-    local u = math.random()
-    local distance = math.sqrt(u) * (radius - minDist) + minDist
-    local angle = math.random() * 2 * math.pi
-
-    local offsetX = math.cos(angle) * distance
-    local offsetZ = math.sin(angle) * distance
-
-    return Pos(center.X + offsetX, center.Y, center.Z + offsetZ)
-end
-
-function PrePositionAtBell()
-    while IsBetweenAreas() or IsPlayerCasting() do
-        Wait(0.5)
-    end
-
-    local zone = ActiveZone or EnsureActiveZone()
-
-    -- Prefer the actual bell object; fallback to zone.gateHub (usually bell pos)
-    local bellObj = FindNearestByName("Summoning Bell", 120)
-    local target = nil
-
-    if bellObj and bellObj.Position then
-        target = PosFrom(bellObj.Position)
-    elseif zone and zone.gateHub then
-        target = zone.gateHub
-    end
-
-    if not target then
-        local zoneName = zone and zone.key or "unknown"
-        LogInfo(string.format("%s PrePosition: Summoning Bell not found yet (zone=%s, territory=%s).", LogPrefix, tostring(zoneName), tostring(GetZoneID())))
-        return false
-    end
-
-    -- only move if not already close
-    if GetDistanceToPoint(target.X, target.Y, target.Z) > 6 then
-        LoggedNearBell = false
-        LogInfo(string.format("%s PrePosition: Moving near Summoning Bell...", LogPrefix))
-        MoveTo(target.X, target.Y, target.Z, 3, false)
-        Wait(0.5)
-    elseif not LoggedNearBell then
-        LogInfo(string.format("%s PrePosition: Already near Summoning Bell.", LogPrefix))
-        LoggedNearBell = true
-    end
-    return true
-end
-
-function CurrentexJobs2H()
-    local h = GetEorzeaHour()
-    local slot = math.floor(h / 2) * 2
-    local jobs = ExJobs2H[slot]
-
-    if not jobs and Ex2TimeConfig and ActiveZone == Zones.auxesia and not LoggedEmptyEx2 then
-        LogInfo(string.format("%s Auxesia has no configured EX+ 2hr timed mission table. Use EX+ 4hr mode for Auxesia token farming.", LogPrefix))
-        LoggedEmptyEx2 = true
-    end
-
-    return PickCraftingJob(jobs)
-end
-
-function CurrentexJobs4H()
-    local h = GetEorzeaHour()
-    local slot = math.floor(h / 4) * 4
-    local jobs = ExJobs4H[slot]
-    return PickCraftingJob(jobs)
-end
-
-function IsDoLAbbr(abbr)
-    return abbr == "MIN" or abbr == "BTN" or abbr == "FSH"
-end
-
-function IsDoHAbbr(abbr)
-    return abbr == "CRP" or abbr == "BSM" or abbr == "ARM" or abbr == "GSM" or abbr == "LTW" or abbr == "WVR" or abbr == "ALC" or abbr == "CUL"
-end
-
-function NormalizeJobText(job)
-    if not job then
-        return nil
-    end
-    return tostring(job):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-end
-
-function ConfigJobCount()
-    return (JobsConfig and JobsConfig.Count) or 0
-end
-
-function ConfigJobAt(index)
-    if not JobsConfig then
-        return nil
-    end
-    if JobsConfig[0] ~= nil then
-        return JobsConfig[index]
-    end
-    return JobsConfig[index + 1]
-end
-
-function CurrentJobMatches(job)
-    local wanted = NormalizeJobText(job)
-    if not wanted or wanted == "" then
-        return false
-    end
-
-    local curName = NormalizeJobText(Player.Job and Player.Job.Name)
-    local curAbbr = NormalizeJobText(Player.Job and Player.Job.Abbreviation)
-
-    return wanted == curName or wanted == curAbbr
-end
-
-function JobMatchesConfig(jobAbbr, configuredJob)
-    local wanted = NormalizeJobText(configuredJob)
-    if not wanted or wanted == "" then
-        return false
-    end
-
-    local abbr = NormalizeJobText(jobAbbr)
-    local name = JobNameByAbbr[abbr]
-
-    return wanted == abbr or wanted == name
-end
-
-function StartIceWhenFree()
-    if IsPlayerAvailable() then
-        Execute("/ice start")
+function StopOwnedIce()
+    if not IceState.started or IceStop(IceState, IceTimeout) then
         return true
     end
+
+    if not StopReported then
+        StopReported = true
+        Echo(string.format("Could not confirm ICE stopped..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm ICE stopped..!!", LogPrefix))
+    end
+
     return false
 end
 
-function EnsureConfiguredJobStarted()
-    if ConfiguredJobStarted or TotalJobs <= 0 then
-        return false
-    end
-    if not IsPlayerAvailable() or Player.IsBusy or IsAddonReady("WKSMissionInfomation") then
-        return false
-    end
-
-    local targetJob = ConfigJobAt(0)
-    if not targetJob or tostring(targetJob) == "" then
-        ConfiguredJobStarted = true
-        return false
-    end
-
-    if CurrentJobMatches(targetJob) then
-        LogInfo(string.format("%s Configured job already active: %s. Starting ICE.", LogPrefix, tostring(targetJob)))
-        StartIceWhenFree()
-        ConfiguredJobStarted = true
-        JobCount = math.max(JobCount, 1)
+function RestoreTextAdvance()
+    if not TextOwned then
         return true
     end
 
-    Execute("/ice stop")
-    Wait(0.5)
-    LogInfo(string.format("%s Swapping to configured job -> %s", LogPrefix, tostring(targetJob)))
-    Execute("/equipjob " .. targetJob)
-    Wait(2)
+    if HasPlugin("TextAdvance") and TextAdvanceSetControl(LogPrefix, false) then
+        TextOwned = false
+        return true
+    end
 
-    LogInfo(string.format("%s Configured job ready. Starting ICE.", LogPrefix))
-    StartIceWhenFree()
-    ConfiguredJobStarted = true
-    JobCount = math.max(JobCount, 1)
-    CycleCount = 0
+    if not ReleaseReported then
+        ReleaseReported = true
+        Echo(string.format("Could not release TextAdvance control..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not release TextAdvance control..!!", LogPrefix))
+    end
+
+    return false
+end
+
+function ReleaseVendor()
+    if VendorId and not IsBetweenAreas() and IsInZone(StartZone) and HasTarget(VendorName, false, VendorId) then
+        if MenuOwned and IsAddonReady("SelectString") then
+            Execute("/callback SelectString true -1")
+
+            if not WaitUntil(function() return not IsAddonReady("SelectString") end, MenuTimeout, FastPollDelay) then
+                Echo(string.format("Could not close the credit menu..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not close the credit menu..!!", LogPrefix))
+            end
+        end
+
+        if TargetOwned and IsInZone(StartZone) and HasTarget(VendorName, false, VendorId) then
+            ClearTarget()
+        end
+    end
+
+    MenuOwned   = false
+    TargetOwned = false
+    VendorId    = nil
+end
+
+function OnCleanup()
+    StopOwnedIce()
+    RestoreTextAdvance()
+    ReleaseVendor()
+end
+
+-------------------
+--    Prepare    --
+-------------------
+
+function InSector()
+    return not IsBetweenAreas() and IsInZone(StartZone) and not IsDead() and not IsInCombat()
+end
+
+function MissionOpen()
+    return IsAddonReady("WKSMission") or IsAddonReady("WKSMissionInfomation") or IsAddonReady("WKSRecipeNotebook") or IsAddonReady("WKSReward")
+end
+
+function ReadyForWork()
+    local dialogue = IsAddonReady("SelectString") or IsAddonReady("SelectYesno") or IsAddonReady("Talk")
+    return InSector() and IsPlayerAvailable() and Player.Job ~= nil and not IsPlayerCasting() and not MissionOpen() and not PathIsRunning() and not PathfindInProgress() and not dialogue
+end
+
+function NormalizeJobText(job)
+    return tostring(job or ""):match("^%s*(.-)%s*$"):lower()
+end
+
+function LoadJobData()
+    local sheet = Excel and Excel.GetSheet("ClassJob")
+    for id, key in pairs(JobKeys) do
+        local row  = sheet and sheet:GetRow(id)
+        local name = NormalizeJobText(row and row.Name)
+        local abbr = NormalizeJobText(row and row.Abbreviation)
+        if name == "" or abbr == "" or name:find('[%c"]') then
+            Echo(string.format("Could not read crafting and gathering jobs..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not read crafting and gathering jobs..!!", LogPrefix))
+            return false
+        end
+
+        local fullName = name:gsub("^%l", string.upper)
+
+        JobNames[name]        = fullName
+        JobNames[abbr]        = fullName
+        JobNames[key:lower()] = fullName
+    end
+
+    local count = JobsConfig and (JobsConfig.Count or #JobsConfig) or 0
+    if count > 0 then
+        local first = JobsConfig[0] ~= nil and 0 or 1
+        for index = first, first + count - 1 do
+            local name = JobNames[NormalizeJobText(JobsConfig[index])]
+            if not name then
+                Echo(string.format("Check the crafting or gathering job at entry %d..!!", index - first + 1), LogPrefix)
+                LogInfo(string.format("%s Check the crafting or gathering job at entry %d..!!", LogPrefix, index - first + 1))
+                return false
+            end
+
+            table.insert(Jobs, name)
+        end
+    end
+
     return true
 end
 
-function PickCraftingJob(jobs)
-    if not jobs then
-        return nil
-    end
-
-    local jobCount = ConfigJobCount()
-    if jobCount > 0 then
-        for i = 0, jobCount - 1 do
-            local configuredJob = ConfigJobAt(i)
-            for _, job in ipairs(jobs) do
-                if IsDoHAbbr(job) and JobMatchesConfig(job, configuredJob) then
-                    return job
-                end
-            end
-        end
-    end
-
-    for _, job in ipairs(jobs) do
-        if IsDoHAbbr(job) then
-            return job
-        end
-    end
-
-    return nil
-end
-
-function GetZoneTokenCount(zone)
-    local tokenItemId = zone and zone.tokenItemId
-    if not tokenItemId then
-        if zone and not zone.tokenMissingLogged then
-            LogInfo(string.format("%s Could not resolve token item for %s.", LogPrefix, tostring(zone.display or zone.key)))
-            zone.tokenMissingLogged = true
-        end
-        return nil
-    end
-    return GetItemCount(tokenItemId)
-end
-
 function TrackZoneTokens()
-    local zone = ActiveZone
-    if not zone or not zone.tracksTokens then
-        LastTokenCount = nil
-        LastTokenZone = nil
+    if not ActiveZone.tokenId then
         return
     end
 
-    if LastTokenZone ~= zone.key then
-        LastTokenZone = zone.key
-        LastTokenCount = nil
-    end
-
-    local current = GetZoneTokenCount(zone)
-    if not current then
+    local current = GetItemCount(ActiveZone.tokenId)
+    if current == nil or current == LastTokenCount then
         return
     end
 
-    local tokenName = tostring(zone.display or zone.key) .. " Exploration Token"
     if LastTokenCount == nil then
-        LastTokenCount = current
-        LogInfo(string.format("%s %s inventory: %s.", LogPrefix, tokenName, tostring(current)))
-        return
+        LogInfo(string.format("%s %s Exploration Token inventory: %d..!!", LogPrefix, ActiveZone.display, current))
+    else
+        LogInfo(string.format("%s %s Exploration Token inventory: %d -> %d. Change: %d..!!", LogPrefix, ActiveZone.display, LastTokenCount, current, current - LastTokenCount))
     end
 
-    if current ~= LastTokenCount then
-        local previous = LastTokenCount
-        LastTokenCount = current
-        LogInfo(string.format("%s %s inventory: %s -> %s. Change: %s.", LogPrefix, tokenName, tostring(previous), tostring(current), tostring(current - previous)))
-    end
+    LastTokenCount = current
 end
 
-function GetActiveZone()
-    local tt = GetZoneID()
+----------------
+--    Move    --
+----------------
 
-    if tt == SinusTerritory then
-        return Zones.sinus
-    end
-    if tt == PhaennaTerritory then
-        return Zones.phaenna
-    end
-    if tt == OizysTerritory then
-        return Zones.oizys
-    end
-    if tt == AuxesiaTerritory then
-        return Zones.auxesia
-    end
-
-    local place = PlaceNameByTerritory(tt)
-    if not place then
+function HubPosition(name, range)
+    if not name or name == "" then
         return nil
     end
 
-    local p = string.lower(place)
+    local pattern          = name:gsub("(%W)", "%%%1")
+    local object, distance = FindNearestObjectByName(pattern)
+    if not object or not object.Name or object.Name.TextValue ~= name or not distance or distance > range then
+        return nil
+    end
 
-    for _, zone in pairs(Zones) do
-        for _, token in ipairs(zone.match or {}) do
-            if string.find(p, token, 1, true) then
-                return zone
-            end
-        end
+    local position = object.Position
+    if position then
+        return { X = position.X, Y = position.Y, Z = position.Z }
     end
 
     return nil
 end
 
-function EnsureActiveZone()
-    local zone = GetActiveZone()
-    ActiveZone = zone
-
-    if zone then
-        if not zone.discovered then
-            DiscoverZoneHub(zone)
-        end
-        SpotPos = zone.spots or {}
-    else
-        SpotPos = {}
+function GetRandomSpotAround()
+    local count = #SpotPos
+    if count == 0 then
+        return nil
     end
 
-    return zone
+    if count == 1 then
+        return SpotPos[1]
+    end
+
+    local index
+    if LastSpotIndex and LastSpotIndex <= count then
+        index = math.random(1, count - 1)
+        if index >= LastSpotIndex then
+            index = index + 1
+        end
+    else
+        index = math.random(1, count)
+    end
+
+    LastSpotIndex = index
+
+    local center   = SpotPos[index]
+    local distance = math.sqrt(math.random()) * (SpotRadius - MinRadius) + MinRadius
+    local angle    = math.random() * 2 * math.pi
+
+    return { X = center.X + math.cos(angle) * distance, Y = center.Y, Z = center.Z + math.sin(angle) * distance }
 end
 
-function DiscoverZoneHub(zone)
-    if not zone or zone.discovered then
-        return
+function MoveNear(position, range, destination)
+    if not ReadyForWork() or IceIsRunning() ~= false or not position or not MoveTo(position.X, position.Y, position.Z, range, false) then
+        Echo(string.format("Could not reach %s..!!", destination), LogPrefix)
+        LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, destination))
+        return false
     end
 
-    if zone.creditNpc and zone.creditNpc.id and not zone.creditNpc.name then
-        local name = GetENpcResidentName(zone.creditNpc.id)
-        zone.creditNpc.name = name
+    local stopped = WaitUntil(function()
+        return not PathIsRunning() and not PathfindInProgress()
+    end, MovementTimeout, FastPollDelay)
+    if not stopped or not InSector() or GetDistanceToPoint(position.X, position.Y, position.Z) > range then
+        Echo(string.format("Could not confirm arrival at %s..!!", destination), LogPrefix)
+        LogInfo(string.format("%s Could not confirm arrival at %s..!!", LogPrefix, destination))
+        return false
     end
 
-    local bell      = FindNearestByName("Summoning Bell", 80)
-    local standings = FindNearestByName("Scanningway", 80)
-    local kaede     = FindNearestByName("Kaede", 80)
-
-    local creditObj = nil
-    if zone.creditNpc and zone.creditNpc.name then
-        creditObj = FindNearestByName(zone.creditNpc.name, 80)
-        if creditObj and creditObj.Position then
-            zone.creditNpc.position = PosFrom(creditObj.Position) -- table
-        end
-    end
-
-    zone.spots = {}
-
-    local function addSpot(obj)
-        if obj and obj.Position then
-            table.insert(zone.spots, PosFrom(obj.Position)) -- table
-        end
-    end
-
-    addSpot(bell)
-    addSpot(creditObj)
-    addSpot(standings)
-    addSpot(kaede)
-
-    if bell and bell.Position then
-        zone.gateHub = PosFrom(bell.Position) -- table
-    else
-        local playerPos = GetPlayerPosition()
-        zone.gateHub = playerPos and PosFrom(playerPos) or zone.gateHub -- table
-    end
-
-    if zone.creditNpc and zone.creditNpc.position then
-        if #zone.spots == 0 then
-            table.insert(zone.spots, zone.creditNpc.position)
-        end
-        local activeZone = ActiveZone
-        if activeZone == zone then
-            SpotPos = zone.spots
-        end
-        zone.discovered = true
-        LogInfo(string.format("%s %s hub detected (dynamic hub ready).", LogPrefix, tostring(zone.display or zone.key)))
-    end
+    return true
 end
 
-function ShouldCredit()
-    local zone = ActiveZone or EnsureActiveZone()
-    if not zone or not zone.creditNpc then
-        return
+function PrePositionAtBell()
+    BellPosition = HubPosition("Summoning Bell", BellSearchRange) or BellPosition
+    if not BellPosition then
+        Echo(string.format("Could not locate the Summoning Bell in %s..!!", ActiveZone.display), LogPrefix)
+        LogInfo(string.format("%s Could not locate the Summoning Bell in %s..!!", LogPrefix, ActiveZone.display))
+        return false
     end
 
-    local npc = zone.creditNpc
-    if not npc.position then
-        return
+    if GetDistanceToPoint(BellPosition.X, BellPosition.Y, BellPosition.Z) <= BellRange then
+        return true
     end
 
-    if CosmicCredits >= LimitConfig and IsPlayerAvailable() then
-        Execute("/at enable")
-        EnabledAutoText = true
+    return MoveNear(BellPosition, MoveRange, "the Summoning Bell")
+end
 
-        LogInfo(string.format("%s Credits: %s/%s Going to Gamba!", LogPrefix, tostring(CosmicCredits), tostring(LimitConfig)))
+----------------
+--    Jobs    --
+----------------
 
-        if zone.gateHub and GetDistanceToPoint(zone.gateHub.X, zone.gateHub.Y, zone.gateHub.Z) > 75 then
-            LogInfo(string.format("%s Stellar Return", LogPrefix))
-            Execute('/gaction "Duty Action"')
-            Wait(5)
-        end
+function CurrentTimedJob()
+    if not Ex4TimeConfig and not Ex2TimeConfig then
+        return nil
+    end
 
-        while IsBetweenAreas() or IsPlayerCasting() do
-            Wait(0.5)
-        end
+    local hour     = GetEorzeaTime()
+    local duration = Ex4TimeConfig and 4 or 2
+    local schedule = Ex4TimeConfig and ActiveZone.ex4 or ActiveZone.ex2
+    local choices  = schedule[math.floor(hour / duration) * duration]
+    if not choices then
+        return nil
+    end
 
-        MoveTo(npc.position.X, npc.position.Y, npc.position.Z, 5, false)
-        LogInfo(string.format("%s Arrived near Gamba NPC: %s", LogPrefix, tostring(npc.name)))
-
-        Interact(npc.name)
-        Wait(1)
-
-        WaitForAddon("SelectString", 60)
-        if IsAddonReady("SelectString") then
-            Execute("/callback SelectString true 0")
-            Wait(1)
-        end
-
-        WaitForAddon("SelectString", 60)
-        if IsAddonReady("SelectString") then
-            Execute("/callback SelectString true 0")
-            Wait(1)
-        end
-
-        while IsOccupiedInQuestEvent() do
-            Wait(1)
-        end
-
-        local job = Player.Job
-        if job.IsCrafter then
-            local AroundSpot = GetRandomSpotAround(SpotRadius, MinRadius)
-            if AroundSpot then
-                MoveTo(AroundSpot.X, AroundSpot.Y, AroundSpot.Z, 3, false)
+    for _, name in ipairs(Jobs) do
+        for _, key in ipairs(choices) do
+            if name == JobNames[key:lower()] then
+                return name
             end
         end
-
-        if EnabledAutoText then
-            Execute("/at disable")
-            EnabledAutoText = false
-        end
-
-        Wait(1)
-        Execute("/ice start")
     end
+
+    return JobNames[choices[1]:lower()]
 end
 
-function ShouldCycle()
-    if TotalJobs <= 1 then
-        return
-    end
-    if LimitConfig > 0 and CosmicCredits >= LimitConfig then
-        return
-    end
-
-    if IsPlayerAvailable() then
-        if (IsAddonReady("WKSMission") or IsAddonReady("WKSMissionInfomation") or IsAddonReady("WKSReward") or Player.IsBusy) then
-            CycleCount = 0
-            return
-        else
-            CycleCount = CycleCount + 1
-        end
-    end
-
-    if CycleCount > 0 and CycleCount % 20 == 0 then
-        LogInfo(string.format("%s Job Cycle ticks: %d/%d", LogPrefix, CycleCount, CycleLoops))
-    end
-
-    if CycleCount >= CycleLoops then
-        if JobCount >= TotalJobs then
-            LogInfo(string.format("%s End of job list reached. Exiting script.", LogPrefix))
-            Run_script = false
-            return
-        end
-        local nextJob = ConfigJobAt(JobCount)
-        if not nextJob or tostring(nextJob) == "" then
-            LogInfo(string.format("%s No configured job found at index %d. Exiting script.", LogPrefix, JobCount))
-            Run_script = false
-            return
-        end
-        LogInfo(string.format("%s Swapping to -> %s", LogPrefix, tostring(nextJob)))
-        Execute("/equipjob " .. nextJob)
-        Wait(2)
-        Execute("/ice start")
-        JobCount = JobCount + 1
-        CycleCount = 0
-    end
+function CurrentJobMatches(name)
+    local job = Player and Player.Job
+    return job and (NormalizeJobText(job.Name) == name:lower() or JobNames[NormalizeJobText(job.Abbreviation)] == name)
 end
 
-function ShouldExTime()
-    local CurJob = Player.Job.Abbreviation
+function StartIce(expectedJob)
+    if not WaitForPlayer(LoadTimeout) or not ReadyForWork() or IceIsRunning() ~= false or (expectedJob and not CurrentJobMatches(expectedJob)) then
+        Echo(string.format("Player or ICE unavailable before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Player or ICE unavailable before starting..!!", LogPrefix))
+        return false
+    end
 
-    if Ex4TimeConfig then
-        local Cur4ExJob = CurrentexJobs4H()
+    if TimedJob and TimedJob ~= CurrentTimedJob() then
+        LogDebug(string.format("%s EX+ slot changed before ICE startup. Checking the next slot..!!", LogPrefix))
+        return true
+    end
 
-        if Cur4ExJob and (IsDoLAbbr(Cur4ExJob) or not IsDoHAbbr(Cur4ExJob)) then
-            return
+    if not IceStart(IceState, IceTimeout) then
+        Echo(string.format("Could not confirm ICE started..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm ICE started..!!", LogPrefix))
+        return false
+    end
+
+    ResumeIce = false
+    return true
+end
+
+function SwitchIceJob(name)
+    if not StopOwnedIce() then
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not ReadyForWork() or IceIsRunning() ~= false then
+        Echo(string.format("Cannot switch to %s safely..!!", name), LogPrefix)
+        LogInfo(string.format("%s Cannot switch to %s safely..!!", LogPrefix, name))
+        return false
+    end
+
+    if TimedJob and TimedJob ~= CurrentTimedJob() then
+        return true
+    end
+
+    if not SwitchJob(name, JobTimeout) or not CurrentJobMatches(name) then
+        Echo(string.format("Could not switch to %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s..!!", LogPrefix, name))
+        return false
+    end
+
+    IdleSince = nil
+    return StartIce(name)
+end
+
+function RunJobs()
+    local timed = CurrentTimedJob()
+    if timed then
+        IdleSince = nil
+        TimedJob  = timed
+
+        if not CurrentJobMatches(timed) then
+            return SwitchIceJob(timed)
+        end
+    elseif #Jobs > 0 then
+        if JobIndex == 0 or TimedJob or ResumeIce then
+            TimedJob = nil
+            local index = math.max(1, JobIndex)
+            if not SwitchIceJob(Jobs[index]) then
+                return false
+            end
+
+            JobIndex = index
+            return true
         end
 
-        if Cur4ExJob and CurJob ~= Cur4ExJob then
-            local waitcount = 0
-            while IsAddonReady("WKSMissionInfomation") do
-                Wait(0.1)
-                waitcount = waitcount + 1
-                if waitcount >= 50 then
-                    LogInfo(string.format("%s Waiting for mission to end to swap to EX+ job.", LogPrefix))
-                    waitcount = 0
+        if #Jobs > 1 then
+            IdleSince = IdleSince or os.time()
+            if os.time() >= IdleSince + CycleDelay then
+                if JobIndex == #Jobs then
+                    if not StopOwnedIce() then
+                        return false
+                    end
+
+                    Completed = true
+                    return true
                 end
-            end
-            Execute("/ice stop")
-            Wait(1)
-            LogInfo(string.format("%s Current EX+ time: %d swapping to %s", LogPrefix, GetEorzeaHour(), tostring(Cur4ExJob)))
-            Execute("/equipjob " .. Cur4ExJob)
-            Wait(1)
-            Execute("/ice start")
-        end
 
-    elseif Ex2TimeConfig then
-        local Cur2ExJob = CurrentexJobs2H()
-
-        if Cur2ExJob and (IsDoLAbbr(Cur2ExJob) or not IsDoHAbbr(Cur2ExJob)) then
-            return
-        end
-
-        if Cur2ExJob and CurJob ~= Cur2ExJob then
-            local waitcount = 0
-            while IsAddonReady("WKSMissionInfomation") do
-                Wait(0.1)
-                waitcount = waitcount + 1
-                if waitcount >= 50 then
-                    LogInfo(string.format("%s Waiting for mission to end to swap to EX+ job.", LogPrefix))
-                    waitcount = 0
+                if not SwitchIceJob(Jobs[JobIndex + 1]) then
+                    return false
                 end
+
+                JobIndex = JobIndex + 1
             end
-            Execute("/ice stop")
-            Wait(1)
-            LogInfo(string.format("%s Current EX+ time: %d swapping to %s", LogPrefix, GetEorzeaHour(), tostring(Cur2ExJob)))
-            Execute("/equipjob " .. Cur2ExJob)
-            Wait(1)
-            Execute("/ice start")
+
+            return true
         end
+    end
+
+    TimedJob = timed
+    if not IceState.started then
+        return StartIce(timed or Jobs[JobIndex])
+    end
+
+    return true
+end
+
+--------------------
+--    Missions    --
+--------------------
+
+function MonitorMission()
+    IdleSince    = nil
+    MissionSince = MissionSince or os.time()
+
+    if os.time() >= MissionSince + MissionTimeout then
+        Echo(string.format("Timed out waiting for the current mission to close..!!"), LogPrefix)
+        LogInfo(string.format("%s Timed out waiting for the current mission to close..!!", LogPrefix))
+        return false
+    end
+
+    local notebook = IsAddonReady("WKSMissionInfomation") and IsAddonReady("WKSRecipeNotebook")
+    local idle     = IsPlayerAvailable() and not IsCrafting() and not IsAddonReady("Synthesis") and not IsAddonReady("SelectYesno") and not IsAddonReady("WKSReward")
+    if not IceState.started or not FailedConfig or not Player.Job or not Player.Job.IsCrafter or not notebook or not idle then
+        NotebookSince = nil
+        return true
+    end
+
+    NotebookSince = NotebookSince or os.time()
+    if not ReportSent and os.time() >= NotebookSince + ReportDelay and IceIsRunning() == true then
+        ReportSent = true
+        Execute("/callback WKSMissionInfomation true 11")
+        LogInfo(string.format("%s Requested a failed mission report..!!", LogPrefix))
+    end
+
+    return true
+end
+
+-------------------
+--    Credits    --
+-------------------
+
+function ReadCredits()
+    if not IsAddonReady("WKSHud") then
+        return nil
+    end
+
+    local text = GetNodeText("WKSHud", 1, 15, 17, 3):match("^%s*(.-)%s*$")
+    if not text:match("^%d+$") and not text:match("^%d%d?,%d%d%d$") then
+        return nil
+    end
+
+    local balance = tonumber((text:gsub(",", "")))
+    if balance and balance <= MaxCredits then
+        return balance
+    end
+
+    return nil
+end
+
+function ReadCreditMenu()
+    if not IsAddonReady("SelectString") then
+        return nil
+    end
+
+    local addon = Addons.GetAddon("SelectString")
+    if not addon or not addon.Ready or not addon.AtkValues or not luanet or not luanet.each then
+        return nil
+    end
+
+    local choices = {}
+    for value in luanet.each(addon.AtkValues) do
+        local text = tostring(value.ValueString or "")
+        if text:find("%a%a%a") or text:find("[\128-\255]") then
+            table.insert(choices, text)
+        end
+    end
+
+    if #choices > 0 then
+        return table.concat(choices, "|")
     end
 end
 
-function ShouldReport()
-    local curJob = Player.Job
-    while IsAddonReady("WKSMissionInfomation") and curJob.IsCrafter do
-        while IsAddonReady("WKSRecipeNotebook") and IsPlayerAvailable() do
-            Wait(0.1)
-            ReportCount = ReportCount + 1
-            if ReportCount >= 50 then
-                Execute("/callback WKSMissionInfomation true 11")
-                LogInfo(string.format("%s Reporting failed mission.", LogPrefix))
-                ReportCount = 0
-            end
-        end
-        ReportCount = 0
-        Wait(0.1)
-    end
-end
-
---=========================== EXECUTION ==========================--
-
-LogInfo(string.format("%s Cosmic Helper started!", LogPrefix))
-
-if ConfigJobCount() > 0 and not HasPlugin("SimpleTweaksPlugin") then
-    LogInfo(string.format("%s Cycling jobs requires SimpleTweaks plugin. Script will continue without changing jobs.", LogPrefix))
-    JobsConfig = nil
-end
-
-if LimitConfig > 0 and not HasPlugin("TextAdvance") then
-    LogInfo(string.format("%s Credit spending for Gamba requires TextAdvance plugin. Script will continue without playing Gamba.", LogPrefix))
-    LimitConfig = 0
-end
-
-if Ex4TimeConfig and Ex2TimeConfig then
-    LogInfo(string.format("%s Both EX+ modes not supported. Using EX+ 4HR only.", LogPrefix))
-    Ex2TimeConfig = false
-end
-
-if HasPlugin("SimpleTweaksPlugin") then
-    Execute("/tweaks enable EquipJobCommand true")
-end
-
-TotalJobs = ConfigJobCount()
-
-while Run_script do
-    local zone = EnsureActiveZone()
-
-    PrePositionAtBell()
-    Wait(0.2)
-
-    if zone == Zones.auxesia then
-        ExJobs4H = ExJobs4H_Auxesia
-        ExJobs2H = ExJobs2H_Auxesia
-    elseif zone == Zones.oizys then
-        ExJobs4H = ExJobs4H_Oizys
-        ExJobs2H = ExJobs2H_Oizys
-    else
-        ExJobs4H = ExJobs4H_Default
-        ExJobs2H = ExJobs2H_Default
+function AcquireTextAdvance()
+    if not HasPlugin("TextAdvance") then
+        Echo(string.format("TextAdvance is unavailable for credit exchange..!!"), LogPrefix)
+        LogInfo(string.format("%s TextAdvance is unavailable for credit exchange..!!", LogPrefix))
+        return false
     end
 
-    if IsAddonReady("WKSHud") then
-        local hud = Addons.GetAddon("WKSHud")
-        local creditsNode = hud and hud:GetNode(1, 15, 17, 3)
-        local creditsText = creditsNode and creditsNode.Text
-        local parsedCredits = creditsText and ToNumber(tostring(creditsText):gsub("[^%d]", ""))
-        if parsedCredits then
-            CosmicCredits = parsedCredits
+    local enabled = TextAdvanceIsEnabled()
+    if enabled == nil then
+        Echo(string.format("Could not read TextAdvance status..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not read TextAdvance status..!!", LogPrefix))
+        return false
+    end
+
+    if not enabled then
+        if not TextAdvanceSetControl(LogPrefix, false, 0) then
+            Echo(string.format("TextAdvance is already controlled or unavailable..!!"), LogPrefix)
+            LogInfo(string.format("%s TextAdvance is already controlled or unavailable..!!", LogPrefix))
+            return false
         end
+
+        TextOwned = true
+        if not TextAdvanceSetControl(LogPrefix, true) then
+            Echo(string.format("Could not acquire TextAdvance control..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not acquire TextAdvance control..!!", LogPrefix))
+            return false
+        end
+    end
+
+    return true
+end
+
+function ReadyForCredit(balance)
+    return InSector() and not MissionOpen() and not IsAddonReady("SelectYesno") and IceIsRunning() == false and ReadCredits() == balance
+end
+
+function ApproachVendor()
+    if BellPosition and GetDistanceToPoint(BellPosition.X, BellPosition.Y, BellPosition.Z) > ReturnRange then
+        LogInfo(string.format("%s Using Stellar Return..!!", LogPrefix))
+        ExecuteAction(CharacterAction.Actions.stellarReturn)
+
+        local arrived = WaitForTeleport(LoadTimeout, function()
+            return InSector() and GetDistanceToPoint(BellPosition.X, BellPosition.Y, BellPosition.Z) <= ReturnRange
+        end)
+        if not arrived then
+            Echo(string.format("Could not confirm Stellar Return to the %s hub..!!", ActiveZone.display), LogPrefix)
+            LogInfo(string.format("%s Could not confirm Stellar Return to the %s hub..!!", LogPrefix, ActiveZone.display))
+            return false
+        end
+    end
+
+    local position = HubPosition(VendorName, HubSearchRange)
+    if not position then
+        Echo(string.format("Could not locate %s in %s..!!", VendorName, ActiveZone.display), LogPrefix)
+        LogInfo(string.format("%s Could not locate %s in %s..!!", LogPrefix, VendorName, ActiveZone.display))
+        return false
+    end
+
+    SpotPos = { position }
+    for _, name in ipairs({"Summoning Bell", "Scanningway", "Kaede"}) do
+        local spot = HubPosition(name, HubSearchRange)
+        if spot then
+            table.insert(SpotPos, spot)
+        end
+    end
+
+    return MoveNear(position, VendorRange, VendorName)
+end
+
+function SelectCreditMenus(balance)
+    local point = Entity.GetEntityByName(VendorName)
+    if not point or point.Name ~= VendorName or not point.EntityId or point.EntityId == 0 or point.EntityId == 0xE0000000 then
+        Echo(string.format("Could not identify %s..!!", VendorName), LogPrefix)
+        LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, VendorName))
+        return false
+    end
+
+    VendorId    = point.EntityId
+    TargetOwned = not HasTarget(VendorName, false, VendorId)
+
+    local targeted = ReadyForWork() and ReadyForCredit(balance) and Target(VendorName, TargetAttempts, FastPollDelay, false)
+    if not targeted or not ReadyForWork() or not ReadyForCredit(balance) then
+        Echo(string.format("Could not confirm %s and the current credit balance..!!", VendorName), LogPrefix)
+        LogInfo(string.format("%s Could not confirm %s and the current credit balance..!!", LogPrefix, VendorName))
+        return false
+    end
+
+    MenuOwned = true
+    if not InteractTarget(VendorName, VendorId, VendorRange) then
+        MenuOwned = false
+        Echo(string.format("Could not interact with %s..!!", VendorName), LogPrefix)
+        LogInfo(string.format("%s Could not interact with %s..!!", LogPrefix, VendorName))
+        return false
+    end
+
+    local previous
+    for step = 1, 2 do
+        local current
+        local ready = WaitUntil(function()
+            current = ReadCreditMenu()
+            return current ~= nil and current ~= previous
+        end, MenuTimeout, FastPollDelay)
+        if not ready or not ReadyForCredit(balance) or not HasTarget(VendorName, false, VendorId) or ReadCreditMenu() ~= current then
+            Echo(string.format("Could not verify credit menu %d and the current balance..!!", step), LogPrefix)
+            LogInfo(string.format("%s Could not verify credit menu %d and the current balance..!!", LogPrefix, step))
+            return false
+        end
+
+        previous = current
+        Execute("/callback SelectString true 0")
+    end
+
+    local confirmed = WaitUntil(function()
+        local after = ReadCredits()
+        return not InSector() or (after ~= nil and after < balance and not IsOccupiedInQuestEvent() and not IsAddonReady("SelectString") and not IsAddonReady("SelectYesno") and IsPlayerAvailable())
+    end, MissionTimeout, PollDelay)
+    if not confirmed or not InSector() then
+        Echo(string.format("Could not confirm the credit exchange. Check the balance before retrying..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm the credit exchange. Check the balance before retrying..!!", LogPrefix))
+        return false
+    end
+
+    MenuOwned = false
+    return true
+end
+
+function ExchangeCredits(balance)
+    IdleSince = nil
+
+    if not StopOwnedIce() then
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not ReadyForWork() or not ReadyForCredit(balance) then
+        Echo(string.format("Could not confirm readiness and balance before credit exchange..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm readiness and balance before credit exchange..!!", LogPrefix))
+        return false
+    end
+
+    VendorName = GetNPCName(ActiveZone.npcId)
+    if not VendorName or not tostring(VendorName):find("%S") then
+        Echo(string.format("Could not read the credit vendor name for %s..!!", ActiveZone.display), LogPrefix)
+        LogInfo(string.format("%s Could not read the credit vendor name for %s..!!", LogPrefix, ActiveZone.display))
+        return false
+    end
+
+    VendorName = tostring(VendorName)
+    if not ApproachVendor() then
+        Wait(RetryDelay)
+        return true
+    end
+
+    if not ReadyForWork() or not ReadyForCredit(balance) then
+        Echo(string.format("Credit exchange state changed before interaction..!!"), LogPrefix)
+        LogInfo(string.format("%s Credit exchange state changed before interaction..!!", LogPrefix))
+        return false
+    end
+
+    if not AcquireTextAdvance() then
+        return false
+    end
+
+    local exchanged = SelectCreditMenus(balance)
+    local restored  = RestoreTextAdvance()
+    if not exchanged or not restored then
+        return false
+    end
+
+    ReleaseVendor()
+
+    if not ReadyForWork() or IceIsRunning() ~= false then
+        Echo(string.format("Could not resume after credit exchange..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not resume after credit exchange..!!", LogPrefix))
+        return false
+    end
+
+    ResumeIce = true
+
+    if Player.Job.IsCrafter then
+        local spot = GetRandomSpotAround()
+        if not MoveNear(spot, MoveRange, "the crafting spot") then
+            Positioned = false
+            Wait(RetryDelay)
+        end
+    end
+
+    return true
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunTokenCycle()
+    local running = IceIsRunning()
+    if running == nil or (running and not IceState.started) then
+        Echo(string.format("ICE state unavailable or another ICE session started..!!"), LogPrefix)
+        LogInfo(string.format("%s ICE state unavailable or another ICE session started..!!", LogPrefix))
+        return false
+    end
+
+    if not running then
+        IceState.started = false
+    end
+
+    if (IsBetweenAreas() and not WaitForTeleport(LoadTimeout, StartZone)) or not InSector() then
+        Echo(string.format("Cannot continue token farming in %s..!!", ActiveZone.display), LogPrefix)
+        LogInfo(string.format("%s Cannot continue token farming in %s..!!", LogPrefix, ActiveZone.display))
+        return false
     end
 
     TrackZoneTokens()
 
-    local handledConfiguredJob = EnsureConfiguredJobStarted()
+    if MissionOpen() then
+        return MonitorMission()
+    end
+
+    MissionSince  = nil
+    NotebookSince = nil
+    ReportSent    = false
+
+    if not ReadyForWork() then
+        IdleSince = nil
+        return true
+    end
+
+    if not Positioned then
+        if not PrePositionAtBell() then
+            IdleSince = nil
+            Wait(RetryDelay)
+            return true
+        end
+
+        Positioned = true
+    end
 
     if LimitConfig > 0 then
-        ShouldCredit()
-    end
-    if FailedConfig then
-        ShouldReport()
-    end
-    if not handledConfiguredJob and (Ex2TimeConfig or Ex4TimeConfig) then
-        ShouldExTime()
-    end
-    if not handledConfiguredJob and TotalJobs > 0 then
-        ShouldCycle()
+        local balance = ReadCredits()
+        if not balance then
+            IdleSince = nil
+            LogDebug(string.format("%s Waiting for the current Cosmic Credits balance..!!", LogPrefix))
+            Wait(RetryDelay)
+            return true
+        end
+
+        if balance >= LimitConfig then
+            return ExchangeCredits(balance)
+        end
     end
 
-    Wait(LoopDelay)
+    return RunJobs()
 end
 
-Echo(string.format("Tokens Farming script completed successfully..!!"), LogPrefix)
-LogInfo(string.format("%s Tokens Farming script completed successfully..!!", LogPrefix))
+function RunTokens()
+    if type(FindNearestObjectByName) ~= "function" or type(GetNPCName) ~= "function" or type(GetEorzeaTime) ~= "function" or type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function" or type(SwitchJob) ~= "function" or type(WaitUntil) ~= "function" or type(InteractTarget) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if type(LimitConfig) ~= "number" or LimitConfig % 1 ~= 0 or LimitConfig < 0 or LimitConfig > MaxCredits then
+        Echo(string.format("Set Cosmic Credits Limit to a whole number from 0 to %d..!!", MaxCredits), LogPrefix)
+        LogInfo(string.format("%s Set Cosmic Credits Limit to a whole number from 0 to %d..!!", LogPrefix, MaxCredits))
+        return false
+    end
+
+    if not LoadJobData() then
+        return false
+    end
+
+    if IceIsRunning() ~= false then
+        Echo(string.format("Check that ICE is idle and its connection is available..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that ICE is idle and its connection is available..!!", LogPrefix))
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) then
+        Echo(string.format("Player unavailable before starting Tokens..!!"), LogPrefix)
+        LogInfo(string.format("%s Player unavailable before starting Tokens..!!", LogPrefix))
+        return false
+    end
+
+    StartZone  = GetZoneID()
+    ActiveZone = Zones[StartZone]
+    if not ActiveZone or not ReadyForWork() then
+        Echo(string.format("Start in a Cosmic Exploration sector with no active mission, movement or dialogue..!!"), LogPrefix)
+        LogInfo(string.format("%s Start in a Cosmic Exploration sector with no active mission, movement or dialogue..!!", LogPrefix))
+        return false
+    end
+
+    if LimitConfig > 0 and not HasPlugin("TextAdvance") then
+        LogInfo(string.format("%s TextAdvance unavailable. Continuing without credit spending..!!", LogPrefix))
+        LimitConfig = 0
+    end
+
+    if LimitConfig > 0 and (type(TextAdvanceSetControl) ~= "function" or type(TextAdvanceIsEnabled) ~= "function") then
+        Echo(string.format("Refresh MoLib before using TextAdvance for credit exchange..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh MoLib before using TextAdvance for credit exchange..!!", LogPrefix))
+        return false
+    end
+
+    if Ex4TimeConfig and Ex2TimeConfig then
+        LogInfo(string.format("%s Both EX+ modes selected. Using four-hour slots..!!", LogPrefix))
+        Ex2TimeConfig = false
+    end
+
+    if Ex2TimeConfig and not next(ActiveZone.ex2) then
+        LogInfo(string.format("%s No two-hour EX+ slots configured in %s..!!", LogPrefix, ActiveZone.display))
+    end
+
+    LogInfo(string.format("%s Tokens started in %s..!!", LogPrefix, ActiveZone.display))
+
+    while not Completed do
+        if not RunTokenCycle() then
+            return false
+        end
+
+        Wait(PollDelay)
+    end
+
+    return true
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("Tokens script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s Tokens script completed successfully..!!", LogPrefix))
+end
+
+--=========================== EXECUTION ==========================--
+
+Finish(RunTokens())
 
 --============================== END =============================--
