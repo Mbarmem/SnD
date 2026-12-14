@@ -13,13 +13,13 @@ import("FFXIVClientStructs.FFXIV.Client.UI.Info")
 --- Defines character action constants
 CharacterAction = {
     Actions = {
-        defiance      =     48,
-        castFishing   =    289,
-        quitFishing   =    299,
-        feint         =   7549,
-        dokumori      =  36957,
-        occultReturn  =  41343,
-        stellarReturn =  42149,
+        defiance           =     48,
+        castFishing        =    289,
+        quitFishing        =    299,
+        feint              =   7549,
+        dokumori           =  36957,
+        occultReturn       =  41343,
+        stellarReturn      =  42149,
     },
 
     ChocoboRaceAbility = {
@@ -80,7 +80,7 @@ CharacterCondition = {
     beingMoved             = 70,
     inFlight               = 77,
     diving                 = 81,
-    inDutyQueue            = 91
+    inDutyQueue            = 91,
 }
 
 --==============--
@@ -89,7 +89,7 @@ CharacterCondition = {
 
 --- Defines character status IDs
 CharacterStatus = {
-    defiance = 91
+    defiance = 91,
 }
 
 --========================== FUNCTIONS ===========================--
@@ -209,16 +209,6 @@ end
 
 --------------------------------------------------------------------
 
---- Checks that the player is outside all duties, transitions and queues
---- @return boolean outside    true if the player is outside and no duty is queued
-function IsOutsideDuty()
-    local outside = not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None"
-    LogDebug(string.format("[MoLib] IsOutsideDuty: %s", tostring(outside)))
-    return outside
-end
-
---------------------------------------------------------------------
-
 --- Checks if the player is currently bound by duty
 --- @return boolean isBoundByDuty    true if player is bound by duty, false otherwise
 function IsBoundByDuty()
@@ -235,6 +225,16 @@ function IsInDutyQueue()
     local inDutyQueue = Svc.Condition[CharacterCondition.inDutyQueue]
     LogDebug(string.format("[MoLib] IsInDutyQueue: %s", tostring(inDutyQueue)))
     return inDutyQueue
+end
+
+--------------------------------------------------------------------
+
+--- Checks that the player is outside all duties, transitions and queues
+--- @return boolean outside    true if the player is outside and no duty is queued
+function IsOutsideDuty()
+    local outside = not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None"
+    LogDebug(string.format("[MoLib] IsOutsideDuty: %s", tostring(outside)))
+    return outside
 end
 
 --------------------------------------------------------------------
@@ -910,22 +910,22 @@ end
 
 --------------------------------------------------------------------
 
---- Retrieves the current endurance status from the Artisan system
---- @return boolean status    true if endurance is enabled, false otherwise
-function ArtisanGetEnduranceStatus()
-    local status = IPC.Artisan.GetEnduranceStatus()
-    LogDebug(string.format("[MoLib] ArtisanGetEnduranceStatus: %s", tostring(status)))
-    return status
-end
-
---------------------------------------------------------------------
-
 --- Checks that Artisan and the crafting interface are idle
 --- @return boolean idle    true when no craft, list or endurance mode is active
 function ArtisanIsIdle()
     local idle = ArtisanGetEnduranceStatus() == false and not ArtisanIsListRunning() and not ArtisanIsListPaused() and not IsCrafting() and not IsAddonReady("Synthesis")
     LogDebug(string.format("[MoLib] ArtisanIsIdle: %s", tostring(idle)))
     return idle
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the current endurance status from the Artisan system
+--- @return boolean status    true if endurance is enabled, false otherwise
+function ArtisanGetEnduranceStatus()
+    local status = IPC.Artisan.GetEnduranceStatus()
+    LogDebug(string.format("[MoLib] ArtisanGetEnduranceStatus: %s", tostring(status)))
+    return status
 end
 
 --------------------------------------------------------------------
@@ -1373,16 +1373,6 @@ end
 
 --------------------------------------------------------------------
 
---- Reads the current AI preset in BossModReborn
---- @return string|nil name    selected preset name or nil if absent or unavailable
-function BossModRebornGetPreset()
-    local name = CallIpc("BossMod.AI.GetPreset", { "string" })
-    LogDebug(string.format("[MoLib] BossModRebornGetPreset: %s", tostring(name)))
-    return name
-end
-
---------------------------------------------------------------------
-
 --- Requests BossModReborn AI and verifies the active behavior
 --- @param enabled boolean     desired AI state
 --- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check
@@ -1403,6 +1393,42 @@ function BossModRebornEnableAI(enabled, timeout)
     local success = WaitUntil(function() return BossModRebornIsAIEnabled() == enabled end, timeout or 3, 0.1)
     LogDebug(string.format("[MoLib] BossModRebornEnableAI: %s -> %s", tostring(enabled), tostring(success)))
     return success
+end
+
+--------------------------------------------------------------------
+
+--- Tracks confirmed BossModReborn AI changes and pending cleanup in caller state
+--- @param state table         caller state with ai and aiPending fields
+--- @param enabled boolean     desired AI state
+--- @param delay number        settling delay in seconds after a change
+--- @param timeout number?     [optional] seconds to confirm (default 3), nonpositive values only check
+--- @return boolean success    true if confirmed or no change is needed
+--- @overload fun(state: table, enabled: boolean, delay: number): boolean
+function BossModRebornSetAIWithState(state, enabled, delay, timeout)
+    if type(enabled) ~= "boolean" then
+        LogDebug("[MoLib] BossModRebornSetAIWithState: invalid state")
+        return false
+    end
+
+    if state.ai == enabled and not state.aiPending then
+        return true
+    end
+
+    if enabled and not state.aiPending and BossModRebornIsAIEnabled() ~= false then
+        LogDebug("[MoLib] BossModRebornSetAIWithState: AI unavailable or already active")
+        return false
+    end
+
+    state.aiPending = true
+    if not BossModRebornEnableAI(enabled, timeout) then
+        LogDebug("[MoLib] BossModRebornSetAIWithState: state unconfirmed")
+        return false
+    end
+
+    state.ai        = enabled
+    state.aiPending = false
+    Wait(delay)
+    return true
 end
 
 --------------------------------------------------------------------
@@ -1464,6 +1490,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the current AI preset in BossModReborn
+--- @return string|nil name    selected preset name or nil if absent or unavailable
+function BossModRebornGetPreset()
+    local name = CallIpc("BossMod.AI.GetPreset", { "string" })
+    LogDebug(string.format("[MoLib] BossModRebornGetPreset: %s", tostring(name)))
+    return name
+end
+
+--------------------------------------------------------------------
+
 --- Requests a BossModReborn AI preset and checks the selection
 --- @param name string?        [optional] preset name, nil clears the active preset
 --- @return boolean success    true when the requested selection is active, false otherwise
@@ -1483,42 +1519,6 @@ function BossModRebornSetPreset(name)
     local success = current == (name or "")
     LogDebug(string.format("[MoLib] BossModRebornSetPreset: %s -> %s", tostring(name), tostring(success)))
     return success
-end
-
---------------------------------------------------------------------
-
---- Tracks confirmed BossModReborn AI changes and pending cleanup in caller state
---- @param state table         caller state with ai and aiPending fields
---- @param enabled boolean     desired AI state
---- @param delay number        settling delay in seconds after a change
---- @param timeout number?     [optional] seconds to confirm (default 3), nonpositive values only check
---- @return boolean success    true if confirmed or no change is needed
---- @overload fun(state: table, enabled: boolean, delay: number): boolean
-function BossModRebornSetAIWithState(state, enabled, delay, timeout)
-    if type(enabled) ~= "boolean" then
-        LogDebug("[MoLib] BossModRebornSetAIWithState: invalid state")
-        return false
-    end
-
-    if state.ai == enabled and not state.aiPending then
-        return true
-    end
-
-    if enabled and not state.aiPending and BossModRebornIsAIEnabled() ~= false then
-        LogDebug("[MoLib] BossModRebornSetAIWithState: AI unavailable or already active")
-        return false
-    end
-
-    state.aiPending = true
-    if not BossModRebornEnableAI(enabled, timeout) then
-        LogDebug("[MoLib] BossModRebornSetAIWithState: state unconfirmed")
-        return false
-    end
-
-    state.ai        = enabled
-    state.aiPending = false
-    Wait(delay)
-    return true
 end
 
 --------------------------------------------------------------------
@@ -3913,6 +3913,70 @@ end
 
 --------------------------------------------------------------------
 
+--- Queues a duty through Duty Finder
+--- @param dutyId number    the ContentFinderCondition ID
+--- @return boolean sent    true if the queue command was sent
+function DFQueueDuty(dutyId)
+    if not dutyId then
+        LogDebug("[MoLib] DFQueueDuty: no dutyId provided")
+        return false
+    end
+
+    local df = Instances and Instances.DutyFinder
+    if not df or not df.QueueDuty then
+        LogDebug("[MoLib] DFQueueDuty: Instances.DutyFinder.QueueDuty not available")
+        return false
+    end
+
+    LogDebug(string.format("[MoLib] DFQueueDuty: requesting dutyId = %s", tostring(dutyId)))
+    df:QueueDuty(dutyId)
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Requests withdrawal from a pending, queued or ready Duty Finder request
+--- @return boolean sent    true if the cancellation command was sent
+function DFCancelQueue()
+    local df = Instances and Instances.DutyFinder
+    if not df or not df.CancelQueue or IsBoundByDuty() or IsBetweenAreas() then
+        return false
+    end
+
+    local state = DFGetQueueState()
+    if state ~= "Pending" and state ~= "Queued" and state ~= "Ready" then
+        return false
+    end
+
+    LogDebug(string.format("[MoLib] DFCancelQueue: withdrawing from %s queue", state))
+    df:CancelQueue()
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Queues a roulette through Duty Finder
+--- @param dutyId number    the roulette ID
+--- @return boolean sent    true if the queue command was sent
+function DFQueueRoulette(dutyId)
+    if not dutyId then
+        LogDebug("[MoLib] DFQueueRoulette: no dutyId provided")
+        return false
+    end
+
+    local df = Instances and Instances.DutyFinder
+    if not df or not df.QueueRoulette then
+        LogDebug("[MoLib] DFQueueRoulette: Instances.DutyFinder.QueueRoulette not available")
+        return false
+    end
+
+    LogDebug(string.format("[MoLib] DFQueueRoulette: requesting dutyId = %s", tostring(dutyId)))
+    df:QueueRoulette(dutyId)
+    return true
+end
+
+--------------------------------------------------------------------
+
 --- Accepts a matching duty offer once and resets the acceptance flag when the window closes
 --- @param destination number|string    territory ID or English duty name
 --- @param accepted boolean?            [optional] previous result for this queue attempt (default false)
@@ -3982,70 +4046,6 @@ function DFIsDutyComplete()
     local complete = property:GetValue(state)
     LogDebug(string.format("[MoLib] DFIsDutyComplete: %s", tostring(complete)))
     return complete
-end
-
---------------------------------------------------------------------
-
---- Queues a duty through Duty Finder
---- @param dutyId number    the ContentFinderCondition ID
---- @return boolean sent    true if the queue command was sent
-function DFQueueDuty(dutyId)
-    if not dutyId then
-        LogDebug("[MoLib] DFQueueDuty: no dutyId provided")
-        return false
-    end
-
-    local df = Instances and Instances.DutyFinder
-    if not df or not df.QueueDuty then
-        LogDebug("[MoLib] DFQueueDuty: Instances.DutyFinder.QueueDuty not available")
-        return false
-    end
-
-    LogDebug(string.format("[MoLib] DFQueueDuty: requesting dutyId = %s", tostring(dutyId)))
-    df:QueueDuty(dutyId)
-    return true
-end
-
---------------------------------------------------------------------
-
---- Requests withdrawal from a pending, queued or ready Duty Finder request
---- @return boolean sent    true if the cancellation command was sent
-function DFCancelQueue()
-    local df = Instances and Instances.DutyFinder
-    if not df or not df.CancelQueue or IsBoundByDuty() or IsBetweenAreas() then
-        return false
-    end
-
-    local state = DFGetQueueState()
-    if state ~= "Pending" and state ~= "Queued" and state ~= "Ready" then
-        return false
-    end
-
-    LogDebug(string.format("[MoLib] DFCancelQueue: withdrawing from %s queue", state))
-    df:CancelQueue()
-    return true
-end
-
---------------------------------------------------------------------
-
---- Queues a roulette through Duty Finder
---- @param dutyId number    the roulette ID
---- @return boolean sent    true if the queue command was sent
-function DFQueueRoulette(dutyId)
-    if not dutyId then
-        LogDebug("[MoLib] DFQueueRoulette: no dutyId provided")
-        return false
-    end
-
-    local df = Instances and Instances.DutyFinder
-    if not df or not df.QueueRoulette then
-        LogDebug("[MoLib] DFQueueRoulette: Instances.DutyFinder.QueueRoulette not available")
-        return false
-    end
-
-    LogDebug(string.format("[MoLib] DFQueueRoulette: requesting dutyId = %s", tostring(dutyId)))
-    df:QueueRoulette(dutyId)
-    return true
 end
 
 --------------------------------------------------------------------
