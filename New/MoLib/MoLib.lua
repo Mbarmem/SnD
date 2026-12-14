@@ -2257,6 +2257,20 @@ end
 
 --------------------------------------------------------------------
 
+--===================--
+--    TextAdvance    --
+--===================--
+
+--- Reads the current TextAdvance state
+--- @return boolean|nil enabled    true when enabled, false when disabled, nil if unavailable
+function TextAdvanceIsEnabled()
+    local enabled = IPC.TextAdvance.IsEnabled()
+    LogDebug(string.format("[MoLib] TextAdvanceIsEnabled: %s", tostring(enabled)))
+    return enabled
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
