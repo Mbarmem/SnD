@@ -1186,6 +1186,20 @@ end
 
 --------------------------------------------------------------------
 
+--===============--
+--    BossMod    --
+--===============--
+
+--- Checks whether BossMod AI is enabled
+--- @return boolean|nil enabled    true when enabled, false when disabled or nil if unavailable
+function BossModIsAIEnabled()
+    local enabled = CallIpc("BossMod.AI.IsEnabled", { "bool" })
+    LogDebug(string.format("[MoLib] BossModIsAIEnabled: %s", tostring(enabled)))
+    return enabled
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
