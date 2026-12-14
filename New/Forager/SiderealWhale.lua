@@ -214,6 +214,7 @@ WhaleSpot = {
 function StopMoving()
     if Moving then
         Moving = false
+
         if PathfindInProgress() or PathIsRunning() then
             PathStop()
         end
@@ -240,8 +241,10 @@ end
 
 function OnCleanup()
     StopMoving()
+
     if TravelStarted then
         TravelStarted = false
+
         if LifestreamIsBusy() then
             LifestreamAbort()
         end
@@ -574,8 +577,10 @@ function MoveToPoint(x, y, z, fly)
     local deadline = started + MoveTimeout
     Moving = true
     PathfindAndMoveTo(x, y, z, fly)
+
     while os.time() < deadline and AtFishingZone() do
         Wait(PollSeconds)
+
         if GetDistanceToPoint(x, y, z) <= ArrivalTolerance then
             break
         end
@@ -661,6 +666,7 @@ function StartSession(presetName, label, endsAt)
     HookStarted = true
     SetAutoHookState(true)
     Wait(ActionDelay)
+
     if AutoHookIsEnabled() ~= true then
         Echo(string.format("Could not enable AutoHook..!!"), LogPrefix)
         LogInfo(string.format("%s Could not enable AutoHook..!!", LogPrefix))
@@ -715,6 +721,7 @@ function StopSession(reason)
         end
 
         Wait(ActionDelay)
+
         if IsFishing() then
             ExecuteAction(CharacterAction.Actions.quitFishing)
         end
@@ -759,7 +766,7 @@ function OnChatMessage()
         if landed == name:lower() then
             local count = tonumber(chatText:match("^you %a+ (%d+) ")) or 1
             if count > 0 then
-                SessionStarted = true
+                SessionStarted    = true
                 ChatCatches[name] = (ChatCatches[name] or 0) + count
                 LogInfo(string.format("%s Caught %s (%d total)..!!", LogPrefix, name, GetCatchTotal(name)))
             end
@@ -885,6 +892,7 @@ function CharacterState.planning()
     end
 
     WhaleWindowStart = WhaleWindowStart or FindNextWhaleWindow(now)
+
     if not WhaleWindowStart then
         Echo(string.format("Lost track of the whale window..!!"), LogPrefix)
         LogInfo(string.format("%s Lost track of the whale window..!!", LogPrefix))
@@ -943,6 +951,7 @@ function CharacterState.moveToPhallainaSpot()
     if not MoveToSpot(spot) then
         LogDebug(string.format("%s Could not reach %s. Retrying shortly..!!", LogPrefix, spot.name))
         Wait(RetryDelay)
+
         if os.time() < PhallainaWindowStart + PhallainaWindowLength then
             return
         end
@@ -1088,6 +1097,7 @@ function RunSiderealWhale()
 
     LogInfo(string.format("%s Fishing for %s at %s in %s..!!", LogPrefix, FishSiderealWhale, SpotName, ZoneName))
     ChangeState(CharacterState.awaitingCampaign, "AwaitingCampaign")
+
     while State and not Finished do
         if IsDead() or IsInCombat() or IsBoundByDuty() or IsInDutyQueue() then
             Echo(string.format("Cannot continue while dead, in combat, in a duty or queued..!!"), LogPrefix)
@@ -1112,6 +1122,7 @@ function RunSiderealWhale()
         end
 
         State()
+
         if State and not Finished then
             Wait(ActionDelay)
         end
