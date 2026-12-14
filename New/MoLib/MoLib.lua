@@ -2360,15 +2360,35 @@ end
 
 --------------------------------------------------------------------
 
---- Stops the Visland route if it is currently running
---- @return nil
-function VislandRouteStop()
-    if IsVislandRouteRunning() then
-        LogDebug("[MoLib] VislandRouteStop: stopping Visland route")
-        IPC.visland.StopRoute()
-    else
-        LogDebug("[MoLib] VislandRouteStop: Visland route not running, nothing to stop")
+--- Stops a running or paused Visland route and confirms both states are clear
+--- @param timeout number?      [optional] seconds to wait (default 5), nonpositive values only check
+--- @return boolean stopped     true only when Visland reports neither running nor paused
+--- @overload fun(): boolean
+function VislandRouteStop(timeout)
+    timeout = timeout or 5
+
+    if type(timeout) ~= "number" or not (timeout < math.huge) then
+        LogDebug("[MoLib] VislandRouteStop: invalid timeout")
+        return false
     end
+
+    local deadline = os.time() + timeout
+    local running  = IsVislandRouteRunning()
+    local paused   = IsVislandRoutePaused()
+    local stopped  = running == false and paused == false
+    if timeout > 0 and (running or paused) and os.time() < deadline then
+        if not CallIpcAction("visland.StopRoute", { "object" }) then
+            LogDebug("[MoLib] VislandRouteStop: stop action unavailable")
+            return false
+        end
+
+        stopped = WaitUntil(function()
+            return IsVislandRouteRunning() == false and IsVislandRoutePaused() == false
+        end, math.max(0, deadline - os.time())) and os.time() <= deadline
+    end
+
+    LogDebug(string.format("[MoLib] VislandRouteStop: stopped -> %s", tostring(stopped)))
+    return stopped
 end
 
 --------------------------------------------------------------------
