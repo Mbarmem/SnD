@@ -2566,6 +2566,55 @@ end
 --------------------------------------------------------------------
 
 --==================--
+--    WrathCombo    --
+--==================--
+
+--- Starts or stops WrathCombo autorotation with a caller owned lease
+--- @param state table           caller state retaining the lease until shutdown succeeds
+--- @param enabled boolean       desired autorotation state
+--- @param timeout number?       [optional] seconds to wait (default 5), nonpositive values only check
+--- @param scriptName string?    [optional] lease owner, defaults to the script name in LogPrefix
+--- @return boolean success      true when the requested state is confirmed
+--- @overload fun(state: table, enabled: boolean): boolean
+--- @overload fun(state: table, enabled: boolean, timeout: number): boolean
+function WrathComboSetRotation(state, enabled, timeout, scriptName)
+    local function ready()
+        return IPC.WrathCombo.GetAutoRotationState() == enabled
+    end
+
+    if (timeout or 5) <= 0 then
+        return ready()
+    end
+
+    if enabled and not state.lease and IPC.WrathCombo.GetAutoRotationState() == false then
+        local owner = scriptName or (type(LogPrefix) == "string" and LogPrefix:match("^%[(.+)%]$"))
+        if type(owner) ~= "string" or not owner:find("%S") or owner:find("%c") then
+            LogDebug("[MoLib] WrathComboSetRotation: invalid lease owner")
+            return false
+        end
+
+        state.lease = IPC.WrathCombo.RegisterForLease("SomethingNeedDoing", owner)
+    end
+
+    if not state.lease then
+        LogDebug("[MoLib] WrathComboSetRotation: no owned lease")
+        return not enabled
+    end
+
+    IPC.WrathCombo.SetAutoRotationState(state.lease, enabled)
+    local success = WaitUntil(ready, timeout or 5, 0.1)
+    if not enabled and success then
+        IPC.WrathCombo.ReleaseControl(state.lease)
+        state.lease = nil
+    end
+
+    LogDebug(string.format("[MoLib] WrathComboSetRotation: %s -> %s", tostring(enabled), tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--==================--
 --    YesAlready    --
 --==================--
 
