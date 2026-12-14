@@ -26,9 +26,9 @@ LogPrefix = "[GoldNinja]"
 --    State Management    --
 ----------------------------
 
-CombatState = { rotation = "off", ai = false }
+CombatState   = { rotation = "off", ai = false }
 OwnedTargetId = nil
-StartZone = nil
+StartZone     = nil
 
 --============================ CONSTANT ==========================--
 
@@ -37,24 +37,24 @@ StartZone = nil
 -------------------
 
 TargetTimeout = 1
-PollDelay = 0.1
-ActionDelay = 2
+PollDelay     = 0.1
+ActionDelay   = 2
 CombatTimeout = 300
 
 -------------------
 --    Actions    --
 -------------------
 
-SamuraiStatus = 4362
+SamuraiStatus   = 4362
 InvalidTargetId = 0xE0000000
 
-JobActions = CharacterAction and CharacterAction.Actions or {}
+JobActions     = CharacterAction and CharacterAction.Actions or {}
 PhantomActions = CharacterAction and CharacterAction.GeneralActions or {}
 
 Action = {
-    [1] = { id = JobActions.dokumori, name = "Dokumori" },
-    [2] = { id = PhantomActions.phantomActionI, name = "Phantom Action I" },
-    [3] = { id = PhantomActions.phantomActionII, name = "Phantom Action II", selfStatus = SamuraiStatus },
+    [1] = { id = JobActions.dokumori,             name = "Dokumori" },
+    [2] = { id = PhantomActions.phantomActionI,   name = "Phantom Action I" },
+    [3] = { id = PhantomActions.phantomActionII,  name = "Phantom Action II", selfStatus = SamuraiStatus },
     [4] = { id = PhantomActions.phantomActionIII, name = "Phantom Action III" }
 }
 
@@ -66,7 +66,7 @@ Action = {
 
 function StopCombatAssist()
     local rotation = RotationSolverSetModeWithState(CombatState, "off", PollDelay)
-    local ai = BossModRebornSetAIWithState(CombatState, false, PollDelay)
+    local ai       = BossModRebornSetAIWithState(CombatState, false, PollDelay)
     return rotation and ai
 end
 
