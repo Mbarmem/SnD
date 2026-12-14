@@ -1119,6 +1119,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Requests fishing through the AutoHook action gate
+--- @return boolean sent    true when sent, the caller must confirm fishing
+function AutoHookStartFishing()
+    local sent = CallIpcAction("AutoHook.StartFishing", { "object" })
+    LogDebug(string.format("[MoLib] AutoHookStartFishing: %s", tostring(sent)))
+    return sent
+end
+
+--------------------------------------------------------------------
+
 --- Sets the AutoHook plugin state
 --- @param state boolean    the desired plugin state (true to enable, false to disable)
 --- @return nil
