@@ -3157,7 +3157,7 @@ function Target(name, maxRetries, sleepTime, allowPrefix)
     sleepTime   = sleepTime or 0.1
     allowPrefix = allowPrefix ~= false
 
-    if type(name) ~= "string" or not name:find("%S") then
+    if type(name) ~= "string" or not name:find("%S") or name:find("%c") then
         LogDebug("[MoLib] Target: missing target name")
         return false
     end
