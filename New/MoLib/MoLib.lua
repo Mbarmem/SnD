@@ -689,6 +689,16 @@ function CanFly()
     return canFly
 end
 
+--------------------------------------------------------------------
+
+--- Checks whether the player is alive and outside combat, duties and queues
+--- @return boolean allowed    true when travel is allowed, false otherwise
+function CanTravel()
+    local allowed = not IsDead() and not IsInCombat() and not IsBoundByDuty() and DFGetQueueState() == "None"
+    LogDebug(string.format("[MoLib] CanTravel: %s", tostring(allowed)))
+    return allowed
+end
+
 --============================= IPC ==============================--
 
 --==============--
