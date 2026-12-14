@@ -3509,6 +3509,29 @@ function CloseAddons(timeout)
     return false
 end
 
+--------------------------------------------------------------------
+
+--======================--
+--    Window Readers    --
+--======================--
+
+--- Checks both Cosmic Exploration titles or the specified announcement panel
+--- @param panel number?           [optional] 9 for the active timer, 2 for the announcement, nil for both
+--- @return boolean|nil visible    true for a red alert, false for other titles, nil if unreadable
+--- @overload fun(): boolean|nil
+function IsRedAlertVisible(panel)
+    local primary   = (not panel or panel == 9) and GetNodeText("WKSAnnounce", 1, 9, 11) or ""
+    local secondary = (not panel or panel == 2) and GetNodeText("WKSAnnounce", 1, 2, 4) or ""
+    if primary == "" and secondary == "" then
+        LogDebug("[MoLib] IsRedAlertVisible: no title available")
+        return nil
+    end
+
+    local visible = primary:find("RED ALERT", 1, true) ~= nil or secondary:find("RED ALERT", 1, true) ~= nil
+    LogDebug(string.format("[MoLib] IsRedAlertVisible: %s", tostring(visible)))
+    return visible
+end
+
 --============================= ZONE =============================--
 
 --============--
