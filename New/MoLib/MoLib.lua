@@ -1323,6 +1323,24 @@ end
 
 --------------------------------------------------------------------
 
+--- Selects a BossMod rotation preset or clears the active preset
+--- @param name string?        [optional] preset name, nil clears the active preset
+--- @return boolean success    true when BossMod accepts the change, false otherwise
+--- @overload fun(): boolean
+function BossModSetPreset(name)
+    local success
+    if name == nil then
+        success = CallIpc("BossMod.Presets.ClearActive", { "bool" })
+    elseif type(name) == "string" and name:find("%S") and not name:find("%c") then
+        success = CallIpc("BossMod.Presets.SetActive", { "string", "bool" }, name)
+    end
+
+    LogDebug(string.format("[MoLib] BossModSetPreset: %s -> %s", tostring(name), tostring(success)))
+    return success == true
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
