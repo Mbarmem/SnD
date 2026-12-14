@@ -190,7 +190,7 @@ MountDistanceThreshold = 150
 
 BaseSpot = {
     name = "Base (island centre)",
-    x = 177.90, y = 235.00, z = -218.64,
+    x    = 177.90, y = 235.00, z = -218.64,
 }
 
 PhallainaSpots = {
@@ -202,7 +202,7 @@ PhallainaSpots = {
 
 WhaleSpot = {
     name = "Whale window",
-    x = 212.21, y = 233.85, z = -268.79,
+    x    = 212.21, y = 233.85, z = -268.79,
 }
 
 --=========================== FUNCTIONS ==========================--
@@ -229,6 +229,7 @@ function StopFishing()
     if SessionActive and LastStartAttempt and (IsFishing() or IsGathering()) then
         ExecuteAction(CharacterAction.Actions.quitFishing)
     end
+
     SessionActive = false
 
     if PresetChanged and PreviousPreset ~= nil then
@@ -284,11 +285,13 @@ function ReadHookPreset()
             break
         end
     end
+
     file:close()
 
     if selected == "" then
         return ""
     end
+
     return presets[selected]
 end
 
@@ -314,6 +317,7 @@ function ValidateSpots()
             return false
         end
     end
+
     return true
 end
 
@@ -374,6 +378,7 @@ function LogWait(key, message, ...)
     if LastWaitKey == key and (now - LastWaitAt) < WaitHeartbeatSeconds then
         return
     end
+
     LastWaitKey = key
     LastWaitAt  = now
     LogDebug(string.format(message, ...))
@@ -382,7 +387,7 @@ end
 function ChangeState(newState, label)
     LastWaitKey = nil
     LastWaitAt  = 0
-    State = newState
+    State       = newState
     LogDebug(string.format("%s State -> %s..!!", LogPrefix, label))
 end
 
@@ -390,6 +395,7 @@ function FormatDuration(seconds)
     if not seconds then
         return "unknown"
     end
+
     seconds = math.max(0, math.floor(seconds))
     return string.format("%dh%02dm%02ds", seconds // 3600, (seconds % 3600) // 60, seconds % 60)
 end
@@ -413,9 +419,11 @@ function ReportConsumables()
     if baitCount <= 0 then
         LogInfo(string.format("%s WARNING: no Stardust - every preset in the chain force-swaps to it..!!", LogPrefix))
     end
+
     if cordialCount <= 0 then
         LogInfo(string.format("%s WARNING: no Hi-Cordial - Patience and Chum will stall on GP..!!", LogPrefix))
     end
+
     if freeSlots < MinInventoryFreeSlots then
         LogInfo(string.format("%s WARNING: only %d free inventory slots (want %d) - catches may not register..!!", LogPrefix, freeSlots, MinInventoryFreeSlots))
     end
@@ -431,6 +439,7 @@ function CaptureCatchBaseline()
     if BaselineCaptured then
         return
     end
+
     BaselineCaptured = true
 
     for name, itemId in pairs(TrackedFishItemIds) do
@@ -444,7 +453,6 @@ function GetCatchTotal(name)
     local chat   = ChatCatches[name] or 0
     local itemId = TrackedFishItemIds[name]
     local base   = BaselineItems[name]
-
     if not itemId or not base then
         return chat
     end
@@ -473,7 +481,6 @@ end
 
 function TrackIntuition()
     local active = HasStatusId(StatusIntuition) == true
-
     if active == IntuitionActive then
         return
     end
@@ -527,6 +534,7 @@ function GetNextPhallainaWindowStart(fromUnix, minRemaining)
     if fromUnix + minRemaining < dayStart + PhallainaWindowLength then
         return dayStart
     end
+
     return dayStart + EorzeaDaySeconds
 end
 
@@ -540,7 +548,6 @@ function FindNextWhaleWindow(fromUnix)
     local horizon    = ScanHorizonDays * 86400
     local period     = math.floor(fromUnix / WeatherPeriodSeconds)
     local lastPeriod = math.floor((fromUnix + horizon) / WeatherPeriodSeconds)
-
     while period <= lastPeriod do
         if period % 3 == 0 then
             local periodStart = period * WeatherPeriodSeconds
@@ -548,6 +555,7 @@ function FindNextWhaleWindow(fromUnix)
                 return periodStart
             end
         end
+
         period = period + 1
     end
 
@@ -621,9 +629,11 @@ function DismountAtSpot()
         if os.time() >= deadline or not AtFishingZone() then
             return false
         end
+
         ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
         Wait(ActionDelay)
     end
+
     return true
 end
 
@@ -633,6 +643,7 @@ function MoveToSpot(spot)
         if os.time() >= deadline or not AtFishingZone() then
             return false
         end
+
         Wait(PollSeconds)
     end
 
@@ -736,6 +747,7 @@ function StopSession(reason)
             State = nil
             return false
         end
+
         Wait(ActionDelay)
         if IsFishing() then
             ExecuteAction(CharacterAction.Actions.quitFishing)
@@ -748,6 +760,7 @@ function StopSession(reason)
         State = nil
         return false
     end
+
     return true
 end
 
@@ -756,17 +769,18 @@ function IsSessionComplete()
         SessionStarted = true
         return os.time() >= SessionEndsAt + ForceQuitDelaySeconds
     end
+
     return os.time() >= SessionEndsAt
 end
 
 function OnChatMessage()
-    local message = TriggerData and TriggerData.message
-    if not SessionActive or not LastStartAttempt or type(message) ~= "string" or (TriggerData.sender and TriggerData.sender ~= "") then
+    local chatText = TriggerData and TriggerData.message
+    if not SessionActive or not LastStartAttempt or type(chatText) ~= "string" or (TriggerData.sender and TriggerData.sender ~= "") then
         return
     end
 
-    message = message:lower()
-    local landed = message:match("^you land (.+)$") or message:match("^you catch (.+)$")
+    chatText = chatText:lower()
+    local landed = chatText:match("^you land (.+)$") or chatText:match("^you catch (.+)$")
     if not landed then
         return
     end
@@ -777,12 +791,13 @@ function OnChatMessage()
     landed = landed:match("^%s*(.-)%s*$")
     for name in pairs(TrackedFishItemIds) do
         if landed == name:lower() then
-            local count = tonumber(message:match("^you %a+ (%d+) ")) or 1
+            local count = tonumber(chatText:match("^you %a+ (%d+) ")) or 1
             if count > 0 then
                 SessionStarted = true
                 ChatCatches[name] = (ChatCatches[name] or 0) + count
                 LogInfo(string.format("%s Caught %s (%d total)..!!", LogPrefix, name, GetCatchTotal(name)))
             end
+
             return
         end
     end
@@ -811,7 +826,6 @@ function CharacterState.awaitingCampaign()
     if os.time() >= WhaleWindowStart - PrepLeadSeconds then
         local skipped   = WhaleWindowStart
         local nextStart = FindNextWhaleWindow(skipped + WeatherPeriodSeconds)
-
         if not nextStart then
             LogWait("nowindow", "%s No Sidereal Whale window found within %d days. Waiting..!!", LogPrefix, ScanHorizonDays)
             Wait(ForecastDelay)
@@ -828,7 +842,6 @@ function CharacterState.awaitingCampaign()
 
     local campaignStart  = WhaleWindowStart - (LeadHours * 3600)
     local secondsToStart = campaignStart - os.time()
-
     if secondsToStart > 0 then
         LogWait("waiting", "%s Next window in %s (%s). Campaign starts in %s, %d Phallaina attempt(s) planned..!!", LogPrefix, FormatDuration(WhaleWindowStart - os.time()), FormatEorzeaClock(WhaleWindowStart), FormatDuration(secondsToStart), GetPlannedAttemptCount())
 
@@ -850,6 +863,7 @@ function CharacterState.travelToZone()
             Wait(RetryDelay)
             return
         end
+
         local options = { travel = TravelToFish, attempts = 3, readyTimeout = LoadTimeout }
         if not TravelWithRetry(Aetheryte, ZoneId, LogPrefix, options) then
             LogDebug(string.format("%s Could not reach %s. Retrying shortly..!!", LogPrefix, Aetheryte))
@@ -893,7 +907,6 @@ function CharacterState.planning()
 
         local windowStart = GetNextPhallainaWindowStart(now, MinWindowSeconds)
         local prepAt      = windowStart - PrepLeadSeconds
-
         if now >= prepAt then
             PhallainaWindowStart = windowStart
             ChangeState(CharacterState.moveToPhallainaSpot, "MoveToPhallainaSpot")
@@ -918,10 +931,12 @@ function CharacterState.planning()
             if GetCatchTotal(FishUnbegotten) < 2 then
                 LogInfo(string.format("%s WARNING: only %d Unbegotten seen and Intuition needs 2. Proceeding anyway - AutoHook's own counters decide..!!", LogPrefix, GetCatchTotal(FishUnbegotten)))
             end
+
             LogInfo(string.format("%s Phallaina banked. Heading to the whale spot..!!", LogPrefix))
         else
             LogInfo(string.format("%s Whale window opens in %s without Phallaina - fishing fodder inside the window itself..!!", LogPrefix, FormatDuration(WhaleWindowStart - now)))
         end
+
         ChangeState(CharacterState.moveToWhaleSpot, "MoveToWhaleSpot")
         return
     end
@@ -940,7 +955,6 @@ function CharacterState.planning()
 
     local windowStart = GetNextPhallainaWindowStart(now, MinWindowSeconds)
     local prepAt      = windowStart - PrepLeadSeconds
-
     if windowStart + PhallainaWindowLength > WhaleWindowStart - PrepLeadSeconds then
         LogWait("nofit", "%s No further Phallaina window fits before whale prep. Holding at base..!!", LogPrefix)
         Wait(PlanningDelay)
@@ -960,19 +974,20 @@ end
 
 function CharacterState.moveToPhallainaSpot()
     local spot = PhallainaSpots[NextSpotIndex]
-
     if not MoveToSpot(spot) then
         LogDebug(string.format("%s Could not reach %s. Retrying shortly..!!", LogPrefix, spot.name))
         Wait(RetryDelay)
         if os.time() < PhallainaWindowStart + PhallainaWindowLength then
             return
         end
+
         if TestModeOneCycle then
             Echo(string.format("Could not reach %s before the window closed..!!", spot.name), LogPrefix)
             LogInfo(string.format("%s Could not reach %s before the window closed..!!", LogPrefix, spot.name))
             State = nil
             return
         end
+
         NextSpotIndex = NextSpotIndex + 1
         ChangeState(CharacterState.returnToBase, "ReturnToBase")
         return
@@ -993,13 +1008,16 @@ function CharacterState.prefarm()
                 State = nil
                 return
             end
+
             LogInfo(string.format("%s Could not start a session before the Phallaina window closed..!!", LogPrefix))
             ChangeState(CharacterState.returnToBase, "ReturnToBase")
             return
         end
+
         if not StartSession(PresetPrepJail, "prefarm", windowEnd) and State then
             Wait(RetryDelay)
         end
+
         return
     end
 
@@ -1007,6 +1025,7 @@ function CharacterState.prefarm()
         if not StopSession("fodder complete") then
             return
         end
+
         TestCycleDone = true
         LogInfo(string.format("%s Banked: Phallaina %d, Unbegotten %d..!!", LogPrefix, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten)))
         ChangeState(CharacterState.returnToBase, "ReturnToBase")
@@ -1017,6 +1036,7 @@ function CharacterState.prefarm()
         if not StopSession("Phallaina window closed") then
             return
         end
+
         TestCycleDone = true
         LogInfo(string.format("%s Window over: Phallaina %d, Unbegotten %d..!!", LogPrefix, GetCatchTotal(FishPhallaina), GetCatchTotal(FishUnbegotten)))
         ChangeState(CharacterState.returnToBase, "ReturnToBase")
@@ -1053,10 +1073,10 @@ function CharacterState.whaleWindow()
         -- and AutoHook carries it through to the whale itself once Intuition is up
         local hasFodder = IsFodderComplete()
         local preset    = hasFodder and PresetPerfectJail or PresetPrepJail
-
         if not StartSession(preset, hasFodder and "whale window" or "whale window (fodder)", windowEnd) and State then
             Wait(RetryDelay)
         end
+
         return
     end
 
@@ -1064,6 +1084,7 @@ function CharacterState.whaleWindow()
         if not StopSession("Sidereal Whale caught") then
             return
         end
+
         ChangeState(CharacterState.finish, "Finish")
         return
     end
@@ -1072,6 +1093,7 @@ function CharacterState.whaleWindow()
         if not StopSession("whale window closed") then
             return
         end
+
         ChangeState(CharacterState.finish, "Finish")
         return
     end
@@ -1128,6 +1150,7 @@ function RunSiderealWhale()
             Wait(ActionDelay)
         end
     end
+
     return Finished
 end
 
