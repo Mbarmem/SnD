@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Occult Demiatma Farming - Secondary script for FateFarming
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -316,8 +316,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("DemiAtma Farming script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s DemiAtma Farming script completed successfully..!!", LogPrefix))
+    Echo(string.format("DemiAtmaFarming script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s DemiAtmaFarming script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
