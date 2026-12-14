@@ -1398,6 +1398,32 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the maximum target distance for the current BossModReborn role
+--- @return number|nil distance    maximum distance in yalms or nil if unavailable
+--- @return string|nil role        role used for the reading or nil if unavailable
+function BossModRebornGetDistance()
+    local manager = GetLoadedPluginType("BossModReborn", "BossMod.AI.AIManager")
+    local enum    = luanet and luanet.import_type and luanet.import_type("System.Enum")
+    local flags   = enum and luanet.import_type("System.Reflection.BindingFlags")
+    local job     = Player.Job
+    if not manager or not enum or not flags or not job then
+        LogDebug("[MoLib] BossModRebornGetDistance: role or configuration unavailable")
+        return nil
+    end
+
+    local binding = enum.Parse(luanet.ctype(flags), "Static,NonPublic")
+    local field   = manager:GetField("_config", binding)
+    local config  = field and field:GetValue(nil)
+    local ranges  = config and config.DistanceThresholds
+    local role    = job.IsTank and "Tank" or job.IsHealer and "Healer" or job.IsMeleeDPS and "Melee" or "Ranged"
+    local range   = ranges and ranges[role]
+    local maximum = range and tonumber(range.Maximum)
+    LogDebug(string.format("[MoLib] BossModRebornGetDistance: %s -> %s", role, tostring(maximum)))
+    return maximum, role
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
