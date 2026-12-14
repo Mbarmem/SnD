@@ -29,10 +29,10 @@ LogPrefix  = "[DailiesMacro]"
 --    State Management    --
 ----------------------------
 
-CurrentMacro = nil
-OpenedTimers = false
+CurrentMacro      = nil
+OpenedTimers      = false
 TimersCloseFailed = false
-Switching    = false
+Switching         = false
 PendingCollection = nil
 
 --============================ CONSTANT ==========================--
@@ -50,7 +50,7 @@ LaunchDelay  = 5
 --    Run    --
 ---------------
 
-Collection = "Dailies"
+Collection     = "Dailies"
 FullAllowances = 12
 ChainerName    = "MacroChainer(Dailies)"
 
