@@ -1268,6 +1268,51 @@ end
 
 --------------------------------------------------------------------
 
+--- Applies supported AI flags and restores only the flags changed by this run
+--- @param state table              previous AI flags saved for this run
+--- @param plugin string            VBM for BossMod or BMR for BossModReborn
+--- @param enabled boolean          true applies flags, false restores them
+--- @param outsideCombat boolean    also follow outside combat with BossModReborn
+--- @param forbidActions boolean    prevent BossMod from issuing actions
+--- @return boolean success         true when every requested change is confirmed, false otherwise
+function BossModFollowSettings(state, plugin, enabled, outsideCombat, forbidActions)
+    local flags = {}
+    if plugin == "BMR" then
+        flags = { "FollowTarget", "FollowDuringCombat" }
+        if outsideCombat then
+            flags[#flags + 1] = "FollowOutOfCombat"
+        end
+    elseif plugin == "VBM" and forbidActions then
+        flags = { "ForbidActions" }
+    end
+
+    local success = true
+    for _, field in ipairs(flags) do
+        if enabled then
+            local current = BossModAIConfig(field)
+            if current == false then
+                state[field] = current
+                if BossModAIConfig(field, true) ~= true then
+                    success = false
+                end
+            elseif current == nil then
+                success = false
+            end
+        elseif state[field] ~= nil then
+            if BossModAIConfig(field, state[field]) == state[field] then
+                state[field] = nil
+            else
+                success = false
+            end
+        end
+    end
+
+    LogDebug(string.format("[MoLib] BossModFollowSettings: %s -> %s", plugin, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
