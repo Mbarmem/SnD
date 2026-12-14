@@ -1374,6 +1374,30 @@ end
 
 --------------------------------------------------------------------
 
+--- Requests BossModReborn AI and verifies the active behavior
+--- @param enabled boolean     desired AI state
+--- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check
+--- @return boolean success    true when confirmed, false otherwise
+--- @overload fun(enabled: boolean): boolean
+function BossModRebornEnableAI(enabled, timeout)
+    local current = BossModRebornIsAIEnabled()
+    if current == nil or type(enabled) ~= "boolean" then
+        LogDebug("[MoLib] BossModRebornEnableAI: state unavailable")
+        return false
+    end
+
+    if current == enabled or (timeout or 3) <= 0 then
+        return current == enabled
+    end
+
+    Execute(enabled and "/bmrai on" or "/bmrai off")
+    local success = WaitUntil(function() return BossModRebornIsAIEnabled() == enabled end, timeout or 3, 0.1)
+    LogDebug(string.format("[MoLib] BossModRebornEnableAI: %s -> %s", tostring(enabled), tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
