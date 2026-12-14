@@ -194,11 +194,11 @@ function CanAssist()
     local calculating = PathfindInProgress()
     local moving      = PathIsRunning()
     local pathActive  = calculating or moving
-
     if not pathActive then
         PathStopUntil = nil
     elseif PathStopUntil and os.time() >= PathStopUntil then
         PathStopUntil = nil
+
         Echo(string.format("Could not confirm that vnavmesh stopped moving..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm that vnavmesh stopped moving..!!", LogPrefix))
         return false
@@ -310,6 +310,7 @@ function PrepareBlueLeveling()
             end
 
             PreviousAoE = mode
+
             if not RotationSolverSetAoE("Off") then
                 Echo(string.format("Could not confirm the RotationSolver AoE setting..!!"), LogPrefix)
                 LogInfo(string.format("%s Could not confirm the RotationSolver AoE setting..!!", LogPrefix))
@@ -358,6 +359,7 @@ function MoveToward(goal, distance)
     LastPathGoal   = goal
     PathStartUntil = now + StopTimeout
     PathDeadline   = now + PathTimeout
+
     return true
 end
 
@@ -420,6 +422,7 @@ function Engage(mob)
 
         TargetOwned = true
         mob:SetAsTarget()
+
         target = Entity.Target
     end
 
@@ -550,6 +553,7 @@ function RunBlueLeveling()
         if not AssistBlueMage() then
             return false
         end
+
         Wait(PollSeconds)
     end
 end
