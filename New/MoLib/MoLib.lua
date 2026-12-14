@@ -911,6 +911,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks that Artisan and the crafting interface are idle
+--- @return boolean idle    true when no craft, list or endurance mode is active
+function ArtisanIsIdle()
+    local idle = ArtisanGetEnduranceStatus() == false and not ArtisanIsListRunning() and not ArtisanIsListPaused() and not IsCrafting() and not IsAddonReady("Synthesis")
+    LogDebug(string.format("[MoLib] ArtisanIsIdle: %s", tostring(idle)))
+    return idle
+end
+
+--------------------------------------------------------------------
+
 --- Sets the endurance status for the Artisan system
 --- @param status boolean    the endurance status value to set (true to enable, false to disable)
 --- @return nil
