@@ -1424,6 +1424,37 @@ end
 
 --------------------------------------------------------------------
 
+--- Changes the maximum target distance only for the expected BossModReborn role
+--- @param distance number     desired maximum in yalms
+--- @param role string?        [optional] expected role, defaults to the current role
+--- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check
+--- @return boolean success    true if confirmed, false otherwise
+--- @overload fun(distance: number): boolean
+--- @overload fun(distance: number, role: string): boolean
+function BossModRebornSetDistance(distance, role, timeout)
+    local value           = tonumber(distance)
+    local current, active = BossModRebornGetDistance()
+    if not current or (role and role ~= active) or not value or value < 0 or value > 30 or value ~= value then
+        LogDebug("[MoLib] BossModRebornSetDistance: unavailable role or invalid distance")
+        return false
+    end
+
+    if current == value or (timeout or 3) <= 0 then
+        return current == value
+    end
+
+    Execute("/bmrai maxdistancetarget " .. value)
+    local success = WaitUntil(function()
+        local result, observed = BossModRebornGetDistance()
+        return active == observed and result and math.abs(result - value) < 0.001
+    end, timeout or 3, 0.1)
+
+    LogDebug(string.format("[MoLib] BossModRebornSetDistance: %s -> %s", tostring(value), tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
