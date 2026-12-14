@@ -199,57 +199,57 @@ LogPrefix           = "[FateFarming]"
 --    State Management    --
 ----------------------------
 
-MinTimeLeftToIgnoreFate   = nil
-IgnoreForlorns            = false
-IgnoreBigForlornOnly      = false
-StepDeadline              = nil
-StepName                  = nil
-StopScript                = false
-RunFailed                 = false
-DidFate                   = false
-GemAnnouncementLock       = false
-DeathAnnouncementLock     = false
-MovingAnnouncementLock    = false
-SuccessiveInstanceChanges = 0
-LastTeleportTimeStamp     = 0
-WaitingForFateRewards     = nil
-LastFateEndTime           = os.time()
-LastStuckCheckTime        = os.time()
-LastStuckCheckPosition    = nil
-MainClass                   = nil
-EntityWrapper = nil
+MinTimeLeftToIgnoreFate        = nil
+IgnoreForlorns                 = false
+IgnoreBigForlornOnly           = false
+StepDeadline                   = nil
+StepName                       = nil
+StopScript                     = false
+RunFailed                      = false
+DidFate                        = false
+GemAnnouncementLock            = false
+DeathAnnouncementLock          = false
+MovingAnnouncementLock         = false
+SuccessiveInstanceChanges      = 0
+LastTeleportTimeStamp          = 0
+WaitingForFateRewards          = nil
+LastFateEndTime                = os.time()
+LastStuckCheckTime             = os.time()
+LastStuckCheckPosition         = nil
+MainClass                      = nil
+EntityWrapper                  = nil
 ShouldExchangeBicolorGemstones = false
-ShouldSummonChocobo = false
-BossFatesClass            = nil
-ActivePreset              = nil
-PathStarted               = false
-HasFlownUpYet             = false
-TextAdvanceStarted        = false
-PreviousAoE               = nil
-PreviousDistance            = nil
-DistanceRole                = nil
-CollectionOwned            = false
-FollowOutside              = false
-PendingPreset              = nil
-ShopSession                = nil
-BellOwned                  = false
-WrathState                  = {}
-CurrentFate                 = nil
-NextFate                    = nil
-State                       = nil
-MoveToMob                   = nil
-ForlornMarked               = false
-BicolorGemCount             = nil
-SelectedZone                = nil
-SelectedBicolorExchangeData = nil
-MaxDistance                 = nil
-RotationOwned               = false
-RotationPlugin            = nil
-DodgingPlugin             = nil
-CombatModsOn              = false
-AiDodgingOn               = false
-FollowSettings              = {}
-AoesOn                    = false
+ShouldSummonChocobo            = false
+BossFatesClass                 = nil
+ActivePreset                   = nil
+PathStarted                    = false
+HasFlownUpYet                  = false
+TextAdvanceStarted             = false
+PreviousAoE                    = nil
+PreviousDistance               = nil
+DistanceRole                   = nil
+CollectionOwned                = false
+FollowOutside                  = false
+PendingPreset                  = nil
+ShopSession                    = nil
+BellOwned                      = false
+WrathState                     = {}
+CurrentFate                    = nil
+NextFate                       = nil
+State                          = nil
+MoveToMob                      = nil
+ForlornMarked                  = false
+BicolorGemCount                = nil
+SelectedZone                   = nil
+SelectedBicolorExchangeData    = nil
+MaxDistance                    = nil
+RotationOwned                  = false
+RotationPlugin                 = nil
+DodgingPlugin                  = nil
+CombatModsOn                   = false
+AiDodgingOn                    = false
+FollowSettings                 = {}
+AoesOn                         = false
 
 --------------------
 --    Rotation    --
@@ -281,15 +281,15 @@ EnableChangeInstance             = Config.Get("Change instances if no FATEs?")
 --    Supplies    --
 --------------------
 
-Food                           = Config.Get("Food")
-Potion                         = Config.Get("Potion")
-ChocoboStance                  = Config.Get("Chocobo Companion Stance")
-ShouldAutoBuyGysahlGreens      = Config.Get("Buy Gysahl Greens?")
-ItemToPurchase                 = Config.Get("Exchange bicolor gemstones for")
-ReturnOnDeath                  = Config.Get("Return on death?")
-SelfRepair                     = Config.Get("Self repair?")
-Retainers                      = Config.Get("Pause for retainers?")
-ShouldGrandCompanyTurnIn       = Config.Get("Dump extra gear at GC?")
+Food                      = Config.Get("Food")
+Potion                    = Config.Get("Potion")
+ChocoboStance             = Config.Get("Chocobo Companion Stance")
+ShouldAutoBuyGysahlGreens = Config.Get("Buy Gysahl Greens?")
+ItemToPurchase            = Config.Get("Exchange bicolor gemstones for")
+ReturnOnDeath             = Config.Get("Return on death?")
+SelfRepair                = Config.Get("Self repair?")
+Retainers                 = Config.Get("Pause for retainers?")
+ShouldGrandCompanyTurnIn  = Config.Get("Dump extra gear at GC?")
 
 --============================ CONSTANT ==========================--
 
@@ -429,13 +429,13 @@ FateState = {
 --    Farming    --
 -------------------
 
-CollectionTurnInCount           = 7
-GemThreshold                    = 1400
-TeleportPenalty                 = 200
-GreensPosition                  = Vector3(-62.1, 18.0, 9.4)
-DarkMatterPosition              = Vector3(-257.71, 16.19, 50.11)
-MenderPosition                  = Vector3(-246.87, 16.19, 49.83)
-HawkersPosition                 = Vector3(-213.95, 15.99, 49.35)
+CollectionTurnInCount          = 7
+GemThreshold                   = 1400
+TeleportPenalty                = 200
+GreensPosition                 = Vector3(-62.1, 18.0, 9.4)
+DarkMatterPosition             = Vector3(-257.71, 16.19, 50.11)
+MenderPosition                 = Vector3(-246.87, 16.19, 49.83)
+HawkersPosition                = Vector3(-213.95, 15.99, 49.35)
 BellRange                      = 3
 BellPosition                   = Vector3(-122.72, 18.00, 20.39)
 BellName                       = "Summoning Bell"
@@ -460,71 +460,71 @@ OccupiedDuringInteraction      = 33
 
 BicolorExchangeData = {
     {
-        shopKeepName = "Gadfrid",
-        zoneName = "Old Sharlayan",
-        zoneId = 962,
+        shopKeepName  = "Gadfrid",
+        zoneName      = "Old Sharlayan",
+        zoneId        = 962,
         aetheryteName = "Old Sharlayan",
-        position = Vector3(78, 5, -37),
-        shopItems = {
-            { itemName = "Bicolor Gemstone Voucher", itemIndex = 8, price = 100 },
-            { itemName = "Ovibos Milk", itemIndex = 9, price = 2 },
-            { itemName = "Hamsa Tenderloin", itemIndex = 10, price = 2 },
-            { itemName = "Yakow Chuck", itemIndex = 11, price = 2 },
-            { itemName = "Bird of Elpis Breast", itemIndex = 12, price = 2 },
-            { itemName = "Egg of Elpis", itemIndex = 13, price = 2 },
-            { itemName = "Amra", itemIndex = 14, price = 2 },
-            { itemName = "Dynamis Crystal", itemIndex = 15, price = 2 },
-            { itemName = "Almasty Fur", itemIndex = 16, price = 2 },
-            { itemName = "Gaja Hide", itemIndex = 17, price = 2 },
-            { itemName = "Luncheon Toad Skin", itemIndex = 18, price = 2 },
-            { itemName = "Saiga Hide", itemIndex = 19, price = 2 },
-            { itemName = "Kumbhira Skin", itemIndex = 20, price = 2 },
-            { itemName = "Ophiotauros Hide", itemIndex = 21, price = 2 },
-            { itemName = "Berkanan Sap", itemIndex = 22, price = 2 },
-            { itemName = "Dynamite Ash", itemIndex = 23, price = 2 },
-            { itemName = "Lunatender Blossom", itemIndex = 24, price = 2 },
-            { itemName = "Mousse Flesh", itemIndex = 25, price = 2 },
-            { itemName = "Petalouda Scales", itemIndex = 26, price = 2 },
+        position      = Vector3(78, 5, -37),
+        shopItems     = {
+            { itemName = "Bicolor Gemstone Voucher", itemIndex = 8,  price = 100 },
+            { itemName = "Ovibos Milk",              itemIndex = 9,  price = 2 },
+            { itemName = "Hamsa Tenderloin",         itemIndex = 10, price = 2 },
+            { itemName = "Yakow Chuck",              itemIndex = 11, price = 2 },
+            { itemName = "Bird of Elpis Breast",     itemIndex = 12, price = 2 },
+            { itemName = "Egg of Elpis",             itemIndex = 13, price = 2 },
+            { itemName = "Amra",                     itemIndex = 14, price = 2 },
+            { itemName = "Dynamis Crystal",          itemIndex = 15, price = 2 },
+            { itemName = "Almasty Fur",              itemIndex = 16, price = 2 },
+            { itemName = "Gaja Hide",                itemIndex = 17, price = 2 },
+            { itemName = "Luncheon Toad Skin",       itemIndex = 18, price = 2 },
+            { itemName = "Saiga Hide",               itemIndex = 19, price = 2 },
+            { itemName = "Kumbhira Skin",            itemIndex = 20, price = 2 },
+            { itemName = "Ophiotauros Hide",         itemIndex = 21, price = 2 },
+            { itemName = "Berkanan Sap",             itemIndex = 22, price = 2 },
+            { itemName = "Dynamite Ash",             itemIndex = 23, price = 2 },
+            { itemName = "Lunatender Blossom",       itemIndex = 24, price = 2 },
+            { itemName = "Mousse Flesh",             itemIndex = 25, price = 2 },
+            { itemName = "Petalouda Scales",         itemIndex = 26, price = 2 },
         }
     },
     {
-        shopKeepName = "Beryl",
-        zoneName = "Solution Nine",
-        zoneId = 1186,
+        shopKeepName  = "Beryl",
+        zoneName      = "Solution Nine",
+        zoneId        = 1186,
         aetheryteName = "Solution Nine",
-        position = Vector3(-198.47, 0.92, -6.95),
+        position      = Vector3(-198.47, 0.92, -6.95),
         miniAethernet = {
-            name = "Nexus Arcade",
+            name     = "Nexus Arcade",
             position = Vector3(-157.74, 0.29, 17.43)
         },
         shopItems = {
-            { itemName = "Turali Bicolor Gemstone Voucher", itemIndex = 6, price = 100 },
-            { itemName = "Alpaca Fillet", itemIndex = 7, price = 3 },
-            { itemName = "Swampmonk Thigh", itemIndex = 8, price = 3 },
-            { itemName = "Rroneek Chuck", itemIndex = 9, price = 3 },
-            { itemName = "Megamaguey Pineapple", itemIndex = 10, price = 3 },
-            { itemName = "Branchbearer Fruit", itemIndex = 11, price = 3 },
-            { itemName = "Nopalitender Tuna", itemIndex = 12, price = 3 },
-            { itemName = "Rroneek Fleece", itemIndex = 13, price = 3 },
-            { itemName = "Silver Lobo Hide", itemIndex = 14, price = 3 },
-            { itemName = "Hammerhead Crocodile Skin", itemIndex = 15, price = 3 },
-            { itemName = "Br'aax Hide", itemIndex = 16, price = 3 },
-            { itemName = "Gomphotherium Skin", itemIndex = 17, price = 3 },
-            { itemName = "Gargantua Hide", itemIndex = 18, price = 3 },
-            { itemName = "Ty'aitya Wingblade", itemIndex = 19, price = 3 },
-            { itemName = "Poison Frog Secretions", itemIndex = 20, price = 3 },
-            { itemName = "Alexandrian Axe Beak Wing", itemIndex = 21, price = 3 },
-            { itemName = "Lesser Apollyon Shell", itemIndex = 22, price = 3 },
-            { itemName = "Tumbleclaw Weeds", itemIndex = 23, price = 3 },
+            { itemName = "Turali Bicolor Gemstone Voucher", itemIndex = 6,  price = 100 },
+            { itemName = "Alpaca Fillet",                   itemIndex = 7,  price = 3 },
+            { itemName = "Swampmonk Thigh",                 itemIndex = 8,  price = 3 },
+            { itemName = "Rroneek Chuck",                   itemIndex = 9,  price = 3 },
+            { itemName = "Megamaguey Pineapple",            itemIndex = 10, price = 3 },
+            { itemName = "Branchbearer Fruit",              itemIndex = 11, price = 3 },
+            { itemName = "Nopalitender Tuna",               itemIndex = 12, price = 3 },
+            { itemName = "Rroneek Fleece",                  itemIndex = 13, price = 3 },
+            { itemName = "Silver Lobo Hide",                itemIndex = 14, price = 3 },
+            { itemName = "Hammerhead Crocodile Skin",       itemIndex = 15, price = 3 },
+            { itemName = "Br'aax Hide",                     itemIndex = 16, price = 3 },
+            { itemName = "Gomphotherium Skin",              itemIndex = 17, price = 3 },
+            { itemName = "Gargantua Hide",                  itemIndex = 18, price = 3 },
+            { itemName = "Ty'aitya Wingblade",              itemIndex = 19, price = 3 },
+            { itemName = "Poison Frog Secretions",          itemIndex = 20, price = 3 },
+            { itemName = "Alexandrian Axe Beak Wing",       itemIndex = 21, price = 3 },
+            { itemName = "Lesser Apollyon Shell",           itemIndex = 22, price = 3 },
+            { itemName = "Tumbleclaw Weeds",                itemIndex = 23, price = 3 },
         }
     },
     {
-        shopKeepName = "Rral Wuruq",
-        zoneName = "Yak T'el",
-        zoneId = 1189,
+        shopKeepName  = "Rral Wuruq",
+        zoneName      = "Yak T'el",
+        zoneId        = 1189,
         aetheryteName = "Iq Br'aax",
-        position = Vector3(-381, 23, -436),
-        shopItems = {
+        position      = Vector3(-381, 23, -436),
+        shopItems     = {
             { itemName = "Ut'ohmu Siderite", itemIndex = 8, price = 600 }
         }
     }
@@ -536,283 +536,283 @@ BicolorExchangeData = {
 
 FatesData = {
     {
-        zoneName = "Middle La Noscea",
-        zoneId = 134,
+        zoneName  = "Middle La Noscea",
+        zoneId    = 134,
         fatesList = {
             collectionsFates = {},
-            otherNpcFates = {
-                { fateName = "Thwack-a-Mole" , npcName = "Troubled Tiller" },
-                { fateName = "Yellow-bellied Greenbacks", npcName = "Yellowjacket Drill Sergeant"},
-                { fateName = "The Orange Boxes", npcName = "Farmer in Need" }
+            otherNpcFates    = {
+                { fateName = "Thwack-a-Mole",             npcName = "Troubled Tiller" },
+                { fateName = "Yellow-bellied Greenbacks", npcName = "Yellowjacket Drill Sergeant" },
+                { fateName = "The Orange Boxes",          npcName = "Farmer in Need" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Lower La Noscea",
-        zoneId = 135,
+        zoneName  = "Lower La Noscea",
+        zoneId    = 135,
         fatesList = {
             collectionsFates = {},
-            otherNpcFates = {
-                { fateName = "Away in a Bilge Hold" , npcName = "Yellowjacket Veteran" },
-                { fateName = "Fight the Flower", npcName = "Furious Farmer" }
+            otherNpcFates    = {
+                { fateName = "Away in a Bilge Hold", npcName = "Yellowjacket Veteran" },
+                { fateName = "Fight the Flower",     npcName = "Furious Farmer" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Central Thanalan",
-        zoneId = 141,
+        zoneName  = "Central Thanalan",
+        zoneId    = 141,
         fatesList = {
             collectionsFates = {
-                { fateName = "Let them Eat Cactus", npcName = "Hungry Hobbledehoy"},
+                { fateName = "Let them Eat Cactus", npcName = "Hungry Hobbledehoy" },
             },
             otherNpcFates = {
-                { fateName = "A Few Arrows Short of a Quiver" , npcName = "Crestfallen Merchant" },
-                { fateName = "Wrecked Rats", npcName = "Coffer & Coffin Heavy" },
-                { fateName = "Something to Prove", npcName = "Cowardly Challenger" }
+                { fateName = "A Few Arrows Short of a Quiver", npcName = "Crestfallen Merchant" },
+                { fateName = "Wrecked Rats",                   npcName = "Coffer & Coffin Heavy" },
+                { fateName = "Something to Prove",             npcName = "Cowardly Challenger" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Eastern Thanalan",
-        zoneId = 145,
+        zoneName  = "Eastern Thanalan",
+        zoneId    = 145,
         fatesList = {
             collectionsFates = {},
-            otherNpcFates = {
-                { fateName = "Attack on Highbridge: Denouement" , npcName = "Brass Blade" }
+            otherNpcFates    = {
+                { fateName = "Attack on Highbridge: Denouement", npcName = "Brass Blade" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Southern Thanalan",
-        zoneId = 146,
+        zoneName  = "Southern Thanalan",
+        zoneId    = 146,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         },
         flying = false
     },
     {
-        zoneName = "Outer La Noscea",
-        zoneId = 180,
+        zoneName  = "Outer La Noscea",
+        zoneId    = 180,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         },
         flying = false
     },
     {
-        zoneName = "Coerthas Central Highlands",
-        zoneId = 155,
+        zoneName  = "Coerthas Central Highlands",
+        zoneId    = 155,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            specialFates = {
+            specialFates           = {
                 "He Taketh It with His Eyes"
             },
             blacklistedFates = {}
         }
     },
     {
-        zoneName = "Coerthas Western Highlands",
-        zoneId = 397,
+        zoneName  = "Coerthas Western Highlands",
+        zoneId    = 397,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Mor Dhona",
-        zoneId = 156,
+        zoneName  = "Mor Dhona",
+        zoneId    = 156,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "The Sea of Clouds",
-        zoneId = 401,
+        zoneName  = "The Sea of Clouds",
+        zoneId    = 401,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Azys Lla",
-        zoneId = 402,
+        zoneName  = "Azys Lla",
+        zoneId    = 402,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "The Dravanian Forelands",
-        zoneId = 398,
+        zoneName  = "The Dravanian Forelands",
+        zoneId    = 398,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            specialFates = {
+            specialFates           = {
                 "Coeurls Chase Boys Chase Coeurls"
             },
             blacklistedFates = {}
         }
     },
     {
-        zoneName = "The Dravanian Hinterlands",
-        zoneId = 399,
-        tpZoneId = 478,
+        zoneName  = "The Dravanian Hinterlands",
+        zoneId    = 399,
+        tpZoneId  = 478,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "The Churning Mists",
-        zoneId = 400,
+        zoneName  = "The Churning Mists",
+        zoneId    = 400,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "The Fringes",
-        zoneId = 612,
+        zoneName  = "The Fringes",
+        zoneId    = 612,
         fatesList = {
             collectionsFates = {
                 { fateName = "Showing The Recruits What For", npcName = "Storm Commander Bharbennsyn" },
-                { fateName = "Get Sharp", npcName = "M Tribe Youth" },
+                { fateName = "Get Sharp",                     npcName = "M Tribe Youth" },
             },
             otherNpcFates = {
                 { fateName = "The Mail Must Get Through", npcName = "Storm Herald" },
-                { fateName = "The Antlion's Share", npcName = "M Tribe Ranger" },
-                { fateName = "Double Dhara", npcName = "Resistence Fighter" },
-                { fateName = "Keeping the Peace", npcName = "Resistence Fighter" }
+                { fateName = "The Antlion's Share",       npcName = "M Tribe Ranger" },
+                { fateName = "Double Dhara",              npcName = "Resistence Fighter" },
+                { fateName = "Keeping the Peace",         npcName = "Resistence Fighter" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "The Peaks",
-        zoneId = 620,
+        zoneName  = "The Peaks",
+        zoneId    = 620,
         fatesList = {
             collectionsFates = {
                 { fateName = "Fletching Returns", npcName = "Sorry Sutler" }
             },
             otherNpcFates = {
-                { fateName = "Resist, Die, Repeat", npcName = "Wounded Fighter" },
+                { fateName = "Resist, Die, Repeat",       npcName = "Wounded Fighter" },
                 { fateName = "And the Bandits Played On", npcName = "Frightened Villager" },
-                { fateName = "Forget-me-not", npcName = "Coldhearth Resident" },
-                { fateName = "Of Mice and Men", npcName = "Furious Farmer" }
+                { fateName = "Forget-me-not",             npcName = "Coldhearth Resident" },
+                { fateName = "Of Mice and Men",           npcName = "Furious Farmer" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {
+            blacklistedFates       = {
                 "The Magitek Is Back", -- Escort FATE
                 "A New Leaf" -- Escort FATE
             }
         }
     },
     {
-        zoneName = "The Lochs",
-        zoneId = 621,
+        zoneName  = "The Lochs",
+        zoneId    = 621,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            specialFates = {
+            specialFates           = {
                 "A Horse Outside"
             },
             blacklistedFates = {}
         }
     },
     {
-        zoneName = "The Ruby Sea",
-        zoneId = 613,
+        zoneName  = "The Ruby Sea",
+        zoneId    = 613,
         fatesList = {
             collectionsFates = {
-                { fateName = "Treasure Island", npcName = "Blue Avenger" },
+                { fateName = "Treasure Island",       npcName = "Blue Avenger" },
                 { fateName = "The Coral High Ground", npcName = "Busy Beachcomber" }
             },
             otherNpcFates = {
                 { fateName = "Another One Bites The Dust", npcName = "Pirate Youth" },
-                { fateName = "Ray Band", npcName = "Wounded Confederate" },
-                { fateName = "Bilge-hold Jin", npcName = "Green Confederate" }
+                { fateName = "Ray Band",                   npcName = "Wounded Confederate" },
+                { fateName = "Bilge-hold Jin",             npcName = "Green Confederate" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Yanxia",
-        zoneId = 614,
+        zoneName  = "Yanxia",
+        zoneId    = 614,
         fatesList = {
             collectionsFates = {
                 { fateName = "Rice and Shine", npcName = "Flabbergasted Farmwife" },
-                { fateName = "More to Offer", npcName = "Ginko" }
+                { fateName = "More to Offer",  npcName = "Ginko" }
             },
             otherNpcFates = {
-                { fateName = "Freedom Flies", npcName = "Kinko" },
+                { fateName = "Freedom Flies",      npcName = "Kinko" },
                 { fateName = "A Tisket, a Tasket", npcName = "Gyogun of the Most Bountiful Catch" }
             },
             specialFates = {
                 "Foxy Lady"
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "The Azim Steppe",
-        zoneId = 622,
+        zoneName  = "The Azim Steppe",
+        zoneId    = 622,
         fatesList = {
             collectionsFates = {
                 { fateName = "The Dataqi Chronicles: Duty", npcName = "Altani" }
             },
             otherNpcFates = {
-                { fateName = "Rock for Food", npcName = "Oroniri Youth" },
-                { fateName = "Killing Dzo", npcName = "Olkund Dzotamer" },
+                { fateName = "Rock for Food",       npcName = "Oroniri Youth" },
+                { fateName = "Killing Dzo",         npcName = "Olkund Dzotamer" },
                 { fateName = "They Shall Not Want", npcName = "Mol Shepherd" },
-                { fateName = "A Good Day to Die", npcName = "Qestiri Merchant" }
+                { fateName = "A Good Day to Die",   npcName = "Qestiri Merchant" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Lakeland",
-        zoneId = 813,
+        zoneName  = "Lakeland",
+        zoneId    = 813,
         fatesList = {
             collectionsFates = {
                 { fateName = "Pick-up Sticks", npcName = "Crystarium Botanist" }
             },
             otherNpcFates = {
                 { fateName = "Subtle Nightshade", npcName = "Artless Dodger" },
-                { fateName = "Economic Peril", npcName = "Jobb Guard" }
+                { fateName = "Economic Peril",    npcName = "Jobb Guard" }
             },
             fatesWithContinuations = {
                 "Behind Anemone Lines"
@@ -821,35 +821,35 @@ FatesData = {
         }
     },
     {
-        zoneName = "Kholusia",
-        zoneId = 814,
+        zoneName  = "Kholusia",
+        zoneId    = 814,
         fatesList = {
             collectionsFates = {
                 { fateName = "Ironbeard Builders - Rebuilt", npcName = "Tholl Engineer" }
             },
-            otherNpcFates = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            specialFates = {
+            specialFates           = {
                 "A Finale Most Formidable"
             },
             blacklistedFates = {}
         }
     },
     {
-        zoneName = "Amh Araeng",
-        zoneId = 815,
+        zoneName  = "Amh Araeng",
+        zoneId    = 815,
         fatesList = {
-            collectionsFates = {},
-            otherNpcFates = {},
+            collectionsFates       = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {
+            blacklistedFates       = {
                 "Tolba No. 1", -- Unreliable pathing to enemies
             }
         }
     },
     {
-        zoneName = "Il Mheg",
-        zoneId = 816,
+        zoneName  = "Il Mheg",
+        zoneId    = 816,
         fatesList = {
             collectionsFates = {
                 { fateName = "Twice Upon a Time", npcName = "Nectar-seeking Pixie" }
@@ -858,41 +858,41 @@ FatesData = {
                 { fateName = "Once Upon a Time", npcName = "Nectar-seeking Pixie" },
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "The Rak'tika Greatwood",
-        zoneId = 817,
+        zoneName  = "The Rak'tika Greatwood",
+        zoneId    = 817,
         fatesList = {
             collectionsFates = {
                 { fateName = "Picking up the Pieces", npcName = "Night's Blessed Missionary" },
-                { fateName = "Pluck of the Draw", npcName = "Myalna Bowsing" },
-                { fateName = "Monkeying Around", npcName = "Fanow Warder" }
+                { fateName = "Pluck of the Draw",     npcName = "Myalna Bowsing" },
+                { fateName = "Monkeying Around",      npcName = "Fanow Warder" }
             },
             otherNpcFates = {
-                { fateName = "Queen of the Harpies", npcName = "Fanow Huntress" },
+                { fateName = "Queen of the Harpies",  npcName = "Fanow Huntress" },
                 { fateName = "Shot Through the Hart", npcName = "Qilmet Redspear" },
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "The Tempest",
-        zoneId = 818,
+        zoneName  = "The Tempest",
+        zoneId    = 818,
         fatesList = {
             collectionsFates = {
                 { fateName = "Low Coral Fiber", npcName = "Teushs Ooan" },
-                { fateName = "Pearls Apart", npcName = "Ondo Spearfisher" }
+                { fateName = "Pearls Apart",    npcName = "Ondo Spearfisher" }
             },
             otherNpcFates = {
-                { fateName = "Where has the Dagon", npcName = "Teushs Ooan" },
-                { fateName = "Ondo of Blood", npcName = "Teushs Ooan" },
+                { fateName = "Where has the Dagon",       npcName = "Teushs Ooan" },
+                { fateName = "Ondo of Blood",             npcName = "Teushs Ooan" },
                 { fateName = "Lookin' Back on the Track", npcName = "Teushs Ooan" },
             },
             fatesWithContinuations = {},
-            specialFates = {
+            specialFates           = {
                 "The Head, the Tail, the Whole Damned Thing"
             },
             blacklistedFates = {
@@ -902,115 +902,115 @@ FatesData = {
         }
     },
     {
-        zoneName = "Labyrinthos",
-        zoneId = 956,
+        zoneName  = "Labyrinthos",
+        zoneId    = 956,
         fatesList = {
             collectionsFates = {
                 { fateName = "Sheaves on the Wind", npcName = "Vexed Researcher" },
-                { fateName = "Moisture Farming", npcName = "Well-moisturized Researcher" }
+                { fateName = "Moisture Farming",    npcName = "Well-moisturized Researcher" }
             },
-            otherNpcFates = {},
+            otherNpcFates          = {},
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Thavnair",
-        zoneId = 957,
+        zoneName  = "Thavnair",
+        zoneId    = 957,
         fatesList = {
             collectionsFates = {
                 { fateName = "Full Petal Alchemist: Perilous Pickings", npcName = "Sajabaht" }
             },
             otherNpcFates = {},
-            specialFates = {
+            specialFates  = {
                 "Devout Pilgrims vs. Daivadipa"
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Garlemald",
-        zoneId = 958,
+        zoneName  = "Garlemald",
+        zoneId    = 958,
         fatesList = {
             collectionsFates = {
                 { fateName = "Parts Unknown", npcName = "Displaced Engineer" }
             },
             otherNpcFates = {
-                { fateName = "Artificial Malevolence: 15 Minutes to Comply", npcName = "Keltlona" },
-                { fateName = "Artificial Malevolence: The Drone Army", npcName = "Ebrelnaux" },
+                { fateName = "Artificial Malevolence: 15 Minutes to Comply",     npcName = "Keltlona" },
+                { fateName = "Artificial Malevolence: The Drone Army",           npcName = "Ebrelnaux" },
                 { fateName = "Artificial Malevolence: Unmanned Aerial Villains", npcName = "Keltlona" },
-                { fateName = "Amazing Crates", npcName = "Hardy Refugee" }
+                { fateName = "Amazing Crates",                                   npcName = "Hardy Refugee" }
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Mare Lamentorum",
-        zoneId = 959,
+        zoneName  = "Mare Lamentorum",
+        zoneId    = 959,
         fatesList = {
             collectionsFates = {
                 { fateName = "What a Thrill", npcName = "Thrillingway" }
             },
             otherNpcFates = {
-                { fateName = "Lepus Lamentorum: Dynamite Disaster", npcName = "Warringway" },
+                { fateName = "Lepus Lamentorum: Dynamite Disaster",   npcName = "Warringway" },
                 { fateName = "Lepus Lamentorum: Cleaner Catastrophe", npcName = "Fallingway" },
             },
             fatesWithContinuations = {},
-            blacklistedFates = {
+            blacklistedFates       = {
                 "Hunger Strikes", -- Rocks obstruct line of sight
             }
         }
     },
     {
-        zoneName = "Ultima Thule",
-        zoneId = 960,
+        zoneName  = "Ultima Thule",
+        zoneId    = 960,
         fatesList = {
             collectionsFates = {
                 { fateName = "Omicron Recall: Comms Expansion", npcName = "N-6205" }
             },
             otherNpcFates = {
-                { fateName = "Wings of Glory", npcName = "Ahl Ein's Kin" },
-                { fateName = "Omicron Recall: Secure Connection", npcName = "N-6205"},
-                { fateName = "Only Just Begun", npcName = "Myhk Nehr" }
+                { fateName = "Wings of Glory",                    npcName = "Ahl Ein's Kin" },
+                { fateName = "Omicron Recall: Secure Connection", npcName = "N-6205" },
+                { fateName = "Only Just Begun",                   npcName = "Myhk Nehr" }
             },
             specialFates = {
                 "Omicron Recall: Killing Order"
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Elpis",
-        zoneId = 961,
+        zoneName  = "Elpis",
+        zoneId    = 961,
         fatesList = {
             collectionsFates = {
                 { fateName = "So Sorry, Sokles", npcName = "Flora Overseer" }
             },
             otherNpcFates = {
                 { fateName = "Grand Designs: Unknown Execution", npcName = "Meletos the Inscrutable" },
-                { fateName = "Grand Designs: Aigokeros", npcName = "Meletos the Inscrutable" },
-                { fateName = "Nature's Staunch Protector", npcName = "Monoceros Monitor" },
+                { fateName = "Grand Designs: Aigokeros",         npcName = "Meletos the Inscrutable" },
+                { fateName = "Nature's Staunch Protector",       npcName = "Monoceros Monitor" },
             },
             fatesWithContinuations = {},
-            blacklistedFates = {}
+            blacklistedFates       = {}
         }
     },
     {
-        zoneName = "Urqopacha",
-        zoneId = 1187,
+        zoneName  = "Urqopacha",
+        zoneId    = 1187,
         fatesList = {
             collectionsFates = {},
-            otherNpcFates = {
+            otherNpcFates    = {
                 { fateName = "Pasture Expiration Date", npcName = "Tsivli Stoutstrider" },
-                { fateName = "Gust Stop Already", npcName = "Mourning Yok Huy" },
-                { fateName = "Lay Off the Horns", npcName = "Yok Huy Vigilkeeper" },
-                { fateName = "Birds Up", npcName = "Coffee Farmer" },
-                { fateName = "Salty Showdown", npcName = "Chirwagur Sabreur" },
-                { fateName = "Fire Suppression", npcName = "Tsivli Stoutstrider"} ,
-                { fateName = "Panaq Attack", npcName = "Pelupelu Peddler" }
+                { fateName = "Gust Stop Already",       npcName = "Mourning Yok Huy" },
+                { fateName = "Lay Off the Horns",       npcName = "Yok Huy Vigilkeeper" },
+                { fateName = "Birds Up",                npcName = "Coffee Farmer" },
+                { fateName = "Salty Showdown",          npcName = "Chirwagur Sabreur" },
+                { fateName = "Fire Suppression",        npcName = "Tsivli Stoutstrider" },
+                { fateName = "Panaq Attack",            npcName = "Pelupelu Peddler" }
             },
             fatesWithContinuations = {
                 { fateName = "Salty Showdown", continuationIsBoss = true }
@@ -1023,39 +1023,39 @@ FatesData = {
         }
     },
     {
-        zoneName = "Kozama'uka",
-        zoneId = 1188,
+        zoneName  = "Kozama'uka",
+        zoneId    = 1188,
         fatesList = {
             collectionsFates = {
                 { fateName = "Borne on the Backs of Burrowers", npcName = "Moblin Forager" },
-                { fateName = "Combing the Area", npcName = "Hanuhanu Combmaker" },
+                { fateName = "Combing the Area",                npcName = "Hanuhanu Combmaker" },
 
             },
             otherNpcFates = {
                 { fateName = "There's Always a Bigger Beast", npcName = "Hanuhanu Angler" },
-                { fateName = "Toucalibri at That Game", npcName = "Hanuhanu Windscryer" },
-                { fateName = "Putting the Fun in Fungicide", npcName = "Bagnobrok Craftythoughts" },
-                { fateName = "Reeds in Need", npcName = "Hanuhanu Farmer" },
-                { fateName = "Tax Dodging", npcName = "Pelupelu Peddler" },
+                { fateName = "Toucalibri at That Game",       npcName = "Hanuhanu Windscryer" },
+                { fateName = "Putting the Fun in Fungicide",  npcName = "Bagnobrok Craftythoughts" },
+                { fateName = "Reeds in Need",                 npcName = "Hanuhanu Farmer" },
+                { fateName = "Tax Dodging",                   npcName = "Pelupelu Peddler" },
 
             },
             fatesWithContinuations = {},
-            blacklistedFates = {
+            blacklistedFates       = {
                 "Mole Patrol",
                 "Tax Dodging" -- Ambiguous Pelupelu Peddler target
             }
         }
     },
     {
-        zoneName = "Yak T'el",
-        zoneId = 1189,
+        zoneName  = "Yak T'el",
+        zoneId    = 1189,
         fatesList = {
             collectionsFates = {
                 { fateName = "Escape Shroom", npcName = "Hoobigo Forager" }
             },
             otherNpcFates = {
-                { fateName = "La Selva se lo Llev\u{F3}", npcName = "Xbr'aal Hunter" },
-                { fateName = "Stabbing Gutward", npcName = "Doppro Spearbrother" },
+                { fateName = "La Selva se lo Llev\u{F3}",    npcName = "Xbr'aal Hunter" },
+                { fateName = "Stabbing Gutward",             npcName = "Doppro Spearbrother" },
                 { fateName = "Porting is Such Sweet Sorrow", npcName = "Hoobigo Porter" }
             },
             fatesWithContinuations = {
@@ -1067,19 +1067,19 @@ FatesData = {
         }
     },
     {
-        zoneName = "Shaaloani",
-        zoneId = 1190,
+        zoneName  = "Shaaloani",
+        zoneId    = 1190,
         fatesList = {
             collectionsFates = {
                 { fateName = "Gonna Have Me Some Fur", npcName = "Tonawawtan Trapper" },
-                { fateName = "The Serpentlord Sires", npcName = "Br'uk Vaw of the Setting Sun" }
+                { fateName = "The Serpentlord Sires",  npcName = "Br'uk Vaw of the Setting Sun" }
             },
             otherNpcFates = {
-                { fateName = "The Dead Never Die", npcName = "Tonawawtan Worker" }, -- 22 boss
-                { fateName = "Ain't What I Herd", npcName = "Hhetsarro Herder" }, -- 23 normal
-                { fateName = "Helms off to the Bull", npcName = "Hhetsarro Herder" }, -- 22 boss
+                { fateName = "The Dead Never Die",       npcName = "Tonawawtan Worker" }, -- 22 boss
+                { fateName = "Ain't What I Herd",        npcName = "Hhetsarro Herder" }, -- 23 normal
+                { fateName = "Helms off to the Bull",    npcName = "Hhetsarro Herder" }, -- 22 boss
                 { fateName = "A Raptor Runs Through It", npcName = "Hhetsarro Angler" }, -- 24 tower defense
-                { fateName = "The Serpentlord Suffers", npcName = "Br'uk Vaw of the Setting Sun" },
+                { fateName = "The Serpentlord Suffers",  npcName = "Br'uk Vaw of the Setting Sun" },
                 { fateName = "That's Me and the Porter", npcName = "Pelupelu Peddler" },
             },
             fatesWithContinuations = {
@@ -1092,20 +1092,20 @@ FatesData = {
         }
     },
     {
-        zoneName = "Heritage Found",
-        zoneId = 1191,
+        zoneName  = "Heritage Found",
+        zoneId    = 1191,
         fatesList = {
             collectionsFates = {
-                { fateName = "License to Dill", npcName = "Tonawawtan Provider" },
+                { fateName = "License to Dill",      npcName = "Tonawawtan Provider" },
                 { fateName = "When It's So Salvage", npcName = "Refined Reforger" }
             },
             otherNpcFates = {
-                { fateName = "It's Super Defective", npcName = "Novice Hunter" },
+                { fateName = "It's Super Defective",     npcName = "Novice Hunter" },
                 { fateName = "Running of the Katobleps", npcName = "Novice Hunter" },
-                { fateName = "Ware the Wolves", npcName = "Imperiled Hunter" },
-                { fateName = "Domo Arigato", npcName = "Perplexed Reforger" },
-                { fateName = "Old Stampeding Grounds", npcName = "Driftdowns Reforger" },
-                { fateName = "Pulling the Wool", npcName = "Panicked Courier" }
+                { fateName = "Ware the Wolves",          npcName = "Imperiled Hunter" },
+                { fateName = "Domo Arigato",             npcName = "Perplexed Reforger" },
+                { fateName = "Old Stampeding Grounds",   npcName = "Driftdowns Reforger" },
+                { fateName = "Pulling the Wool",         npcName = "Panicked Courier" }
             },
             fatesWithContinuations = {
                 { fateName = "Domo Arigato", continuationIsBoss = false }
@@ -1117,20 +1117,20 @@ FatesData = {
         }
     },
     {
-        zoneName = "Living Memory",
-        zoneId = 1192,
+        zoneName  = "Living Memory",
+        zoneId    = 1192,
         fatesList = {
             collectionsFates = {
-                { fateName = "Seeds of Tomorrow", npcName = "Unlost Sentry GX" },
+                { fateName = "Seeds of Tomorrow",  npcName = "Unlost Sentry GX" },
                 { fateName = "Scattered Memories", npcName = "Unlost Sentry GX" }
             },
             otherNpcFates = {
                 { fateName = "Canal Carnage", npcName = "Unlost Sentry GX" },
-                { fateName = "Mascot March", npcName = "The Grand Marshal" }
+                { fateName = "Mascot March",  npcName = "The Grand Marshal" }
             },
             fatesWithContinuations = {
                 { fateName = "Plumbers Don't Fear Slimes", continuationIsBoss = true },
-                { fateName = "Mascot March", continuationIsBoss = true }
+                { fateName = "Mascot March",               continuationIsBoss = true }
             },
             specialFates = {
                 "Mascot Murder"
@@ -1251,8 +1251,8 @@ function CloseFateShop()
             Execute(string.format("/callback %s true -1", session.addon))
         elseif IsAddonReady("SelectIconString") then
             Execute("/callback SelectIconString true -1")
+        end
     end
-end
 
     ShopSession = nil
 end
@@ -1288,8 +1288,8 @@ function OnCleanup()
     if CollectionOwned then
         CollectionOwned = not EndCollection()
         if CollectionOwned then
-        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
-        LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+            Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
         end
     end
 end
@@ -1320,7 +1320,7 @@ function CanStartCombat()
     if DodgingPlugin == "VBM" and BossModIsAIEnabled() ~= false then
         Echo(string.format("Check that BossMod AI is available and disabled before farming..!!"), LogPrefix)
         LogInfo(string.format("%s Check that BossMod AI is available and disabled before farming..!!", LogPrefix))
-            return false
+        return false
     end
 
     if RotationAoePreset ~= "" or RotationHoldBuffPreset ~= "" or RotationSingleTargetPreset ~= "" then
@@ -1389,8 +1389,8 @@ function PrepareFateFarming()
         if type(_ENV[name]) ~= "function" then
             Echo(string.format("Refresh MoLib in SND. Missing helper -> %s..!!", name), LogPrefix)
             LogInfo(string.format("%s Refresh MoLib in SND. Missing helper -> %s..!!", LogPrefix, name))
-        return false
-    end
+            return false
+        end
     end
 
     EnableCollection = SettingText(EnableCollection)
@@ -1461,7 +1461,7 @@ function PrepareFateFarming()
     end
 
     luanet.load_assembly("SomethingNeedDoing")
-    EntityWrapper = luanet.import_type("SomethingNeedDoing.LuaMacro.Wrappers.EntityWrapper")
+    EntityWrapper          = luanet.import_type("SomethingNeedDoing.LuaMacro.Wrappers.EntityWrapper")
     MainClass              = Player.Job
     LastStuckCheckPosition = GetPlayerPosition()
 
@@ -1574,16 +1574,16 @@ function GetZoneInstance()
 end
 
 function AttemptToTargetClosestFateEnemy()
-    local closestTarget = nil
+    local closestTarget         = nil
     local closestTargetDistance = math.maxinteger
     for i = 0, Svc.Objects.Length - 1 do
         local obj = Svc.Objects[i]
         if obj and obj.Position and obj.IsTargetable and obj:IsHostile() and not obj.IsDead and CurrentFate and EntityWrapper(obj).FateId == CurrentFate.fateId then
-                local dist = DistanceToPosition(obj.Position)
-                if dist < closestTargetDistance then
-                    closestTargetDistance = dist
-                    closestTarget = obj
-                end
+            local dist = DistanceToPosition(obj.Position)
+            if dist < closestTargetDistance then
+                closestTargetDistance = dist
+                closestTarget         = obj
+            end
         end
     end
 
@@ -1612,7 +1612,7 @@ function MoveToTargetHitbox()
     end
 
     local targetPos = Entity.Target.Position
-    local distance = FateTargetDistance()
+    local distance  = FateTargetDistance()
     if distance == 0 then
         return
     end
@@ -1627,7 +1627,7 @@ function MoveToTargetHitbox()
         return
     end
 
-    local ideal = targetPos + (dir * desiredRange)
+    local ideal  = targetPos + (dir * desiredRange)
     local newPos = QueryMeshPointOnFloor(ideal.X, ideal.Y, ideal.Z, false, TargetFloorSearchRange) or ideal
     MoveToPosition(newPos, false)
 end
@@ -1684,10 +1684,10 @@ function IsBlacklistedFate(fateName)
     if not JoinCollectionsFates then
         for _, collectionsFate in ipairs(SelectedZone.fatesList.collectionsFates) do
             if collectionsFate.fateName == fateName then
-            return true
+                return true
+            end
         end
     end
-end
 
     return false
 end
@@ -1730,7 +1730,7 @@ function InActiveFate()
 end
 
 function SelectNextZone()
-    local nextZone = nil
+    local nextZone   = nil
     local nextZoneId = Svc.ClientState.TerritoryType
 
     for _, zone in ipairs(FatesData) do
@@ -1743,13 +1743,13 @@ function SelectNextZone()
         Echo(string.format("No NPC FATE data for this zone..!!"), LogPrefix)
         LogInfo(string.format("%s No NPC FATE data for this zone..!!", LogPrefix))
         nextZone = {
-            zoneName = "",
-            zoneId = nextZoneId,
+            zoneName  = "",
+            zoneId    = nextZoneId,
             fatesList = {
-                collectionsFates = {},
-                otherNpcFates = {},
-                bossFates = {},
-                blacklistedFates = {},
+                collectionsFates       = {},
+                otherNpcFates          = {},
+                bossFates              = {},
+                blacklistedFates       = {},
                 fatesWithContinuations = {}
             }
         }
@@ -1775,12 +1775,12 @@ end
 
 function BuildFateTable(fateObj)
     local fateTable = {
-        fateObject = fateObj,
-        fateId = fateObj.Id,
-        fateName = fateObj.Name,
-        duration = fateObj.Duration,
-        startTime = fateObj.StartTimeEpoch,
-        position = fateObj.Location,
+        fateObject  = fateObj,
+        fateId      = fateObj.Id,
+        fateName    = fateObj.Name,
+        duration    = fateObj.Duration,
+        startTime   = fateObj.StartTimeEpoch,
+        position    = fateObj.Location,
         isBonusFate = fateObj.IsBonus,
     }
 
@@ -1791,20 +1791,20 @@ function BuildFateTable(fateObj)
         fateTable.timeLeft = UnstartedDuration
     else
         fateTable.timeElapsed = math.max(0, currentTime - fateTable.startTime)
-        fateTable.timeLeft = fateTable.duration - fateTable.timeElapsed
+        fateTable.timeLeft    = fateTable.duration - fateTable.timeElapsed
     end
 
     fateTable.isCollectionsFate = IsCollectionsFate(fateTable.fateName)
-    fateTable.isBossFate = IsBossFate(fateTable.fateObject)
-    fateTable.isOtherNpcFate = IsOtherNpcFate(fateTable.fateName)
-    fateTable.isSpecialFate = IsSpecialFate(fateTable.fateName)
+    fateTable.isBossFate        = IsBossFate(fateTable.fateObject)
+    fateTable.isOtherNpcFate    = IsOtherNpcFate(fateTable.fateName)
+    fateTable.isSpecialFate     = IsSpecialFate(fateTable.fateName)
     fateTable.isBlacklistedFate = IsBlacklistedFate(fateTable.fateName)
 
     fateTable.continuationIsBoss = false
-    fateTable.hasContinuation = false
+    fateTable.hasContinuation    = false
     for _, continuationFate in ipairs(SelectedZone.fatesList.fatesWithContinuations) do
         if fateTable.fateName == continuationFate.fateName then
-            fateTable.hasContinuation = true
+            fateTable.hasContinuation    = true
             fateTable.continuationIsBoss = continuationFate.continuationIsBoss
         end
     end
@@ -1867,8 +1867,8 @@ end
 function SelectNextFate()
     local fates = Fates.GetActiveFates()
     if not fates then
-            return nil
-        end
+        return nil
+    end
 
     local selected
     for i = 0, fates.Count - 1 do
@@ -1886,7 +1886,7 @@ function SelectNextFate()
         LogDebug(string.format("%s Selected FATE #%s %s..!!", LogPrefix, selected.fateId, selected.fateName))
     else
         LogDebug(string.format("%s No eligible FATEs found..!!", LogPrefix))
-end
+    end
 
     Wait(SelectionDelay)
     return selected
@@ -1966,7 +1966,7 @@ function DistanceBetweenFlat(pos1, pos2)
 end
 
 function RandomAdjustCoordinates(position, maxDistance)
-    local angle = math.random() * HalfTurnsPerCircle * math.pi
+    local angle   = math.random() * HalfTurnsPerCircle * math.pi
     local xAdjust = maxDistance * math.random()
     local zAdjust = maxDistance * math.random()
 
@@ -2008,18 +2008,18 @@ function GetClosestAetheryte(position, teleportTimePenalty)
         return nil
     end
 
-    local closestAetheryte = nil
+    local closestAetheryte      = nil
     local closestTravelDistance = math.maxinteger
     for _, aetheryte in ipairs(SelectedZone.aetheryteList) do
         LogDebug(string.format("%s Considering aetheryte %s..!!", LogPrefix, aetheryte.aetheryteName))
         local distanceAetheryteToFate = DistanceBetweenPositions(aetheryte.position, position)
-        local comparisonDistance = distanceAetheryteToFate + teleportTimePenalty
+        local comparisonDistance      = distanceAetheryteToFate + teleportTimePenalty
         LogDebug(string.format("%s Travel cost via %s including the teleport penalty is %s..!!", LogPrefix, aetheryte.aetheryteName, tostring(comparisonDistance)))
 
         if comparisonDistance < closestTravelDistance then
             LogDebug(string.format("%s Updating closest aetheryte to %s..!!", LogPrefix, aetheryte.aetheryteName))
             closestTravelDistance = comparisonDistance
-            closestAetheryte = aetheryte
+            closestAetheryte      = aetheryte
         end
     end
 
@@ -2054,18 +2054,18 @@ function AcceptTeleportOfferLocation(destination)
         local location = GetNodeText("_NotificationTelepo", TeleportLocationNode, TeleportLocationTextNode)
         if location and location ~= "" then
             Execute(string.format("/callback _Notification true 0 16 %s", location))
-        Wait(TravelPollSeconds)
+            Wait(TravelPollSeconds)
 
-    if IsAddonReady("SelectYesno") then
+            if IsAddonReady("SelectYesno") then
                 local text    = GetNodeText("SelectYesno", 1, ConfirmationTextNode)
                 local offered = text and text:match("^Accept Teleport to (.+)%?")
                 if offered and offered:lower() == destination:lower() then
                     Execute("/callback SelectYesno true 0")
                     return true
                 end
+            end
         end
     end
-end
 
     return false
 end
@@ -2085,10 +2085,10 @@ end
 function TravelForFate(destination, arrived, travel)
     StopFatePath()
     local success = TravelWithRetry(destination, arrived, LogPrefix, {
-        travel = travel,
+        travel       = travel,
         attempts     = TravelAttempts,
         readyTimeout = LoadTimeout,
-        canContinue = CanContinueFateTravel
+        canContinue  = CanContinueFateTravel
     })
 
     if not success and CanContinueFateTravel() then
@@ -2129,7 +2129,7 @@ function TeleportTo(aetheryteName, zoneId, position)
     end
 
     LastTeleportTimeStamp = os.time()
-    HasFlownUpYet = false
+    HasFlownUpYet         = false
     return true
 end
 
@@ -2142,9 +2142,9 @@ end
 
 function ChangeInstance()
     if SuccessiveInstanceChanges >= NumberOfInstances then
-            Wait(IdleDelay)
-            SuccessiveInstanceChanges = 0
-        State = CharacterState.ready
+        Wait(IdleDelay)
+        SuccessiveInstanceChanges = 0
+        State                     = CharacterState.ready
         return
     end
 
@@ -2201,14 +2201,14 @@ function ChangeInstance()
         return
     end
 
-    State = CharacterState.ready
+    State                     = CharacterState.ready
     SuccessiveInstanceChanges = SuccessiveInstanceChanges + 1
 end
 
 function WaitForContinuation()
     if os.time() - LastFateEndTime >= ContinuationTimeout then
         TurnOffCombatMods()
-        State = CharacterState.ready
+        State   = CharacterState.ready
         DidFate = CurrentFate.fateObject.Progress == 100 or CurrentFate.fateObject.State == FateState.Ended
         return
     end
@@ -2249,7 +2249,7 @@ function FlyBackToAetheryte()
     local closestAetheryte = GetClosestAetheryte(GetPlayerPosition(), 0)
     if closestAetheryte == nil then
         DownTimeWaitAtNearestAetheryte = false
-        State = CharacterState.ready
+        State                          = CharacterState.ready
         Echo(string.format("No nearby aetheryte found. Disabling the return flight..!!"), LogPrefix)
         LogInfo(string.format("%s No nearby aetheryte found. Disabling the return flight..!!", LogPrefix))
         return
@@ -2284,8 +2284,8 @@ function FlyBackToAetheryte()
     end
 
     if not (PathfindInProgress() or PathIsRunning()) then
-            SetMapFlag(SelectedZone.zoneId, closestAetheryte.position)
-            MoveToPosition(closestAetheryte.position, Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
+        SetMapFlag(SelectedZone.zoneId, closestAetheryte.position)
+        MoveToPosition(closestAetheryte.position, Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
     end
 
     if not Svc.Condition[CharacterCondition.mounted] then
@@ -2300,11 +2300,11 @@ function MoveToRandomNearbySpot(minDist, maxDist)
         return
     end
 
-    local angle = math.random() * HalfTurnsPerCircle * math.pi
+    local angle    = math.random() * HalfTurnsPerCircle * math.pi
     local distance = minDist + math.random() * (maxDist - minDist)
-    local dx = math.cos(angle) * distance
-    local dz = math.sin(angle) * distance
-    local yOffset = 0
+    local dx       = math.cos(angle) * distance
+    local dz       = math.sin(angle) * distance
+    local yOffset  = 0
     if not HasFlownUpYet then
         yOffset       = InitialClimbHeight + math.random() * IdleHeightVariation
         HasFlownUpYet = true
@@ -2329,7 +2329,7 @@ function SwitchFateJob(name)
     end
 
     if not SwitchJob(name, JobTimeout) then
-        RunFailed = true
+        RunFailed  = true
         StopScript = true
         Echo(string.format("Could not switch to %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Could not switch to %s..!!", LogPrefix, name))
@@ -2371,7 +2371,7 @@ function DismountForFate()
                     return
                 end
 
-                local random = RandomAdjustCoordinates(position, LandingPositionOffset)
+                local random       = RandomAdjustCoordinates(position, LandingPositionOffset)
                 local nearestFloor = QueryMeshPointOnFloor(random.X, random.Y, random.Z, true, LandingFloorSearchRange)
                 if nearestFloor ~= nil then
                     MoveToPosition(nearestFloor, Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
@@ -2379,7 +2379,7 @@ function DismountForFate()
                 end
             end
 
-            LastStuckCheckTime = now
+            LastStuckCheckTime     = now
             LastStuckCheckPosition = GetPlayerPosition()
         end
     elseif Svc.Condition[CharacterCondition.mounted] then
@@ -2444,7 +2444,7 @@ function MoveToFate()
         LogDebug(string.format("%s The selected FATE ended. Looking for another..!!", LogPrefix))
         StopFatePath()
         MovingAnnouncementLock = false
-        State = CharacterState.ready
+        State                  = CharacterState.ready
         return
     end
 
@@ -2452,7 +2452,7 @@ function MoveToFate()
     if NextFate == nil then
         StopFatePath()
         MovingAnnouncementLock = false
-        State = CharacterState.ready
+        State                  = CharacterState.ready
         return
     elseif CurrentFate == nil or NextFate.fateId ~= CurrentFate.fateId then
         StopFatePath()
@@ -2509,7 +2509,7 @@ function MoveToFate()
                 end
             end
 
-            LastStuckCheckTime = now
+            LastStuckCheckTime     = now
             LastStuckCheckPosition = GetPlayerPosition()
         end
 
@@ -2558,15 +2558,15 @@ function InteractWithFateNpc()
     if not CurrentFate or not IsFateActive(CurrentFate.fateObject) or not CurrentFate.npcName then
         StopFatePath()
         State = CharacterState.ready
-            return
-        end
+        return
+    end
 
     if CurrentFate.fateObject.InFate or CurrentFate.fateObject.StartTimeEpoch > 0 then
         StopFatePath()
         State = CharacterState.doFate
         Wait(TravelPollSeconds)
-            return
-        end
+        return
+    end
 
     local name = CurrentFate.npcName
     if not HasTarget(name, false) then
@@ -2582,13 +2582,13 @@ function InteractWithFateNpc()
     StopFatePath()
     if Svc.Condition[CharacterCondition.mounted] then
         State = CharacterState.npcDismount
-            return
-        end
+        return
+    end
 
-        if IsAddonReady("SelectYesno") then
+    if IsAddonReady("SelectYesno") then
         AcceptFatePrompt()
         return
-        end
+    end
 
     local target = Entity.Target
     if target and not Svc.Condition[OccupiedDuringInteraction] then
@@ -2614,8 +2614,8 @@ function CollectionsFateTurnIn()
 
     if not HasTarget(CurrentFate.npcName, false) then
         if not Target(CurrentFate.npcName, nil, nil, false) then
-                MoveToPosition(CurrentFate.position, false)
-            end
+            MoveToPosition(CurrentFate.position, false)
+        end
 
         return
     end
@@ -2623,9 +2623,9 @@ function CollectionsFateTurnIn()
     if FateTargetDistance() > InteractionRange then
         StartFatePath(false, false)
         return
-        end
+    end
 
-        StopFatePath()
+    StopFatePath()
 
     if IsAddonReady("SelectYesno") then
         AcceptFatePrompt()
@@ -2653,8 +2653,8 @@ function CollectionsFateTurnIn()
             end
 
             State = CharacterState.doFate
-            end
         end
+    end
 end
 
 ------------------
@@ -2684,13 +2684,13 @@ end
 function AutoBuyGysahlGreens()
     if GetItemCount(GysahlGreensId) > 0 then
         CloseFateShop()
-            State = CharacterState.ready
-                    return
-                end
+        State = CharacterState.ready
+        return
+    end
 
     if not IsInZone(LimsaZoneId) and not TeleportTo(LimsaAetheryte, LimsaZoneId) then
         return
-            end
+    end
 
     VisitFateShop("Bango Zango", GreensPosition, "Shop", "Gysahl Greens", GreensShopIndex, SupplyPurchaseQuantity)
 end
@@ -2744,7 +2744,7 @@ function ApplyFatePreset(preset)
         return
     end
 
-        ActivePreset = preset
+    ActivePreset  = preset
     PendingPreset = nil
 end
 
@@ -2790,7 +2790,7 @@ function TurnOffAoes()
 
             if not RotationSolverChangeMode("manual") then
                 return CombatChangeFailed()
-        end
+            end
 
             LogDebug(string.format("%s Switching to manual rotation for the Forlorn..!!", LogPrefix))
         end
@@ -2802,10 +2802,10 @@ end
 function SetMaxDistance()
     if Player.Job and (Player.Job.IsMeleeDPS or Player.Job.IsTank) then
         MaxDistance = MeleeDist
-        MoveToMob = true
+        MoveToMob   = true
         LogDebug(string.format("%s Setting max distance to %s (melee/tank)..!!", LogPrefix, tostring(MeleeDist)))
     else
-        MoveToMob = false
+        MoveToMob   = false
         MaxDistance = RangedDist
         LogDebug(string.format("%s Setting max distance to %s (ranged/caster)..!!", LogPrefix, tostring(RangedDist)))
     end
@@ -2827,7 +2827,7 @@ function TurnOnCombatMods(rotationMode)
     if not CombatModsOn then
         if not CanStartCombat() then
             StopScript = true
-            RunFailed = true
+            RunFailed  = true
             return false
         end
 
@@ -2855,8 +2855,8 @@ function TurnOnCombatMods(rotationMode)
                 end
 
                 AoesOn = true
-            if PreviousAoE and not RotationSolverSetAoE("Full") then
-                return CombatChangeFailed()
+                if PreviousAoE and not RotationSolverSetAoE("Full") then
+                    return CombatChangeFailed()
                 end
 
                 LogDebug(string.format("%s Starting automatic rotation..!!", LogPrefix))
@@ -2878,18 +2878,18 @@ function TurnOnCombatMods(rotationMode)
 
         if not AiDodgingOn and DodgingPlugin ~= "None" then
             if (DodgingPlugin == "BMR" and BossModRebornIsAIEnabled() ~= false) or (DodgingPlugin == "VBM" and BossModIsAIEnabled() ~= false) then
-            return CombatChangeFailed()
-        end
+                return CombatChangeFailed()
+            end
 
             SetMaxDistance()
-        FollowOutside = MoveToMob
-            AiDodgingOn = true
+            FollowOutside = MoveToMob
+            AiDodgingOn   = true
             if DodgingPlugin == "BMR" then
                 if not BossModRebornEnableAI(true) then
                     return CombatChangeFailed()
                 end
 
-                    PreviousDistance, DistanceRole = BossModRebornGetDistance()
+                PreviousDistance, DistanceRole = BossModRebornGetDistance()
                 if not PreviousDistance or not BossModRebornSetDistance(MaxDistance, DistanceRole) then
                     return CombatChangeFailed()
                 end
@@ -2899,7 +2899,7 @@ function TurnOnCombatMods(rotationMode)
                 StopScript = true
                 RunFailed  = true
                 return false
-                end
+            end
 
             if not BossModFollowSettings(FollowSettings, DodgingPlugin, true, FollowOutside, RotationPlugin ~= "VBM") then
                 return CombatChangeFailed()
@@ -2917,21 +2917,21 @@ function TurnOffCombatMods()
         elseif RotationPlugin == "Wrath" then
             RotationOwned = not WrathComboSetRotation(WrathState, false)
         end
-        end
+    end
 
     local cleared = ClearFatePreset()
-        if AiDodgingOn then
-            if DodgingPlugin == "BMR" then
+    if AiDodgingOn then
+        if DodgingPlugin == "BMR" then
             AiDodgingOn = not BossModRebornEnableAI(false)
-            elseif DodgingPlugin == "VBM" then
+        elseif DodgingPlugin == "VBM" then
             AiDodgingOn = not BossModEnableAI(false)
-                end
-            end
+        end
+    end
 
     if PreviousDistance and BossModRebornSetDistance(PreviousDistance, DistanceRole) then
         PreviousDistance = nil
         DistanceRole     = nil
-        end
+    end
 
     if next(FollowSettings) then
         BossModFollowSettings(FollowSettings, DodgingPlugin, false, FollowOutside, RotationPlugin ~= "VBM")
@@ -2956,13 +2956,13 @@ function HandleUnexpectedCombat()
     local nearestFate = Fates.GetNearestFate()
     if IsFateActive(nearestFate) and nearestFate.InFate and nearestFate.Progress and nearestFate.Progress < 100 and nearestFate.Location and nearestFate.StartTimeEpoch and nearestFate.Duration then
         CurrentFate = BuildFateTable(nearestFate)
-        State = CharacterState.doFate
+        State       = CharacterState.doFate
         return
     elseif not Svc.Condition[CharacterCondition.inCombat] then
         StopFatePath()
         ClearTarget()
         TurnOffCombatMods()
-        State = CharacterState.ready
+        State            = CharacterState.ready
         local randomWait = math.random(MinWait, MaxWait)
         Wait(randomWait)
         return
@@ -3032,7 +3032,7 @@ function DoFate()
         ClearTarget()
         if CurrentFate.hasContinuation and CurrentFate.fateObject.State ~= FateState.Failed then
             LastFateEndTime = os.time()
-            State = CharacterState.waitForContinuation
+            State           = CharacterState.waitForContinuation
             return
         else
             DidFate = CurrentFate.fateObject.Progress == 100 or CurrentFate.fateObject.State == FateState.Ended
@@ -3040,9 +3040,9 @@ function DoFate()
             local randomWait = math.random(MinWait, MaxWait)
             Wait(randomWait)
             TurnOffCombatMods()
-            ForlornMarked = false
+            ForlornMarked          = false
             MovingAnnouncementLock = false
-            State = CharacterState.ready
+            State                  = CharacterState.ready
         end
 
         return
@@ -3172,7 +3172,7 @@ end
 
 function Ready()
     if SelectedZone == nil or SelectedZone.zoneId == nil then
-        RunFailed = true
+        RunFailed  = true
         StopScript = true
         Echo(string.format("Could not determine the farming zone..!!"), LogPrefix)
         LogInfo(string.format("%s Could not determine the farming zone..!!", LogPrefix))
@@ -3192,8 +3192,8 @@ function Ready()
     PotionCheck()
 
     local shouldWaitForBonusBuff = WaitIfBonusBuff and (HasStatusId(FateBonusStatusId) or HasStatusId(AlternateFateBonusStatusId))
-    local needsRepair = Inventory.GetItemsInNeedOfRepairs(RemainingDurabilityToRepair)
-    local spiritbonded = Inventory.GetSpiritbondedItems()
+    local needsRepair            = Inventory.GetItemsInNeedOfRepairs(RemainingDurabilityToRepair)
+    local spiritbonded           = Inventory.GetSpiritbondedItems()
     if not GemAnnouncementLock and (EchoLevel == "all" or EchoLevel == "gems") then
         GemAnnouncementLock = true
         if BicolorGemCount >= GemThreshold then
@@ -3232,12 +3232,12 @@ function Ready()
 
     if Svc.ClientState.TerritoryType ~= SelectedZone.zoneId then
         if not SelectedZone.aetheryteList or not SelectedZone.aetheryteList[1] then
-            RunFailed = true
+            RunFailed  = true
             StopScript = true
             Echo(string.format("No usable aetheryte was found in the farming zone..!!"), LogPrefix)
             LogInfo(string.format("%s No usable aetheryte was found in the farming zone..!!", LogPrefix))
-        return
-    end
+            return
+        end
 
         TeleportTo(SelectedZone.aetheryteList[1].aetheryteName, SelectedZone.zoneId)
         return
@@ -3287,7 +3287,7 @@ function Ready()
             StopScript = true
         else
             LogDebug(string.format("%s Waiting for FATE rewards..!!", LogPrefix))
-    end
+        end
 
         return
     end
@@ -3296,7 +3296,7 @@ function Ready()
         return
     end
 
-    CurrentFate = NextFate
+    CurrentFate   = NextFate
     HasFlownUpYet = false
     SetMapFlag(SelectedZone.zoneId, CurrentFate.position)
     State = CharacterState.moveToFate
@@ -3339,9 +3339,9 @@ function HandleDeath()
             Wait(TravelPollSeconds)
         end
     else
-        State = CharacterState.ready
+        State                 = CharacterState.ready
         DeathAnnouncementLock = false
-        HasFlownUpYet = false
+        HasFlownUpYet         = false
     end
 end
 
@@ -3415,20 +3415,20 @@ function ExecuteBicolorExchange()
     if BicolorGemCount < GemThreshold then
         CloseFateShop()
         State = CharacterState.ready
-            return
-        end
+        return
+    end
 
     local shop = SelectedBicolorExchangeData
     if not IsInZone(shop.zoneId) and not TeleportTo(shop.aetheryteName, shop.zoneId) then
-            return
-        end
+        return
+    end
 
     local shard = shop.miniAethernet
     if shard and DistanceToPosition(shop.position) > DistanceBetweenPositions(shard.position, shop.position) + ShardArrivalTolerance then
         if not TravelToFateShard(shard.name, shop.zoneId, shard.position, shop.position) then
             return
         end
-            end
+    end
 
     VisitFateShop(shop.shopKeepName, shop.position, "ShopExchangeCurrency", shop.item.itemName, shop.item.itemIndex, BicolorGemCount // shop.item.price)
 end
@@ -3441,7 +3441,7 @@ function ProcessRetainers()
             return
         end
 
-        if Svc.ClientState.TerritoryType ~=  LimsaZoneId then
+        if Svc.ClientState.TerritoryType ~= LimsaZoneId then
             StopFatePath()
             TeleportTo(LimsaAetheryte, LimsaZoneId)
             return
@@ -3471,10 +3471,10 @@ function ProcessRetainers()
             return
         end
 
-                if EchoLevel == "all" then
-                    Echo(string.format("Processing retainers..!!"), LogPrefix)
-                    LogInfo(string.format("%s Processing retainers..!!", LogPrefix))
-                end
+        if EchoLevel == "all" then
+            Echo(string.format("Processing retainers..!!"), LogPrefix)
+            LogInfo(string.format("%s Processing retainers..!!", LogPrefix))
+        end
 
         if not ARProcessAtBell(StepTimeout) then
             Echo(string.format("Could not confirm retainer processing at the bell..!!"), LogPrefix)
@@ -3482,12 +3482,12 @@ function ProcessRetainers()
             StopScript = true
             RunFailed  = true
             return
-            end
-
-        BellOwned = false
         end
 
-            State = CharacterState.ready
+        BellOwned = false
+    end
+
+    State = CharacterState.ready
 end
 
 function AtCompanyOfficer()
@@ -3511,17 +3511,17 @@ function GrandCompanyTurnIn()
         return
     end
 
-        if not TravelForFate("Grand Company", AtCompanyOfficer, TravelToCompany) then
-            return
-        end
+    if not TravelForFate("Grand Company", AtCompanyOfficer, TravelToCompany) then
+        return
+    end
 
     if not IPC.AutoRetainer or not IPC.AutoRetainer.EnqueueInitiation then
         Echo(string.format("AutoRetainer turn-in control is unavailable..!!"), LogPrefix)
         LogInfo(string.format("%s AutoRetainer turn-in control is unavailable..!!", LogPrefix))
-            RunFailed = true
-            StopScript = true
+        RunFailed  = true
+        StopScript = true
         return
-        end
+    end
 
     if ARIsBusy() ~= false or not AtCompanyOfficer() then
         return
@@ -3538,7 +3538,7 @@ function GrandCompanyTurnIn()
         return
     end
 
-        State = CharacterState.ready
+    State = CharacterState.ready
 end
 
 function RepairFateGear()
@@ -3577,12 +3577,12 @@ function RepairFateGear()
     if DistanceToPosition(position) > DistanceBetweenPositions(HawkersPosition, position) + ShardArrivalTolerance then
         if not TravelToFateShard(HawkersShard, LimsaZoneId, HawkersPosition, position) then
             return
+        end
     end
-end
 
     if buy then
         VisitFateShop("Unsynrael", position, "Shop", "Dark Matter", DarkMatterShopIndex, SupplyPurchaseQuantity)
-        else
+    else
         VisitFateShop("Alistair", position, "Repair", "repair")
     end
 end
@@ -3601,7 +3601,7 @@ function ExtractMateria()
         return
     end
 
-            State = CharacterState.ready
+    State = CharacterState.ready
 end
 
 --------------------
@@ -3647,27 +3647,27 @@ end
 ----------------------------
 
 CharacterState = {
-    ready                   = Ready,
-    dead                    = HandleDeath,
-    unexpectedCombat        = HandleUnexpectedCombat,
-    mounting                = MountState,
-    npcDismount             = NpcDismount,
+    ready                  = Ready,
+    dead                   = HandleDeath,
+    unexpectedCombat       = HandleUnexpectedCombat,
+    mounting               = MountState,
+    npcDismount            = NpcDismount,
     middleOfFateDismount   = MiddleOfFateDismount,
-    moveToFate              = MoveToFate,
-    interactWithNpc         = InteractWithFateNpc,
-    collectionsFateTurnIn   = CollectionsFateTurnIn,
-    doFate                  = DoFate,
-    waitForContinuation     = WaitForContinuation,
-    changingInstances       = ChangeInstance,
-    changeInstanceDismount  = ChangeInstanceDismount,
-    flyBackToAetheryte      = FlyBackToAetheryte,
-    extractMateria          = ExtractMateria,
-    repair                  = RepairFateGear,
-    exchangingVouchers      = ExecuteBicolorExchange,
-    processRetainers        = ProcessRetainers,
-    gcTurnIn                = GrandCompanyTurnIn,
-    summonChocobo           = SummonChocobo,
-    autoBuyGysahlGreens     = AutoBuyGysahlGreens
+    moveToFate             = MoveToFate,
+    interactWithNpc        = InteractWithFateNpc,
+    collectionsFateTurnIn  = CollectionsFateTurnIn,
+    doFate                 = DoFate,
+    waitForContinuation    = WaitForContinuation,
+    changingInstances      = ChangeInstance,
+    changeInstanceDismount = ChangeInstanceDismount,
+    flyBackToAetheryte     = FlyBackToAetheryte,
+    extractMateria         = ExtractMateria,
+    repair                 = RepairFateGear,
+    exchangingVouchers     = ExecuteBicolorExchange,
+    processRetainers       = ProcessRetainers,
+    gcTurnIn               = GrandCompanyTurnIn,
+    summonChocobo          = SummonChocobo,
+    autoBuyGysahlGreens    = AutoBuyGysahlGreens
 }
 
 ----------------
@@ -3675,16 +3675,16 @@ CharacterState = {
 ----------------
 
 function CheckFarmingStep(blocked)
-    local step = nil
+    local step    = nil
     local timeout = StepTimeout
     if blocked then
-        step = "travel or loading"
+        step    = "travel or loading"
         timeout = LoadTimeout
     elseif State == CharacterState.ready then
         if not SelectedZone or not IsInZone(SelectedZone.zoneId) then
             step = "return to the farming zone"
         elseif WaitingForFateRewards then
-            step = "FATE rewards"
+            step    = "FATE rewards"
             timeout = LoadTimeout
         elseif not Player.Available then
             step = "player availability"
@@ -3703,7 +3703,7 @@ function CheckFarmingStep(blocked)
     end
 
     if step ~= StepName then
-        StepName = step
+        StepName     = step
         StepDeadline = step and os.time() + timeout or nil
     elseif StepDeadline and os.time() >= StepDeadline then
         Echo(string.format("Timed out waiting for %s..!!", step), LogPrefix)
@@ -3732,12 +3732,12 @@ function RunFateFarming()
             for _, item in ipairs(shop.shopItems) do
                 if item.itemName == ItemToPurchase then
                     SelectedBicolorExchangeData = {
-                        shopKeepName = shop.shopKeepName,
-                        zoneId = shop.zoneId,
+                        shopKeepName  = shop.shopKeepName,
+                        zoneId        = shop.zoneId,
                         aetheryteName = shop.aetheryteName,
                         miniAethernet = shop.miniAethernet,
-                        position = shop.position,
-                        item = item
+                        position      = shop.position,
+                        item          = item
                     }
                 end
             end
@@ -3793,9 +3793,9 @@ function RunFateFarming()
         end
 
         if not WaitForNavMesh(LoadTimeout) then
-                    Echo(string.format("Timed out waiting for vnavmesh..!!"), LogPrefix)
-                    LogInfo(string.format("%s Timed out waiting for vnavmesh..!!", LogPrefix))
-                    return false
+            Echo(string.format("Timed out waiting for vnavmesh..!!"), LogPrefix)
+            LogInfo(string.format("%s Timed out waiting for vnavmesh..!!", LogPrefix))
+            return false
         end
 
         if PathStarted and not PathIsRunning() and not PathfindInProgress() then
