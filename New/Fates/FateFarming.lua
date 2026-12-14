@@ -321,6 +321,109 @@ StuckCheckSeconds       = 10
 ApproachDelay           = 5.002
 CastDelay               = 5.003
 MovementDelay           = 5.004
+SecondsPerMinute        = 60
+
+-----------------
+--    Items    --
+-----------------
+
+GysahlGreensId         = 4868
+DarkMatterId           = 33916
+BicolorGemstoneId      = 26807
+GemstoneCap            = 1500
+GreensShopIndex        = 5
+DarkMatterShopIndex    = 40
+SupplyPurchaseQuantity = 99
+
+----------------------
+--    Status IDs    --
+----------------------
+
+FoodStatusId               = 48
+PotionStatusId             = 49
+FateBonusStatusId          = 1288
+AlternateFateBonusStatusId = 1289
+
+---------------------
+--    Locations    --
+---------------------
+
+LimsaZoneId    = 129
+LimsaAetheryte = "Limsa Lominsa Lower Decks"
+HawkersShard   = "Hawkers' Alley"
+
+------------------
+--    Limits    --
+------------------
+
+MaxCombatDistance  = 30
+MaxProgressPercent = 100
+MaxFateMinutes     = 100
+
+---------------------
+--    Distances    --
+---------------------
+
+InteractionRange        = 5
+CompanyOfficerRange     = 10
+InstanceChangeRange     = 10
+AetheryteWaitRange      = 20
+ShardArrivalTolerance   = 10
+FateTargetingRange      = 60
+FateArrivalRange        = 5
+FateReentryMargin       = 10
+DismountMargin          = 5
+MinimumTargetRange      = 0.1
+TargetStopTolerance     = 0.15
+TargetFloorSearchRange  = 1.5
+LandingFloorSearchRange = 100
+LandingStuckDistance    = 2
+TravelStuckDistance     = 3
+MinIdleDistance         = 50
+MaxIdleDistance         = 75
+
+-------------------
+--    Offsets    --
+-------------------
+
+HalfTurnsPerCircle    = 2
+FatePositionOffset    = 10
+LandingPositionOffset = 10
+StuckClimbHeight      = 10
+InitialClimbHeight    = 25
+IdleHeightVariation   = 15
+IdleHeightSpan        = 30
+
+-------------------------
+--    Notifications    --
+-------------------------
+
+AlertSound = "<se.3>"
+
+-----------------------
+--    Addon Nodes    --
+-----------------------
+
+ConfirmationTextNode     = 2
+TeleportLocationNode     = 3
+TeleportLocationTextNode = 4
+
+-----------------------
+--    FATE States    --
+-----------------------
+
+BossFateIconId = 60722
+
+FateState = {
+    None      = 0,
+    Preparing = 1,
+    Waiting   = 2,
+    Spawning  = 3,
+    Running   = 4,
+    Ending    = 5,
+    Ended     = 6,
+    Failed    = 7
+}
 
 -------------------
 --    Farming    --
@@ -1309,9 +1412,9 @@ function PrepareFateFarming()
     RotationAoePreset          = SettingText(RotationAoePreset)
     RotationHoldBuffPreset     = SettingText(RotationHoldBuffPreset)
 
-    if not PercentageToHoldBuff or PercentageToHoldBuff < 0 or PercentageToHoldBuff > 100 or PercentageToHoldBuff % 1 ~= 0 then
-        Echo(string.format("Set Hold Buff Rotation to a whole percentage from 0 to 100..!!"), LogPrefix)
-        LogInfo(string.format("%s Set Hold Buff Rotation to a whole percentage from 0 to 100..!!", LogPrefix))
+    if not PercentageToHoldBuff or PercentageToHoldBuff < 0 or PercentageToHoldBuff > MaxProgressPercent or PercentageToHoldBuff % 1 ~= 0 then
+        Echo(string.format("Set Hold Buff Rotation to a whole percentage from 0 to %d..!!", MaxProgressPercent), LogPrefix)
+        LogInfo(string.format("%s Set Hold Buff Rotation to a whole percentage from 0 to %d..!!", LogPrefix, MaxProgressPercent))
         return false
     end
 
@@ -1325,25 +1428,25 @@ function PrepareFateFarming()
         return type(value) == "number" and value >= 0 and value <= maximum
     end
 
-    if not inRange(MeleeDist, 30) or not inRange(RangedDist, 30) then
-        Echo(string.format("Set melee and ranged distances between 0 and 30 yalms..!!"), LogPrefix)
-        LogInfo(string.format("%s Set melee and ranged distances between 0 and 30 yalms..!!", LogPrefix))
+    if not inRange(MeleeDist, MaxCombatDistance) or not inRange(RangedDist, MaxCombatDistance) then
+        Echo(string.format("Set melee and ranged distances between 0 and %d yalms..!!", MaxCombatDistance), LogPrefix)
+        LogInfo(string.format("%s Set melee and ranged distances between 0 and %d yalms..!!", LogPrefix, MaxCombatDistance))
         return false
     end
 
-    if not inRange(CompletionToIgnoreFate, 100) or not inRange(CompletionToJoinBossFate, 100) or not inRange(CompletionToJoinSpecialBossFates, 100) then
-        Echo(string.format("Set FATE progress thresholds between 0 and 100..!!"), LogPrefix)
-        LogInfo(string.format("%s Set FATE progress thresholds between 0 and 100..!!", LogPrefix))
+    if not inRange(CompletionToIgnoreFate, MaxProgressPercent) or not inRange(CompletionToJoinBossFate, MaxProgressPercent) or not inRange(CompletionToJoinSpecialBossFates, MaxProgressPercent) then
+        Echo(string.format("Set FATE progress thresholds between 0 and %d..!!", MaxProgressPercent), LogPrefix)
+        LogInfo(string.format("%s Set FATE progress thresholds between 0 and %d..!!", LogPrefix, MaxProgressPercent))
         return false
     end
 
-    if not inRange(MinFateMinutes, 100) then
+    if not inRange(MinFateMinutes, MaxFateMinutes) then
         Echo(string.format("Set a valid minimum FATE duration..!!"), LogPrefix)
         LogInfo(string.format("%s Set a valid minimum FATE duration..!!", LogPrefix))
         return false
     end
 
-    MinTimeLeftToIgnoreFate = MinFateMinutes * 60
+    MinTimeLeftToIgnoreFate = MinFateMinutes * SecondsPerMinute
 
     if not CanStartFarming() then
         return false
@@ -1514,9 +1617,8 @@ function MoveToTargetHitbox()
         return
     end
 
-    local desiredRange = math.max(0.1, GetTargetHitboxRadius() + GetPlayerHitboxRadius() + MaxDistance)
-    local stopTolerance = 0.15
-    if distance <= (desiredRange + stopTolerance) then
+    local desiredRange = math.max(MinimumTargetRange, GetTargetHitboxRadius() + GetPlayerHitboxRadius() + MaxDistance)
+    if distance <= (desiredRange + TargetStopTolerance) then
         return
     end
 
@@ -1526,7 +1628,7 @@ function MoveToTargetHitbox()
     end
 
     local ideal = targetPos + (dir * desiredRange)
-    local newPos = QueryMeshPointOnFloor(ideal.X, ideal.Y, ideal.Z, false, 1.5) or ideal
+    local newPos = QueryMeshPointOnFloor(ideal.X, ideal.Y, ideal.Z, false, TargetFloorSearchRange) or ideal
     MoveToPosition(newPos, false)
 end
 
@@ -1545,7 +1647,7 @@ function IsCollectionsFate(fateName)
 end
 
 function IsBossFate(fate)
-    return fate.IconId == 60722
+    return fate.IconId == BossFateIconId
 end
 
 function IsOtherNpcFate(fateName)
@@ -1795,7 +1897,7 @@ function AcceptFatePrompt()
         return
     end
 
-    local text = GetNodeText("SelectYesno", 1, 2)
+    local text = GetNodeText("SelectYesno", 1, ConfirmationTextNode)
     if text and text:find("The recommended level for this FATE is", 1, true) then
         Execute("/callback SelectYesno true 0")
     end
@@ -1864,7 +1966,7 @@ function DistanceBetweenFlat(pos1, pos2)
 end
 
 function RandomAdjustCoordinates(position, maxDistance)
-    local angle = math.random() * 2 * math.pi
+    local angle = math.random() * HalfTurnsPerCircle * math.pi
     local xAdjust = maxDistance * math.random()
     local zAdjust = maxDistance * math.random()
 
@@ -1949,13 +2051,13 @@ end
 
 function AcceptTeleportOfferLocation(destination)
     if IsAddonReady("_NotificationTelepo") and not IsAddonReady("SelectYesno") then
-        local location = GetNodeText("_NotificationTelepo", 3, 4)
+        local location = GetNodeText("_NotificationTelepo", TeleportLocationNode, TeleportLocationTextNode)
         if location and location ~= "" then
             Execute(string.format("/callback _Notification true 0 16 %s", location))
         Wait(TravelPollSeconds)
 
     if IsAddonReady("SelectYesno") then
-                local text    = GetNodeText("SelectYesno", 1, 2)
+                local text    = GetNodeText("SelectYesno", 1, ConfirmationTextNode)
                 local offered = text and text:match("^Accept Teleport to (.+)%?")
                 if offered and offered:lower() == destination:lower() then
                     Execute("/callback SelectYesno true 0")
@@ -2032,7 +2134,7 @@ function TeleportTo(aetheryteName, zoneId, position)
 end
 
 function TravelToFateShard(name, zoneId, shard, target)
-    local range = DistanceBetweenPositions(shard, target) + 10
+    local range = DistanceBetweenPositions(shard, target) + ShardArrivalTolerance
     return TravelForFate(name, function()
         return IsInZone(zoneId) and DistanceToPosition(target) <= range
     end, Lifestream)
@@ -2063,22 +2165,22 @@ function ChangeInstance()
         return
     end
 
-    if FateTargetDistance() > 10 then
-        LogDebug(string.format("%s Moving within 10 yalms of the aetheryte..!!", LogPrefix))
+    if FateTargetDistance() > InstanceChangeRange then
+        LogDebug(string.format("%s Moving within %d yalms of the aetheryte..!!", LogPrefix, InstanceChangeRange))
         if not (PathfindInProgress() or PathIsRunning()) then
             if Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying then
                 StartFatePath(false, true)
             else
                 StartFatePath(false, false)
             end
-        elseif FateTargetDistance() > 20 and not Svc.Condition[CharacterCondition.mounted] then
+        elseif FateTargetDistance() > AetheryteWaitRange and not Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.mounting
         end
 
         return
     end
 
-    LogDebug(string.format("%s Within 10 yalms of the aetheryte..!!", LogPrefix))
+    LogDebug(string.format("%s Within %d yalms of the aetheryte..!!", LogPrefix, InstanceChangeRange))
     if PathfindInProgress() or PathIsRunning() then
         StopFatePath()
         return
@@ -2161,7 +2263,7 @@ function FlyBackToAetheryte()
 
     Execute("/target aetheryte")
 
-    if Svc.Targets.Target ~= nil and GetTargetName() == "aetheryte" and FateTargetDistance() <= 20 then
+    if Svc.Targets.Target ~= nil and GetTargetName() == "aetheryte" and FateTargetDistance() <= AetheryteWaitRange then
         if PathfindInProgress() or PathIsRunning() then
             StopFatePath()
         end
@@ -2198,16 +2300,16 @@ function MoveToRandomNearbySpot(minDist, maxDist)
         return
     end
 
-    local angle = math.random() * 2 * math.pi
+    local angle = math.random() * HalfTurnsPerCircle * math.pi
     local distance = minDist + math.random() * (maxDist - minDist)
     local dx = math.cos(angle) * distance
     local dz = math.sin(angle) * distance
     local yOffset = 0
     if not HasFlownUpYet then
-        yOffset       = 25 + math.random() * 15
+        yOffset       = InitialClimbHeight + math.random() * IdleHeightVariation
         HasFlownUpYet = true
     else
-        yOffset = (math.random() * 30) - 15
+        yOffset = (math.random() * IdleHeightSpan) - IdleHeightVariation
     end
 
     local targetPos = playerPos + Vector3(dx, yOffset, dz)
@@ -2262,15 +2364,15 @@ function DismountForFate()
 
         local now = os.time()
         if now - LastStuckCheckTime > TravelPollSeconds then
-            if Svc.Condition[CharacterCondition.inFlight] and LastStuckCheckPosition and DistanceToPosition(LastStuckCheckPosition) < 2 then
+            if Svc.Condition[CharacterCondition.inFlight] and LastStuckCheckPosition and DistanceToPosition(LastStuckCheckPosition) < LandingStuckDistance then
                 LogDebug(string.format("%s Unable to dismount here. Moving to another spot..!!", LogPrefix))
                 local position = GetPlayerPosition()
                 if not position then
                     return
                 end
 
-                local random = RandomAdjustCoordinates(position, 10)
-                local nearestFloor = QueryMeshPointOnFloor(random.X, random.Y, random.Z, true, 100)
+                local random = RandomAdjustCoordinates(position, LandingPositionOffset)
+                local nearestFloor = QueryMeshPointOnFloor(random.X, random.Y, random.Z, true, LandingFloorSearchRange)
                 if nearestFloor ~= nil then
                     MoveToPosition(nearestFloor, Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
                     Wait(TravelPollSeconds)
@@ -2292,7 +2394,7 @@ function MiddleOfFateDismount()
     end
 
     if Svc.Targets.Target ~= nil then
-        if FateTargetDistance() > (MaxDistance + GetTargetHitboxRadius() + 5) then
+        if FateTargetDistance() > (MaxDistance + GetTargetHitboxRadius() + DismountMargin) then
             if not (PathfindInProgress() or PathIsRunning()) then
                 LogDebug(string.format("%s Approaching the target before dismounting..!!", LogPrefix))
                 if Svc.Condition[CharacterCondition.inFlight] then
@@ -2370,7 +2472,7 @@ function MoveToFate()
         end
     end
 
-    if DistanceToPosition(CurrentFate.position) < 60 then
+    if DistanceToPosition(CurrentFate.position) < FateTargetingRange then
         if Entity.Target and (Entity.Target.FateId == CurrentFate.fateId or (CurrentFate.npcName and HasTarget(CurrentFate.npcName, false))) then
             LogDebug(string.format("%s Found FATE target, immediate rerouting..!!", LogPrefix))
             Wait(TargetDelay)
@@ -2397,13 +2499,13 @@ function MoveToFate()
     if (PathIsRunning() or PathfindInProgress()) and Svc.Condition[CharacterCondition.mounted] then
         local now = os.time()
         if now - LastStuckCheckTime > StuckCheckSeconds then
-            if LastStuckCheckPosition and DistanceToPosition(LastStuckCheckPosition) < 3 then
+            if LastStuckCheckPosition and DistanceToPosition(LastStuckCheckPosition) < TravelStuckDistance then
                 StopFatePath()
                 Wait(TravelPollSeconds)
                 LogDebug(string.format("%s Moving up to clear an obstacle..!!", LogPrefix))
                 local position = GetPlayerPosition()
                 if position then
-                    MoveToPosition(position + Vector3(0, 10, 0), Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
+                    MoveToPosition(position + Vector3(0, StuckClimbHeight, 0), Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
                 end
             end
 
@@ -2433,10 +2535,10 @@ function MoveToFate()
 
     local nearestFloor = CurrentFate.position
     if not (CurrentFate.isCollectionsFate or CurrentFate.isOtherNpcFate) then
-        nearestFloor = RandomAdjustCoordinates(CurrentFate.position, 10)
+        nearestFloor = RandomAdjustCoordinates(CurrentFate.position, FatePositionOffset)
     end
 
-    if DistanceToPosition(nearestFloor) > 5 then
+    if DistanceToPosition(nearestFloor) > FateArrivalRange then
         if not Svc.Condition[CharacterCondition.mounted] then
             State = CharacterState.mounting
             return
@@ -2472,7 +2574,7 @@ function InteractWithFateNpc()
         return
     end
 
-    if FateTargetDistance() > 5 then
+    if FateTargetDistance() > InteractionRange then
         StartFatePath(false, false)
         return
     end
@@ -2490,7 +2592,7 @@ function InteractWithFateNpc()
 
     local target = Entity.Target
     if target and not Svc.Condition[OccupiedDuringInteraction] then
-        InteractTarget(name, target.EntityId, 5)
+        InteractTarget(name, target.EntityId, InteractionRange)
     end
 end
 
@@ -2518,7 +2620,7 @@ function CollectionsFateTurnIn()
         return
     end
 
-    if FateTargetDistance() > 5 then
+    if FateTargetDistance() > InteractionRange then
         StartFatePath(false, false)
         return
         end
@@ -2542,7 +2644,7 @@ function CollectionsFateTurnIn()
     end
 
     local target = Entity.Target
-    if target and target.EntityId and InteractTarget(CurrentFate.npcName, target.EntityId, 5) then
+    if target and target.EntityId and InteractTarget(CurrentFate.npcName, target.EntityId, InteractionRange) then
         Wait(RetryDelay)
 
         if GetItemCount(item) < count or fate.Progress == 100 then
@@ -2566,7 +2668,7 @@ function SummonChocobo()
     end
 
     if ShouldSummonChocobo and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft then
-        if GetItemCount(4868) > 0 then
+        if GetItemCount(GysahlGreensId) > 0 then
             Execute("/item Gysahl Greens")
             Wait(RetryDelay)
             Execute('/cac "' .. ChocoboStance .. ' stance"')
@@ -2580,17 +2682,17 @@ function SummonChocobo()
 end
 
 function AutoBuyGysahlGreens()
-    if GetItemCount(4868) > 0 then
+    if GetItemCount(GysahlGreensId) > 0 then
         CloseFateShop()
             State = CharacterState.ready
                     return
                 end
 
-    if not IsInZone(129) and not TeleportTo("Limsa Lominsa Lower Decks", 129) then
+    if not IsInZone(LimsaZoneId) and not TeleportTo(LimsaAetheryte, LimsaZoneId) then
         return
             end
 
-    VisitFateShop("Bango Zango", GreensPosition, "Shop", "Gysahl Greens", 5, 99)
+    VisitFateShop("Bango Zango", GreensPosition, "Shop", "Gysahl Greens", GreensShopIndex, SupplyPurchaseQuantity)
 end
 
 function GetTargetHitboxRadius()
@@ -2919,7 +3021,7 @@ function DoFate()
     elseif IsFateActive(CurrentFate.fateObject) and CurrentFate.fateObject.Progress ~= 100 and InActiveFate() and CurrentFate.fateObject.MaxLevel and CurrentFate.fateObject.MaxLevel < Player.Job.Level and not Player.IsLevelSynced then
         Execute("/lsync")
         Wait(ActionDelay)
-    elseif IsFateActive(CurrentFate.fateObject) and not InActiveFate() and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100 and (DistanceToPosition(CurrentFate.position) < CurrentFate.fateObject.Radius + 10) and not Svc.Condition[CharacterCondition.mounted] and not (PathIsRunning() or PathfindInProgress()) then
+    elseif IsFateActive(CurrentFate.fateObject) and not InActiveFate() and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100 and (DistanceToPosition(CurrentFate.position) < CurrentFate.fateObject.Radius + FateReentryMargin) and not Svc.Condition[CharacterCondition.mounted] and not (PathIsRunning() or PathfindInProgress()) then
         StopFatePath()
         Wait(TravelPollSeconds)
         LogDebug(string.format("%s Returning to the FATE area..!!", LogPrefix))
@@ -2982,8 +3084,8 @@ function DoFate()
             if not ForlornMarked then
                 Execute("/enemysign attack1")
                 if EchoLevel == "all" then
-                    Echo(string.format("Found Forlorn! <se.3>..!!"), LogPrefix)
-                    LogInfo(string.format("%s Found Forlorn! <se.3>..!!", LogPrefix))
+                    Echo(string.format("Found Forlorn! %s..!!", AlertSound), LogPrefix)
+                    LogInfo(string.format("%s Found Forlorn! %s..!!", LogPrefix, AlertSound))
                 end
 
                 ForlornMarked = true
@@ -3089,17 +3191,17 @@ function Ready()
     FoodCheck()
     PotionCheck()
 
-    local shouldWaitForBonusBuff = WaitIfBonusBuff and (HasStatusId(1288) or HasStatusId(1289))
+    local shouldWaitForBonusBuff = WaitIfBonusBuff and (HasStatusId(FateBonusStatusId) or HasStatusId(AlternateFateBonusStatusId))
     local needsRepair = Inventory.GetItemsInNeedOfRepairs(RemainingDurabilityToRepair)
     local spiritbonded = Inventory.GetSpiritbondedItems()
     if not GemAnnouncementLock and (EchoLevel == "all" or EchoLevel == "gems") then
         GemAnnouncementLock = true
         if BicolorGemCount >= GemThreshold then
-            Echo(string.format("You're almost capped with %s/1500 gems! <se.3>..!!", tostring(BicolorGemCount)), LogPrefix)
-            LogInfo(string.format("%s You're almost capped with %s/1500 gems! <se.3>..!!", LogPrefix, tostring(BicolorGemCount)))
+            Echo(string.format("You're almost capped with %s/%d gems! %s..!!", tostring(BicolorGemCount), GemstoneCap, AlertSound), LogPrefix)
+            LogInfo(string.format("%s You're almost capped with %s/%d gems! %s..!!", LogPrefix, tostring(BicolorGemCount), GemstoneCap, AlertSound))
         else
-            Echo(string.format("Gems: %s/1500..!!", tostring(BicolorGemCount)), LogPrefix)
-            LogInfo(string.format("%s Gems: %s/1500..!!", LogPrefix, tostring(BicolorGemCount)))
+            Echo(string.format("Gems: %s/%d..!!", tostring(BicolorGemCount), GemstoneCap), LogPrefix)
+            LogInfo(string.format("%s Gems: %s/%d..!!", LogPrefix, tostring(BicolorGemCount), GemstoneCap))
         end
     end
 
@@ -3108,7 +3210,7 @@ function Ready()
         return
     end
 
-    if RemainingDurabilityToRepair > 0 and needsRepair.Count > 0 and (not shouldWaitForBonusBuff or (SelfRepair and GetItemCount(33916) > 0)) then
+    if RemainingDurabilityToRepair > 0 and needsRepair.Count > 0 and (not shouldWaitForBonusBuff or (SelfRepair and GetItemCount(DarkMatterId) > 0)) then
         State = CharacterState.repair
         return
     end
@@ -3141,7 +3243,7 @@ function Ready()
         return
     end
 
-    if ShouldSummonChocobo and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft and (GetItemCount(4868) > 0 or (not shouldWaitForBonusBuff and ShouldAutoBuyGysahlGreens)) then
+    if ShouldSummonChocobo and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft and (GetItemCount(GysahlGreensId) > 0 or (not shouldWaitForBonusBuff and ShouldAutoBuyGysahlGreens)) then
         State = CharacterState.summonChocobo
         return
     end
@@ -3167,13 +3269,13 @@ function Ready()
             return
         end
 
-        if DownTimeWaitAtNearestAetheryte and (Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" or FateTargetDistance() > 20) then
+        if DownTimeWaitAtNearestAetheryte and (Svc.Targets.Target == nil or GetTargetName() ~= "aetheryte" or FateTargetDistance() > AetheryteWaitRange) then
             State = CharacterState.flyBackToAetheryte
             return
         end
 
         if MoveToRandomSpot then
-            MoveToRandomNearbySpot(50, 75)
+            MoveToRandomNearbySpot(MinIdleDistance, MaxIdleDistance)
             Wait(IdleDelay)
         end
 
@@ -3221,7 +3323,7 @@ function HandleDeath()
                 end
             end
 
-            if IsAddonReady("SelectYesno") and (GetNodeText("SelectYesno", 1, 2) or ""):find("Return to", 1, true) then
+            if IsAddonReady("SelectYesno") and (GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""):find("Return to", 1, true) then
                 Execute("/callback SelectYesno true 0")
                 Wait(TargetDelay)
             end
@@ -3249,7 +3351,7 @@ function VisitFateShop(name, position, addon, item, index, quantity)
             return
         end
 
-        if DistanceToPosition(position) > 5 then
+        if DistanceToPosition(position) > InteractionRange then
             MoveToPosition(position, false)
             return
         end
@@ -3267,7 +3369,7 @@ function VisitFateShop(name, position, addon, item, index, quantity)
 
         ShopSession = { name = name, id = target.EntityId, addon = addon }
 
-        if not InteractTarget(name, target.EntityId, 5) then
+        if not InteractTarget(name, target.EntityId, InteractionRange) then
             ShopSession = nil
         end
 
@@ -3280,7 +3382,7 @@ function VisitFateShop(name, position, addon, item, index, quantity)
     end
 
     if IsAddonReady("SelectYesno") then
-        local text = GetNodeText("SelectYesno", 1, 2) or ""
+        local text = GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""
         if session.requested and not session.confirmed and text:lower():find(item:lower(), 1, true) then
             session.confirmed = true
             Execute("/callback SelectYesno true 0")
@@ -3322,7 +3424,7 @@ function ExecuteBicolorExchange()
         end
 
     local shard = shop.miniAethernet
-    if shard and DistanceToPosition(shop.position) > DistanceBetweenPositions(shard.position, shop.position) + 10 then
+    if shard and DistanceToPosition(shop.position) > DistanceBetweenPositions(shard.position, shop.position) + ShardArrivalTolerance then
         if not TravelToFateShard(shard.name, shop.zoneId, shard.position, shop.position) then
             return
         end
@@ -3339,9 +3441,9 @@ function ProcessRetainers()
             return
         end
 
-        if Svc.ClientState.TerritoryType ~=  129 then
+        if Svc.ClientState.TerritoryType ~=  LimsaZoneId then
             StopFatePath()
-            TeleportTo("Limsa Lominsa Lower Decks", 129)
+            TeleportTo(LimsaAetheryte, LimsaZoneId)
             return
         end
 
@@ -3391,7 +3493,7 @@ end
 function AtCompanyOfficer()
     for _, name in ipairs(CompanyOfficers) do
         local officer = Entity.GetEntityByName(name)
-        if officer and officer.Position and DistanceToPosition(officer.Position) <= 10 then
+        if officer and officer.Position and DistanceToPosition(officer.Position) <= CompanyOfficerRange then
             return true
         end
     end
@@ -3446,7 +3548,7 @@ function RepairFateGear()
         return
     end
 
-    if SelfRepair and GetItemCount(33916) > 0 then
+    if SelfRepair and GetItemCount(DarkMatterId) > 0 then
         CloseFateShop()
 
         if Svc.Condition[CharacterCondition.mounted] then
@@ -3466,20 +3568,20 @@ function RepairFateGear()
         return
     end
 
-    if not IsInZone(129) and not TeleportTo("Limsa Lominsa Lower Decks", 129) then
+    if not IsInZone(LimsaZoneId) and not TeleportTo(LimsaAetheryte, LimsaZoneId) then
         return
     end
 
     local buy      = SelfRepair and ShouldAutoBuyDarkMatter
     local position = buy and DarkMatterPosition or MenderPosition
-    if DistanceToPosition(position) > DistanceBetweenPositions(HawkersPosition, position) + 10 then
-        if not TravelToFateShard("Hawkers' Alley", 129, HawkersPosition, position) then
+    if DistanceToPosition(position) > DistanceBetweenPositions(HawkersPosition, position) + ShardArrivalTolerance then
+        if not TravelToFateShard(HawkersShard, LimsaZoneId, HawkersPosition, position) then
             return
     end
 end
 
     if buy then
-        VisitFateShop("Unsynrael", position, "Shop", "Dark Matter", 40, 99)
+        VisitFateShop("Unsynrael", position, "Shop", "Dark Matter", DarkMatterShopIndex, SupplyPurchaseQuantity)
         else
         VisitFateShop("Alistair", position, "Repair", "repair")
     end
@@ -3508,14 +3610,14 @@ end
 
 function FoodCheck()
     local name = SettingText(Food)
-    if name ~= "" and not HasStatusId(48) then
+    if name ~= "" and not HasStatusId(FoodStatusId) then
         Execute(string.format("/item %s", name))
     end
 end
 
 function PotionCheck()
     local name = SettingText(Potion)
-    if name ~= "" and not HasStatusId(49) then
+    if name ~= "" and not HasStatusId(PotionStatusId) then
         Execute(string.format("/item %s", name))
     end
 end
@@ -3566,17 +3668,6 @@ CharacterState = {
     gcTurnIn                = GrandCompanyTurnIn,
     summonChocobo           = SummonChocobo,
     autoBuyGysahlGreens     = AutoBuyGysahlGreens
-}
-
-FateState = {
-    None      = 0,
-    Preparing = 1,
-    Waiting   = 2,
-    Spawning  = 3,
-    Running   = 4,
-    Ending    = 5,
-    Ended     = 6,
-    Failed    = 7
 }
 
 ----------------
@@ -3720,7 +3811,7 @@ function RunFateFarming()
             end
         end
 
-        BicolorGemCount = GetItemCount(26807)
+        BicolorGemCount = GetItemCount(BicolorGemstoneId)
 
         if WaitingForFateRewards ~= nil then
             local state = WaitingForFateRewards.fateObject and WaitingForFateRewards.fateObject.State or nil
