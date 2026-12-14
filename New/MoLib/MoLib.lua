@@ -1007,6 +1007,24 @@ end
 
 --------------------------------------------------------------------
 
+--- Restores settings changed by the caller and retains failed restores
+--- @param previous table      original values keyed by setting name
+--- @return boolean success    true if every changed setting was restored
+function AutoDutyRestoreSettings(previous)
+    for key, value in pairs(previous) do
+        AutoDutySetConfig(key, value)
+        if AutoDutyGetConfig(key) == value then
+            previous[key] = nil
+        end
+    end
+
+    local success = next(previous) == nil
+    LogDebug(string.format("[MoLib] AutoDutyRestoreSettings: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --- Starts an AutoDuty run with the specified territory and parameters
 --- @param territoryType number    the territory ID to run
 --- @param loops number            the number of loops to run
