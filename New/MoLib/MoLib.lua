@@ -1152,6 +1152,39 @@ end
 
 --------------------------------------------------------------------
 
+--- Lists the default AutoHook fishing preset first, followed by custom presets in their original order
+--- @return string[]|nil names    exact names including duplicates or nil if the list cannot be read in full
+function AutoHookGetPresetNames()
+    local presets = AutoHookGetFishingPresets()
+    local default = presets and presets.DefaultPreset
+    local custom  = presets and presets.CustomPresets
+    if not default or type(default.PresetName) ~= "string" or not custom or not luanet or not luanet.each then
+        LogDebug("[MoLib] AutoHookGetPresetNames: fishing presets unavailable")
+        return nil
+    end
+
+    local names = { default.PresetName }
+
+    for preset in luanet.each(custom) do
+        if not preset or type(preset.PresetName) ~= "string" then
+            LogDebug("[MoLib] AutoHookGetPresetNames: custom preset unavailable")
+            return nil
+        end
+
+        table.insert(names, preset.PresetName)
+    end
+
+    if custom.Count and #names - 1 ~= custom.Count then
+        LogDebug("[MoLib] AutoHookGetPresetNames: incomplete preset list")
+        return nil
+    end
+
+    LogDebug(string.format("[MoLib] AutoHookGetPresetNames: names -> %d", #names))
+    return names
+end
+
+--------------------------------------------------------------------
+
 --- Reads the selected fishing preset from the loaded AutoHook configuration
 --- @return string|nil name    preset name, an empty string if none is selected or nil if the selection cannot be read
 function AutoHookGetSelectedPreset()
@@ -1189,33 +1222,18 @@ function AutoHookCountPresets(name)
         return nil
     end
 
-    local presets = AutoHookGetFishingPresets()
-    local default = presets and presets.DefaultPreset
-    local custom  = presets and presets.CustomPresets
-    if not default or type(default.PresetName) ~= "string" or not custom or not luanet or not luanet.each then
+    local names = AutoHookGetPresetNames()
+    if not names then
         LogDebug("[MoLib] AutoHookCountPresets: fishing presets unavailable")
         return nil
     end
 
-    local seen  = 0
-    local count = default.PresetName == name and 1 or 0
+    local count = 0
 
-    for preset in luanet.each(custom) do
-        if not preset or type(preset.PresetName) ~= "string" then
-            LogDebug("[MoLib] AutoHookCountPresets: custom preset unavailable")
-            return nil
-        end
-
-        seen = seen + 1
-
-        if preset.PresetName == name then
+    for _, presetName in ipairs(names) do
+        if presetName == name then
             count = count + 1
         end
-    end
-
-    if custom.Count and seen ~= custom.Count then
-        LogDebug("[MoLib] AutoHookCountPresets: incomplete preset list")
-        return nil
     end
 
     LogDebug(string.format("[MoLib] AutoHookCountPresets: matches -> %d", count))
