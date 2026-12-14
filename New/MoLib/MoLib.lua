@@ -1128,6 +1128,39 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the selected fishing preset from the loaded AutoHook configuration
+--- @return string|nil name    preset name, an empty string if none is selected or nil if the selection cannot be read
+function AutoHookGetSelectedPreset()
+    local configType = GetLoadedPluginType("AutoHook", "AutoHook.Presets.Config.Configuration")
+    --- @cast configType +{ GetProperty: function }
+    local property   = configType and configType:GetProperty("C")
+    local config     = property and property.CanRead and property.GetMethod and property.GetMethod.IsStatic and property:GetValue(nil)
+    --- @type { SelectedGuid: string, SelectedPreset: { PresetName: string }|nil }|nil
+    local presets    = config and config.HookPresets
+    local selected   = presets and presets.SelectedGuid
+    if not presets or type(selected) ~= "string" then
+        LogDebug("[MoLib] AutoHookGetSelectedPreset: selection unavailable")
+        return nil
+    end
+
+    if selected == "" then
+        LogDebug("[MoLib] AutoHookGetSelectedPreset: selected -> none")
+        return ""
+    end
+
+    local preset = presets.SelectedPreset
+    local name   = preset and preset.PresetName
+    if type(name) ~= "string" or not name:find("%S") then
+        LogDebug("[MoLib] AutoHookGetSelectedPreset: selected preset unavailable")
+        return nil
+    end
+
+    LogDebug(string.format("[MoLib] AutoHookGetSelectedPreset: selected -> %s", name))
+    return name
+end
+
+--------------------------------------------------------------------
+
 --- Reads whether AutoHook is enabled
 --- @return boolean|nil enabled    true when enabled, false when disabled or nil if the state is unavailable
 function AutoHookIsEnabled()
