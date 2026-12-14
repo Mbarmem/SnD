@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Cosmic Exploration - Fish and craft for missions in Sinus Ardorum
 plugin_dependencies:
 - Artisan
@@ -384,52 +384,6 @@ end
 --    Mission    --
 -------------------
 
-function ReadHookPreset()
-    local directory = Svc and Svc.PluginInterface and Svc.PluginInterface.ConfigDirectory
-    if not directory or not directory.Parent or not io or not io.open then
-        return nil
-    end
-
-    local file = io.open(tostring(directory.Parent.FullName) .. "/AutoHook.json", "r")
-    if not file then
-        return nil
-    end
-
-    local presets = {}
-    local name
-    local selected
-    local matches = 0
-    for line in file:lines() do
-        local preset = line:match('"PresetName"%s*:%s*"([^"]*)"')
-        if preset then
-            name = preset
-        end
-
-        local id = line:match('"UniqueId"%s*:%s*"([^"]+)"')
-        if name and id then
-            presets[id] = name
-            if name == Preset then
-                matches = matches + 1
-            end
-
-            name = nil
-        end
-
-        selected = line:match('"SelectedGuid"%s*:%s*"([^"]*)"')
-        if selected then
-            break
-        end
-    end
-
-    file:close()
-
-    if matches ~= 1 or not selected then
-        return nil
-    end
-
-    return selected == "" and "" or presets[selected]
-end
-
 function SelectMission()
     StartingWeather = GetWeatherType()
     Mission         = Missions[StartingWeather]
@@ -448,8 +402,8 @@ function SelectMission()
 
     Preset = Mission.preset
     if Preset ~= "" then
-        PreviousPreset = ReadHookPreset()
-        if not PreviousPreset then
+        PreviousPreset = AutoHookGetSelectedPreset()
+        if PreviousPreset == nil or AutoHookCountPresets(Preset) ~= 1 then
             Echo(string.format("Check the AutoHook preset %s and your previous selection..!!", Preset), LogPrefix)
             LogInfo(string.format("%s Check the AutoHook preset %s and your previous selection..!!", LogPrefix, Preset))
             return false
@@ -691,9 +645,10 @@ end
 function RunHybridFishing()
     local missingIce     = type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function"
     local missingFishing = type(AutoHookIsEnabled) ~= "function" or type(AutoHookStartFishing) ~= "function" or type(ArtisanIsIdle) ~= "function"
+    local missingPresets = type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookCountPresets) ~= "function"
     local missingTravel  = type(TravelWithRetry) ~= "function" or type(IsOutsideDuty) ~= "function" or type(WaitUntil) ~= "function"
     local missingJobs    = type(GetClassJobId) ~= "function" or type(SwitchJob) ~= "function"
-    if missingIce or missingFishing or missingTravel or missingJobs then
+    if missingIce or missingFishing or missingPresets or missingTravel or missingJobs then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
