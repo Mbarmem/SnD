@@ -1200,6 +1200,32 @@ end
 
 --------------------------------------------------------------------
 
+--- Requests BossMod AI and waits for confirmation
+--- @param enabled boolean     desired AI state
+--- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check
+--- @return boolean success    true when confirmed, false otherwise
+--- @overload fun(enabled: boolean): boolean
+function BossModEnableAI(enabled, timeout)
+    local current = BossModIsAIEnabled()
+    if current == nil or type(enabled) ~= "boolean" then
+        return false
+    end
+
+    if current == enabled or (timeout or 3) <= 0 then
+        return current == enabled
+    end
+
+    if BossModAIConfig("Enabled", enabled) == nil and BossModIsAIEnabled() ~= enabled then
+        Execute(enabled and "/vbmai on" or "/vbmai off")
+    end
+
+    local success = WaitUntil(function() return BossModIsAIEnabled() == enabled end, timeout or 3, 0.1)
+    LogDebug(string.format("[MoLib] BossModEnableAI: %s -> %s", tostring(enabled), tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --- Reads or writes a boolean AI setting using the configuration gate shared by both BossMod versions
 --- @param field string            AIConfig field name
 --- @param value boolean?          [optional] value to write, nil reads the current setting
