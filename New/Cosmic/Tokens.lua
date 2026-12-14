@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
@@ -54,7 +54,7 @@ LimitConfig   = Config.Get("Cosmic Credits Limit")
 FailedConfig  = Config.Get("Report Failed Missions")
 Ex4TimeConfig = Config.Get("EX+ 4hr Timed Missions")
 Ex2TimeConfig = Config.Get("EX+ 2hr Timed Missions")
-LogPrefix     = "[CosmicTokens]"
+LogPrefix     = "[Tokens]"
 
 ----------------------------
 --    State Management    --
@@ -67,6 +67,7 @@ ReleaseReported = false
 MenuOwned       = false
 VendorId        = nil
 VendorName      = nil
+VendorFailures  = 0
 TargetOwned     = false
 StartZone       = nil
 ActiveZone      = nil
@@ -118,6 +119,17 @@ SpotRadius      = 3
 MinRadius       = 0.5
 TargetAttempts  = 20
 MaxCredits      = 10000
+VendorAttempts  = 3
+CreditMenuSteps = 2
+InvalidEntityId = 0xE0000000
+
+---------------
+--    Hub    --
+---------------
+
+BellName        = "Summoning Bell"
+HubNames        = { BellName, "Scanningway", "Kaede" }
+CreditNodePath  = { 1, 15, 17, 3 }
 
 --------------------
 --    Job Keys    --
@@ -140,6 +152,9 @@ JobKeys = {
 --------------------
 --    Missions    --
 --------------------
+
+Ex4Hours = 4
+Ex2Hours = 2
 
 DefaultEx4 = {
     [0]  = {"ARM"},
@@ -267,7 +282,7 @@ end
 
 function ReadyForWork()
     local dialogue = IsAddonReady("SelectString") or IsAddonReady("SelectYesno") or IsAddonReady("Talk")
-    return InSector() and IsPlayerAvailable() and Player.Job ~= nil and not IsPlayerCasting() and not MissionOpen() and not PathIsRunning() and not PathfindInProgress() and not dialogue
+    return InSector() and IsPlayerAvailable() and Player and Player.Job ~= nil and not IsPlayerCasting() and not MissionOpen() and not PathIsRunning() and not PathfindInProgress() and not dialogue
 end
 
 function NormalizeJobText(job)
@@ -275,7 +290,7 @@ function NormalizeJobText(job)
 end
 
 function LoadJobData()
-    local sheet = Excel and Excel.GetSheet("ClassJob")
+    local sheet = Excel and Excel.GetSheet and Excel.GetSheet("ClassJob")
     for id, key in pairs(JobKeys) do
         local row  = sheet and sheet:GetRow(id)
         local name = NormalizeJobText(row and row.Name)
@@ -382,10 +397,15 @@ function GetRandomSpotAround()
     return { X = center.X + math.cos(angle) * distance, Y = center.Y, Z = center.Z + math.sin(angle) * distance }
 end
 
-function MoveNear(position, range, destination)
+function MoveNear(position, range, destination, retrying)
     if not ReadyForWork() or IceIsRunning() ~= false or not position or not MoveTo(position.X, position.Y, position.Z, range, false) then
-        Echo(string.format("Could not reach %s..!!", destination), LogPrefix)
-        LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, destination))
+        if retrying then
+            LogDebug(string.format("%s Could not reach %s. Retrying approach (%d/%d)..!!", LogPrefix, destination, VendorFailures + 1, VendorAttempts))
+        else
+            Echo(string.format("Could not reach %s..!!", destination), LogPrefix)
+            LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, destination))
+        end
+
         return false
     end
 
@@ -393,8 +413,13 @@ function MoveNear(position, range, destination)
         return not PathIsRunning() and not PathfindInProgress()
     end, MovementTimeout, FastPollDelay)
     if not stopped or not InSector() or GetDistanceToPoint(position.X, position.Y, position.Z) > range then
-        Echo(string.format("Could not confirm arrival at %s..!!", destination), LogPrefix)
-        LogInfo(string.format("%s Could not confirm arrival at %s..!!", LogPrefix, destination))
+        if retrying then
+            LogDebug(string.format("%s Could not confirm arrival at %s. Retrying approach (%d/%d)..!!", LogPrefix, destination, VendorFailures + 1, VendorAttempts))
+        else
+            Echo(string.format("Could not confirm arrival at %s..!!", destination), LogPrefix)
+            LogInfo(string.format("%s Could not confirm arrival at %s..!!", LogPrefix, destination))
+        end
+
         return false
     end
 
@@ -402,10 +427,10 @@ function MoveNear(position, range, destination)
 end
 
 function PrePositionAtBell()
-    BellPosition = HubPosition("Summoning Bell", BellSearchRange) or BellPosition
+    BellPosition = HubPosition(BellName, BellSearchRange) or BellPosition
     if not BellPosition then
-        Echo(string.format("Could not locate the Summoning Bell in %s..!!", ActiveZone.display), LogPrefix)
-        LogInfo(string.format("%s Could not locate the Summoning Bell in %s..!!", LogPrefix, ActiveZone.display))
+        Echo(string.format("Could not locate the %s in %s..!!", BellName, ActiveZone.display), LogPrefix)
+        LogInfo(string.format("%s Could not locate the %s in %s..!!", LogPrefix, BellName, ActiveZone.display))
         return false
     end
 
@@ -413,7 +438,7 @@ function PrePositionAtBell()
         return true
     end
 
-    return MoveNear(BellPosition, MoveRange, "the Summoning Bell")
+    return MoveNear(BellPosition, MoveRange, BellName)
 end
 
 ----------------
@@ -426,7 +451,7 @@ function CurrentTimedJob()
     end
 
     local hour     = GetEorzeaTime()
-    local duration = Ex4TimeConfig and 4 or 2
+    local duration = Ex4TimeConfig and Ex4Hours or Ex2Hours
     local schedule = Ex4TimeConfig and ActiveZone.ex4 or ActiveZone.ex2
     local choices  = schedule[math.floor(hour / duration) * duration]
     if not choices then
@@ -588,7 +613,7 @@ function ReadCredits()
         return nil
     end
 
-    local text = GetNodeText("WKSHud", 1, 15, 17, 3):match("^%s*(.-)%s*$")
+    local text = (GetNodeText("WKSHud", table.unpack(CreditNodePath)) or ""):match("^%s*(.-)%s*$")
     if not text:match("^%d+$") and not text:match("^%d%d?,%d%d%d$") then
         return nil
     end
@@ -660,42 +685,52 @@ function ReadyForCredit(balance)
     return InSector() and not MissionOpen() and not IsAddonReady("SelectYesno") and IceIsRunning() == false and ReadCredits() == balance
 end
 
-function ApproachVendor()
+function ApproachVendor(retrying)
     if BellPosition and GetDistanceToPoint(BellPosition.X, BellPosition.Y, BellPosition.Z) > ReturnRange then
-        LogInfo(string.format("%s Using Stellar Return..!!", LogPrefix))
+        LogDebug(string.format("%s Using Stellar Return..!!", LogPrefix))
         ExecuteAction(CharacterAction.Actions.stellarReturn)
 
         local arrived = WaitForTeleport(LoadTimeout, function()
             return InSector() and GetDistanceToPoint(BellPosition.X, BellPosition.Y, BellPosition.Z) <= ReturnRange
         end)
         if not arrived then
-            Echo(string.format("Could not confirm Stellar Return to the %s hub..!!", ActiveZone.display), LogPrefix)
-            LogInfo(string.format("%s Could not confirm Stellar Return to the %s hub..!!", LogPrefix, ActiveZone.display))
+            if retrying then
+                LogDebug(string.format("%s Could not confirm Stellar Return to the %s hub. Retrying approach (%d/%d)..!!", LogPrefix, ActiveZone.display, VendorFailures + 1, VendorAttempts))
+            else
+                Echo(string.format("Could not confirm Stellar Return to the %s hub..!!", ActiveZone.display), LogPrefix)
+                LogInfo(string.format("%s Could not confirm Stellar Return to the %s hub..!!", LogPrefix, ActiveZone.display))
+            end
+
             return false
         end
     end
 
     local position = HubPosition(VendorName, HubSearchRange)
     if not position then
-        Echo(string.format("Could not locate %s in %s..!!", VendorName, ActiveZone.display), LogPrefix)
-        LogInfo(string.format("%s Could not locate %s in %s..!!", LogPrefix, VendorName, ActiveZone.display))
+        if retrying then
+            LogDebug(string.format("%s Could not locate %s in %s. Retrying approach (%d/%d)..!!", LogPrefix, VendorName, ActiveZone.display, VendorFailures + 1, VendorAttempts))
+        else
+            Echo(string.format("Could not locate %s in %s..!!", VendorName, ActiveZone.display), LogPrefix)
+            LogInfo(string.format("%s Could not locate %s in %s..!!", LogPrefix, VendorName, ActiveZone.display))
+        end
+
         return false
     end
 
     SpotPos = { position }
-    for _, name in ipairs({"Summoning Bell", "Scanningway", "Kaede"}) do
+    for _, name in ipairs(HubNames) do
         local spot = HubPosition(name, HubSearchRange)
         if spot then
             table.insert(SpotPos, spot)
         end
     end
 
-    return MoveNear(position, VendorRange, VendorName)
+    return MoveNear(position, VendorRange, VendorName, retrying)
 end
 
 function SelectCreditMenus(balance)
     local point = Entity.GetEntityByName(VendorName)
-    if not point or point.Name ~= VendorName or not point.EntityId or point.EntityId == 0 or point.EntityId == 0xE0000000 then
+    if not point or point.Name ~= VendorName or not point.EntityId or point.EntityId == 0 or point.EntityId == InvalidEntityId then
         Echo(string.format("Could not identify %s..!!", VendorName), LogPrefix)
         LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, VendorName))
         return false
@@ -720,7 +755,7 @@ function SelectCreditMenus(balance)
     end
 
     local previous
-    for step = 1, 2 do
+    for step = 1, CreditMenuSteps do
         local current
         local ready = WaitUntil(function()
             current = ReadCreditMenu()
@@ -771,7 +806,14 @@ function ExchangeCredits(balance)
     end
 
     VendorName = tostring(VendorName)
-    if not ApproachVendor() then
+
+    if not ApproachVendor(VendorFailures + 1 < VendorAttempts) then
+        VendorFailures = VendorFailures + 1
+
+        if VendorFailures >= VendorAttempts then
+            return false
+        end
+
         Wait(RetryDelay)
         return true
     end
@@ -792,6 +834,7 @@ function ExchangeCredits(balance)
         return false
     end
 
+    VendorFailures = 0
     ReleaseVendor()
 
     if not ReadyForWork() or IceIsRunning() ~= false then
