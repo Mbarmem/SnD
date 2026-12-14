@@ -1341,6 +1341,29 @@ end
 
 --------------------------------------------------------------------
 
+--=====================--
+--    BossModReborn    --
+--=====================--
+
+--- Checks for active BossModReborn AI including when standing still
+--- @return boolean|nil enabled    true if following, false when idle, nil if unavailable
+function BossModRebornIsAIEnabled()
+    local manager  = GetLoadedPluginType("BossModReborn", "BossMod.AI.AIManager")
+    local instance = manager and manager:GetField("Instance")
+    local behavior = manager and manager:GetField("Beh")
+    local current  = instance and instance:GetValue(nil)
+    if not current or not behavior then
+        LogDebug("[MoLib] BossModRebornIsAIEnabled: manager unavailable")
+        return nil
+    end
+
+    local enabled = behavior:GetValue(current) ~= nil
+    LogDebug(string.format("[MoLib] BossModRebornIsAIEnabled: %s", tostring(enabled)))
+    return enabled
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
