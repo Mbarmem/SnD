@@ -3950,6 +3950,33 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the completion flag for the current territory from the duty service
+--- @return boolean|nil complete    true on a clear, false while incomplete, nil when unreadable
+function DFIsDutyComplete()
+    local service = Svc.DutyState
+    local enum    = luanet and luanet.import_type and luanet.import_type("System.Enum")
+    local flags   = enum and luanet.import_type("System.Reflection.BindingFlags")
+    if not service or not enum or not flags then
+        LogDebug("[MoLib] DFIsDutyComplete: duty service unavailable")
+        return nil
+    end
+
+    local instance = enum.Parse(luanet.ctype(flags), "Instance,Public,NonPublic")
+    local field    = service:GetType():GetField("dutyStateService", instance)
+    local state    = field and field:GetValue(service) or service
+    local property = state:GetType():GetProperty("CompletedThisTerritory", instance)
+    if not property then
+        LogDebug("[MoLib] DFIsDutyComplete: completion flag unavailable")
+        return nil
+    end
+
+    local complete = property:GetValue(state)
+    LogDebug(string.format("[MoLib] DFIsDutyComplete: %s", tostring(complete)))
+    return complete
+end
+
+--------------------------------------------------------------------
+
 --- Queues a duty through Duty Finder
 --- @param dutyId number    the ContentFinderCondition ID
 --- @return boolean sent    true if the queue command was sent
