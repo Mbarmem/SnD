@@ -49,12 +49,12 @@ configs:
 --    General    --
 -------------------
 
-JobsConfig      = Config.Get("Jobs")
-LimitConfig     = Config.Get("Cosmic Credits Limit")
-FailedConfig    = Config.Get("Report Failed Missions")
-Ex4TimeConfig   = Config.Get("EX+ 4hr Timed Missions")
-Ex2TimeConfig   = Config.Get("EX+ 2hr Timed Missions")
-LogPrefix       = "[CosmicTokens]"
+JobsConfig    = Config.Get("Jobs")
+LimitConfig   = Config.Get("Cosmic Credits Limit")
+FailedConfig  = Config.Get("Report Failed Missions")
+Ex4TimeConfig = Config.Get("EX+ 4hr Timed Missions")
+Ex2TimeConfig = Config.Get("EX+ 2hr Timed Missions")
+LogPrefix     = "[CosmicTokens]"
 
 ----------------------------
 --    State Management    --
@@ -69,14 +69,14 @@ VendorId        = nil
 VendorName      = nil
 TargetOwned     = false
 StartZone       = nil
-ActiveZone           = nil
+ActiveZone      = nil
 BellPosition    = nil
 Positioned      = false
-SpotPos              = {}
-LastSpotIndex        = nil
-LastTokenCount       = nil
+SpotPos         = {}
+LastSpotIndex   = nil
+LastTokenCount  = nil
 JobNames        = {}
-Jobs          = {}
+Jobs            = {}
 JobIndex        = 0
 IdleSince       = nil
 MissionSince    = nil
@@ -114,8 +114,8 @@ BellRange       = 6
 MoveRange       = 3
 VendorRange     = 5
 ReturnRange     = 75
-SpotRadius           = 3
-MinRadius            = 0.5
+SpotRadius      = 3
+MinRadius       = 0.5
 TargetAttempts  = 20
 MaxCredits      = 10000
 
