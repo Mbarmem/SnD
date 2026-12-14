@@ -2389,17 +2389,17 @@ end
 --------------------------------------------------------------------
 
 --- Initiates pathfinding and movement to the specified 3D coordinates using vnavmesh
---- @param x number        X coordinate
---- @param y number        Y coordinate
---- @param z number        Z coordinate
---- @param fly boolean?    [optional] whether to enable flying movement (default false)
---- @return nil
---- @overload fun(x: number, y: number, z: number): nil
+--- @param x number         X coordinate
+--- @param y number         Y coordinate
+--- @param z number         Z coordinate
+--- @param fly boolean?     [optional] whether to enable flying movement (default false)
+--- @return boolean sent    true if vnavmesh accepted the request, false otherwise
+--- @overload fun(x: number, y: number, z: number): boolean
 function PathfindAndMoveTo(x, y, z, fly)
     fly               = fly or false
     local destination = Vector3(x, y, z)
     LogDebug(string.format("[MoLib] PathfindAndMoveTo: destination = %s, Fly = %s", tostring(destination), tostring(fly)))
-    IPC.vnavmesh.PathfindAndMoveTo(destination, fly)
+    return IPC.vnavmesh.PathfindAndMoveTo(destination, fly) == true
 end
 
 --------------------------------------------------------------------
