@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Chocobo Racing - A barebones script for weeklies
 plugin_dependencies:
 - SkipCutscene
@@ -349,8 +349,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("Chocobo Racing script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s Chocobo Racing script completed successfully..!!", LogPrefix))
+    Echo(string.format("ChocoboRacing script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s ChocoboRacing script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
