@@ -1153,6 +1153,29 @@ end
 
 --------------------------------------------------------------------
 
+--- Starts pending ventures at a retainer list opened by the caller and confirms completion
+--- @param timeout number?     [optional] seconds for the entire visit (default 300), nonpositive values fail
+--- @return boolean success    true after processing and leaving the bell, false on failure
+--- @overload fun(): boolean
+function ARProcessAtBell(timeout)
+    timeout        = timeout or 300
+    local deadline = os.time() + timeout
+    if timeout <= 0 or not WaitUntil(function() return IsAddonReady("RetainerList") or ARIsBusy() == true end, math.min(timeout, 10)) then
+        LogDebug("[MoLib] ARProcessAtBell: no retainer session detected")
+        return false
+    end
+
+    if IsAddonReady("RetainerList") and ARIsBusy() == false and ARRetainersWaitingToBeProcessed() == true and os.time() < deadline then
+        Execute("/ays e")
+    end
+
+    local success = WaitForAR(true, deadline - os.time(), true)
+    LogDebug(string.format("[MoLib] ARProcessAtBell: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --- Checks whether any retainers are waiting for processing on the current character
 --- @return boolean hasRetainers    true if any retainers are waiting, false otherwise
 function ARRetainersWaitingToBeProcessed()
