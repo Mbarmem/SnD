@@ -2076,6 +2076,20 @@ end
 
 --------------------------------------------------------------------
 
+--======================--
+--    RotationSolver    --
+--======================--
+
+--- Checks whether RotationSolver autorotation is active
+--- @return boolean|nil active    true while active, false when idle or nil when unavailable
+function RotationSolverIsActive()
+    local active = CallIpc("RotationSolverReborn.AutorotationActive", { "bool" })
+    LogDebug(string.format("[MoLib] RotationSolverIsActive: %s", tostring(active)))
+    return active
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
