@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
-description: Allied Societies Quests - Script for Dailies
+version: 2.1.2
+description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Artisan
 - Lifestream
@@ -17,9 +17,10 @@ dependencies:
 configs:
   ManualQuestPickup:
     default: false
-    description: If selected, accept quests Manually from the quest giver; otherwise Questionable handles quest acceptance.
+    description: Select the first quest at the giver instead of using Questionable for pickup. Questionable completes quests in both modes.
   FirstAlliedSociety:
-    description: The first allied society from which to accept quests.
+    description: The first society and rank to visit. Select None to skip this slot.
+    default: "None"
     is_choice: true
     choices:
         - "None"
@@ -57,7 +58,8 @@ configs:
         - "Amalj'aa (Recognized) [DoW/DoM]"
         - "Amalj'aa (Friendly) [DoW/DoM]"
   FirstClass:
-    description: Class to assign for first allied society.
+    description: Job for the first society. Select a matching job when a society is enabled.
+    default: "None"
     is_choice: true
     choices:
         - "None"
@@ -65,7 +67,8 @@ configs:
         - "Carpenter"
         - "Miner"
   SecondAlliedSociety:
-    description: The second allied society from which to accept quests.
+    description: The second society and rank to visit. Select None to skip this slot.
+    default: "None"
     is_choice: true
     choices:
         - "None"
@@ -103,7 +106,8 @@ configs:
         - "Amalj'aa (Recognized) [DoW/DoM]"
         - "Amalj'aa (Friendly) [DoW/DoM]"
   SecondClass:
-    description: Class to assign for second allied society.
+    description: Job for the second society. Select a matching job when a society is enabled.
+    default: "None"
     is_choice: true
     choices:
         - "None"
@@ -111,7 +115,8 @@ configs:
         - "Carpenter"
         - "Miner"
   ThirdAlliedSociety:
-    description: The third allied society from which to accept quests.
+    description: The third society and rank to visit. Select None to skip this slot.
+    default: "None"
     is_choice: true
     choices:
         - "None"
@@ -149,7 +154,8 @@ configs:
         - "Amalj'aa (Recognized) [DoW/DoM]"
         - "Amalj'aa (Friendly) [DoW/DoM]"
   ThirdClass:
-    description: Class to assign for third allied society.
+    description: Job for the third society. Select a matching job when a society is enabled.
+    default: "None"
     is_choice: true
     choices:
         - "None"
@@ -157,7 +163,8 @@ configs:
         - "Carpenter"
         - "Miner"
   FourthAlliedSociety:
-    description: The fourth allied society from which to accept quests.
+    description: The fourth society and rank to visit. Select None to skip this slot.
+    default: "None"
     is_choice: true
     choices:
         - "None"
@@ -195,7 +202,8 @@ configs:
         - "Amalj'aa (Recognized) [DoW/DoM]"
         - "Amalj'aa (Friendly) [DoW/DoM]"
   FourthClass:
-    description: Class to assign for fourth allied society.
+    description: Job for the fourth society. Select a matching job when a society is enabled.
+    default: "None"
     is_choice: true
     choices:
         - "None"
@@ -215,11 +223,57 @@ configs:
 ManualQuestPickup  = Config.Get("ManualQuestPickup")
 LogPrefix          = "[AlliedQuests]"
 
+----------------------------
+--    State Management    --
+----------------------------
+
+ToDoList        = {}
+TimersOpened    = false
+AdvanceStarted  = false
+OwnedQuestId    = nil
+StopReported    = false
+ReleaseReported = false
+TimersReported  = false
+GiverTarget     = nil
+MenuOpened      = false
+MountOwned      = false
+MountReported   = false
+Remaining       = nil
+
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
+
+LoadTimeout   = 90
+JobTimeout    = 10
+MenuTimeout   = 10
+PickupTimeout = 60
+QuestTimeout  = 1800
+RetryDelay    = 2
+PollDelay     = 0.2
 
 -----------------------
 --    Allied Data    --
 -----------------------
+
+FullAllowances = 12
+SocietyLimit   = 3
+GiverRange     = 2
+InteractRange  = 4
+TravelAttempts = 3
+TargetAttempts = 20
+
+if type(GetNPCName) ~= "function" or type(GetPlaceName) ~= "function" then
+    if type(Echo) ~= "function" or type(LogInfo) ~= "function" then
+        error(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+    end
+
+    Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+    LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+    return
+end
 
 AlliedSocietiesTable = {
     amaljaa_neutral = {
@@ -253,7 +307,7 @@ AlliedSocietiesTable = {
         configName        = "Amalj'aa (Friendly)",
         questGiver        = GetNPCName(1005552), -- "Yadovv Gah"
         mainQuests        = { first = 1217, last = 1221 },
-        dailyQuests       = { first = 1242, last = 1251, blackList = { [1245] = true, [1250] = true } },
+        dailyQuests       = { first = 1242, last = 1251, blacklist = { [1245] = true, [1250] = true } },
         x                 = 89.26,
         y                 = 15.23,
         z                 = -355.76,
@@ -266,7 +320,7 @@ AlliedSocietiesTable = {
         configName        = "Sylphs (Neutral)",
         questGiver        = GetNPCName(1005561), -- "Tonaxia"
         mainQuests        = { first = 1252, last = 1256 },
-        dailyQuests       = { first = 1257, last = 1266, blackList = { [1264] = true } },
+        dailyQuests       = { first = 1257, last = 1266, blacklist = { [1264] = true } },
         x                 = 46.41,
         y                 = 6.07,
         z                 = 252.91,
@@ -292,7 +346,7 @@ AlliedSocietiesTable = {
         configName        = "Sylphs (Friendly)",
         questGiver        = GetNPCName(1005563), -- "Moxia"
         mainQuests        = { first = 1252, last = 1256 },
-        dailyQuests       = { first = 1277, last = 1286, blackList = { [1284] = true } },
+        dailyQuests       = { first = 1277, last = 1286, blacklist = { [1284] = true } },
         x                 = 47.18,
         y                 = 6.07,
         z                 = 250.81,
@@ -318,7 +372,7 @@ AlliedSocietiesTable = {
         configName        = "Kobolds (Recognized)",
         questGiver        = GetNPCName(1005929), -- "789th Order Craftsman Bo Gu"
         mainQuests        = { first = 1320, last = 1324 },
-        dailyQuests       = { first = 1335, last = 1344, blackList = { [1336] = true } },
+        dailyQuests       = { first = 1335, last = 1344, blacklist = { [1336] = true } },
         x                 = 18.71,
         y                 = 16.16,
         z                 = -184.34,
@@ -331,7 +385,7 @@ AlliedSocietiesTable = {
         configName        = "Kobolds (Friendly)",
         questGiver        = GetNPCName(1005930), -- "789th Order Dustman Bo Bu"
         mainQuests        = { first = 1320, last = 1324 },
-        dailyQuests       = { first = 1364, last = 1373, blackList = { [1364] = true, [1372] = true } },
+        dailyQuests       = { first = 1364, last = 1373, blacklist = { [1364] = true, [1372] = true } },
         x                 = 12.24,
         y                 = 16.16,
         z                 = -179.64,
@@ -344,7 +398,7 @@ AlliedSocietiesTable = {
         configName        = "Sahagin (Neutral)",
         questGiver        = GetNPCName(1005938), -- "Fyuu"
         mainQuests        = { first = 1374, last = 1378 },
-        dailyQuests       = { first = 1379, last = 1388, blackList = { [1379] = true } },
+        dailyQuests       = { first = 1379, last = 1388, blacklist = { [1379] = true } },
         x                 = -221.98,
         y                 = -40.86,
         z                 = 35.61,
@@ -357,7 +411,7 @@ AlliedSocietiesTable = {
         configName        = "Sahagin (Recognized)",
         questGiver        = GetNPCName(1005939), -- "Houu"
         mainQuests        = { first = 1374, last = 1378 },
-        dailyQuests       = { first = 1390, last = 1399, blackList = { [1396] = true } },
+        dailyQuests       = { first = 1390, last = 1399, blacklist = { [1396] = true } },
         x                 = -244.53,
         y                 = -41.46,
         z                 = 52.75,
@@ -370,7 +424,7 @@ AlliedSocietiesTable = {
         configName        = "Sahagin (Friendly)",
         questGiver        = GetNPCName(1005940), -- "Seww"
         mainQuests        = { first = 1374, last = 1378 },
-        dailyQuests       = { first = 1400, last = 1409, blackList = { [1409] = true } },
+        dailyQuests       = { first = 1400, last = 1409, blacklist = { [1409] = true } },
         x                 = -229.13,
         y                 = -40.48,
         z                 = 55.17,
@@ -638,13 +692,15 @@ AlliedSocietiesTable = {
     }
 }
 
---=========================== FUNCTIONS ==========================--
+-------------------
+--    Configs    --
+-------------------
 
------------------------
---    Allied Data    --
------------------------
-
-ToDoList = {}
+JobRoles = {
+    Machinist = "DoW",
+    Carpenter = "DoH",
+    Miner     = "DoL"
+}
 
 SocietyConfigKeys = {
     { societyKey = "FirstAlliedSociety",  classKey = "FirstClass"  },
@@ -653,232 +709,630 @@ SocietyConfigKeys = {
     { societyKey = "FourthAlliedSociety", classKey = "FourthClass" }
 }
 
-for _, entry in ipairs(SocietyConfigKeys) do
-    local society = Config.Get(entry.societyKey)
-    local class   = Config.Get(entry.classKey)
+--=========================== FUNCTIONS ==========================--
 
-    if society and class and society ~= "None" and class ~= "None" then
-        local selectedName = society
-        selectedName = selectedName:gsub("%s*%b[]%s*$", "")
-        selectedName = selectedName:gsub("^%s*(.-)%s*$", "%1")
+-------------------
+--    Cleanup    --
+-------------------
 
-        table.insert(ToDoList, { alliedSocietyName = selectedName, class = class })
-    end
+function QuestChanged()
+    local current = QuestionableGetCurrentQuestId()
+    return current and tostring(current) ~= "" and tostring(current) ~= "0" and tostring(current) ~= tostring(OwnedQuestId)
 end
 
-----------------
---    Main    --
-----------------
+function StopQuest()
+    if not OwnedQuestId then
+        return true
+    end
 
-function GetAlliedSocietyTable(selectedName)
-    for _, alliedSociety in pairs(AlliedSocietiesTable) do
-        if alliedSociety.configName == selectedName then
-            return alliedSociety
+    if QuestionableIsRunning() and QuestChanged() then
+        OwnedQuestId = nil
+        Echo(string.format("Another Questionable quest is active. Leaving it running..!!"), LogPrefix)
+        LogInfo(string.format("%s Another Questionable quest is active. Leaving it running..!!", LogPrefix))
+        return false
+    end
+
+    if QuestionableStop(LogPrefix, MenuTimeout) then
+        OwnedQuestId = nil
+        return true
+    end
+
+    if not StopReported then
+        StopReported = true
+        Echo(string.format("Could not confirm Questionable stopped..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm Questionable stopped..!!", LogPrefix))
+    end
+
+    return false
+end
+
+function CloseTimers()
+    if not TimersOpened then
+        return true
+    end
+
+    if IsAddonReady("ContentsInfo") then
+        Execute("/callback ContentsInfo true -1")
+
+        if not WaitUntil(function() return not IsAddonReady("ContentsInfo") end, MenuTimeout, PollDelay) then
+            if not TimersReported then
+                TimersReported = true
+                Echo(string.format("Could not close the Timers window..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not close the Timers window..!!", LogPrefix))
+            end
+
+            return false
         end
     end
 
-    for _, alliedSociety in pairs(AlliedSocietiesTable) do
-        if alliedSociety.alliedSocietyName == selectedName then
-            return alliedSociety
+    TimersOpened = false
+    return true
+end
+
+function GiverSelected()
+    return GiverTarget and not IsBetweenAreas() and IsInZone(GiverTarget.zoneId) and HasTarget(GiverTarget.name, false, GiverTarget.id)
+end
+
+function ReleaseGiver()
+    if MenuOpened and GiverSelected() and IsAddonReady("SelectIconString") then
+        Execute("/callback SelectIconString true -1")
+
+        if not WaitUntil(function() return not IsAddonReady("SelectIconString") end, MenuTimeout, PollDelay) then
+            Echo(string.format("Could not close the quest giver menu..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not close the quest giver menu..!!", LogPrefix))
+        end
+    end
+
+    if GiverSelected() and GiverTarget.owned then
+        ClearTarget()
+    end
+
+    MenuOpened  = false
+    GiverTarget = nil
+end
+
+function RestoreTextAdvance()
+    if not AdvanceStarted or TextAdvanceSetControl(LogPrefix, false) then
+        AdvanceStarted = false
+        return true
+    end
+
+    if not ReleaseReported then
+        ReleaseReported = true
+        Echo(string.format("Could not release TextAdvance control..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not release TextAdvance control..!!", LogPrefix))
+    end
+
+    return false
+end
+
+function OnCleanup()
+    StopQuest()
+    CloseTimers()
+    ReleaseGiver()
+
+    if MountOwned and not IsBetweenAreas() then
+        MountOwned = IsMounted() and not Dismount(MenuTimeout)
+        if MountOwned and not MountReported then
+            MountReported = true
+            Echo(string.format("Could not dismount after travel..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not dismount after travel..!!", LogPrefix))
+        end
+    end
+
+    RestoreTextAdvance()
+end
+
+-------------------
+--    Prepare    --
+-------------------
+
+function FindSociety(name)
+    for _, society in pairs(AlliedSocietiesTable) do
+        if (society.configName or society.alliedSocietyName) == name then
+            return society
         end
     end
 
     return nil
 end
 
-function GetAcceptedAlliedSocietyQuests(alliedSocietyName)
-    local accepted = {}
-    local allAcceptedQuests = Quests.GetAcceptedQuests()
-    local count = allAcceptedQuests.Count - 1
+function LoadSocieties()
+    for _, entry in ipairs(SocietyConfigKeys) do
+        local choice = Config.Get(entry.societyKey)
+        if choice and choice ~= "None" then
+            local name    = choice:gsub("%s*%b[]%s*$", ""):match("^%s*(.-)%s*$")
+            local society = FindSociety(name)
+            local job     = Config.Get(entry.classKey)
+            local role    = choice:match("%[([^%]]+)%]%s*$")
+            local kind    = JobRoles[job]
+            if not society or not kind or not role or not role:find(kind, 1, true) then
+                Echo(string.format("Check the society and job for %s..!!", entry.societyKey), LogPrefix)
+                LogInfo(string.format("%s Check the society and job for %s..!!", LogPrefix, entry.societyKey))
+                return false
+            end
 
-    for i = 0, count do
-        local allAcceptedQuestId = allAcceptedQuests[i]
-        local row = Excel.GetRow("Quest", allAcceptedQuestId)
+            local destination = society.aetheryteName
+            local giver       = society.questGiver
+            if not destination or not tostring(destination):find("%S") or (ManualQuestPickup and (not giver or not tostring(giver):find("%S"))) then
+                Echo(string.format("Could not resolve the travel or quest giver data for %s..!!", name), LogPrefix)
+                LogInfo(string.format("%s Could not resolve the travel or quest giver data for %s..!!", LogPrefix, name))
+                return false
+            end
 
-        if row and row.BeastTribe and row.BeastTribe.Name and row.BeastTribe.Name:lower() == alliedSocietyName:lower() then
-            table.insert(accepted, allAcceptedQuestId)
+            table.insert(ToDoList, { name = name, society = society, job = job, destination = tostring(destination), giver = giver and tostring(giver) })
         end
     end
 
-    return accepted
+    if #ToDoList == 0 then
+        Echo(string.format("Select at least one allied society and job..!!"), LogPrefix)
+        LogInfo(string.format("%s Select at least one allied society and job..!!", LogPrefix))
+        return false
+    end
+
+    return true
 end
 
+function IdleForTravel()
+    return not IsBetweenAreas() and CanTravel() and QuestionableIsRunning() == false and not PathIsRunning() and not PathfindInProgress() and not LifestreamIsBusy()
+end
+
+function DialogueOpen()
+    return IsAddonReady("SelectIconString") or IsAddonReady("SelectString") or IsAddonReady("SelectYesno") or IsAddonReady("Talk")
+end
+
+function PrepareQuests()
+    if type(ReadAllowances) ~= "function" or type(WaitUntil) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(SwitchJob) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if type(QuestionableStartSingleQuest) ~= "function" or type(QuestionableGetCurrentQuestId) ~= "function" or type(QuestionableIsRunning) ~= "function" or type(QuestionableStop) ~= "function" or type(QuestionableIsQuestLocked) ~= "function" then
+        Echo(string.format("Refresh MoLib before using Questionable..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh MoLib before using Questionable..!!", LogPrefix))
+        return false
+    end
+
+    if type(TextAdvanceSetControl) ~= "function" or type(TextAdvanceIsEnabled) ~= "function" or (ManualQuestPickup and type(InteractTarget) ~= "function") then
+        Echo(string.format("Refresh MoLib before using TextAdvance or the quest giver..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh MoLib before using TextAdvance or the quest giver..!!", LogPrefix))
+        return false
+    end
+
+    if not LoadSocieties() then
+        return false
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not IdleForTravel() or DialogueOpen() then
+        Echo(string.format("Check player readiness, movement, queues and Questionable before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Check player readiness, movement, queues and Questionable before starting..!!", LogPrefix))
+        return false
+    end
+
+    local enabled = TextAdvanceIsEnabled()
+    if enabled == nil then
+        Echo(string.format("Could not read TextAdvance status..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not read TextAdvance status..!!", LogPrefix))
+        return false
+    end
+
+    if not enabled then
+        if not TextAdvanceSetControl(LogPrefix, false, 0) then
+            Echo(string.format("TextAdvance is already controlled or unavailable..!!"), LogPrefix)
+            LogInfo(string.format("%s TextAdvance is already controlled or unavailable..!!", LogPrefix))
+            return false
+        end
+
+        AdvanceStarted = true
+        if not TextAdvanceSetControl(LogPrefix, true) then
+            Echo(string.format("Could not acquire TextAdvance control..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not acquire TextAdvance control..!!", LogPrefix))
+            return false
+        end
+    end
+
+    return true
+end
+
+----------------------
+--    Allowances    --
+----------------------
+
 function CheckAllowances()
-    if not IsAddonReady("ContentsInfo") then
+    local timers = Addons.GetAddon("ContentsInfo")
+    if not IsAddonReady("ContentsInfo") and not (timers and timers.Exists) then
+        TimersOpened = true
         Execute("/timers")
-        Wait(3)
     end
 
-    local timerName = tostring(GetNodeText("ContentsInfo", 1, 4, 41009, 6, 8) or "")
-    local timerConv = tonumber(timerName:match("%d+$"))
-    Wait(1)
-    CloseAddons()
+    local count = ReadAllowances(FullAllowances, PollDelay, MenuTimeout)
 
-    if timerConv then
-        return timerConv
+    if not CloseTimers() then
+        return false
     end
 
-    return 0
+    if count == nil then
+        Echo(string.format("Could not read the daily quest allowances in Timers..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not read the daily quest allowances in Timers..!!", LogPrefix))
+        return false
+    end
+
+    Remaining = math.min(Remaining or FullAllowances, count)
+    LogInfo(string.format("%s Remaining daily quest allowances: %d..!!", LogPrefix, Remaining))
+    return true
+end
+
+function ReadDailyQuests(entry)
+    if IsBetweenAreas() then
+        return nil
+    end
+
+    local quests  = entry.society.dailyQuests
+    local pending = {}
+    for id = quests.first, quests.last do
+        local accepted = Quests.IsQuestAccepted(id)
+        if accepted == nil then
+            return nil
+        end
+
+        if accepted then
+            table.insert(pending, id)
+        end
+    end
+
+    return pending
+end
+
+function PendingQuests(entry)
+    local pending
+    local ready = WaitUntil(function()
+        pending = ReadDailyQuests(entry)
+        return pending ~= nil
+    end, MenuTimeout, PollDelay)
+    if not ready then
+        Echo(string.format("Cannot read quests for %s..!!", entry.name), LogPrefix)
+        LogInfo(string.format("%s Cannot read quests for %s..!!", LogPrefix, entry.name))
+        return nil
+    end
+
+    return pending
+end
+
+------------------
+--    Travel    --
+------------------
+
+function TravelToSociety(entry)
+    local society = entry.society
+    local options = { attempts = TravelAttempts, readyTimeout = LoadTimeout, canContinue = IdleForTravel }
+    if not TravelWithRetry(entry.destination, society.zoneId, LogPrefix, options) or not IsInZone(society.zoneId) or not IdleForTravel() or DialogueOpen() then
+        Echo(string.format("Could not reach %s for %s..!!", entry.destination, entry.name), LogPrefix)
+        LogInfo(string.format("%s Could not reach %s for %s..!!", LogPrefix, entry.destination, entry.name))
+        return false
+    end
+
+    if GetDistanceToPoint(society.x, society.y, society.z) > GiverRange then
+        MountOwned = not IsMounted()
+        if not Mount(nil, MenuTimeout) or not IsInZone(society.zoneId) or not IdleForTravel() or not MoveTo(society.x, society.y, society.z, GiverRange, true) then
+            Echo(string.format("Could not reach the quest giver for %s..!!", entry.name), LogPrefix)
+            LogInfo(string.format("%s Could not reach the quest giver for %s..!!", LogPrefix, entry.name))
+            return false
+        end
+    end
+
+    if not Dismount(MenuTimeout) then
+        MountReported = true
+        Echo(string.format("Could not dismount at %s..!!", entry.name), LogPrefix)
+        LogInfo(string.format("%s Could not dismount at %s..!!", LogPrefix, entry.name))
+        return false
+    end
+
+    MountOwned = false
+
+    local stopped = WaitUntil(function() return not PathIsRunning() and not PathfindInProgress() end, MenuTimeout, PollDelay)
+    if not stopped or not IsInZone(society.zoneId) or not IdleForTravel() or GetDistanceToPoint(society.x, society.y, society.z) > InteractRange then
+        Echo(string.format("Could not confirm arrival at the quest giver for %s..!!", entry.name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm arrival at the quest giver for %s..!!", LogPrefix, entry.name))
+        return false
+    end
+
+    if not SwitchJob(entry.job, JobTimeout) or not IsInZone(society.zoneId) or not IdleForTravel() or not Player.Job or tostring(Player.Job.Name):lower() ~= entry.job:lower() then
+        Echo(string.format("Could not switch to %s for %s..!!", entry.job, entry.name), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s for %s..!!", LogPrefix, entry.job, entry.name))
+        return false
+    end
+
+    return true
+end
+
+------------------
+--    Pickup    --
+------------------
+
+function ManualPickup(entry, before)
+    local giver = Entity.GetEntityByName(entry.giver)
+    if not giver or giver.Name ~= entry.giver or not giver.EntityId or giver.EntityId == 0 or giver.EntityId == 0xE0000000 then
+        Echo(string.format("Could not identify %s..!!", entry.giver), LogPrefix)
+        LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, entry.giver))
+        return false
+    end
+
+    local id = giver.EntityId
+
+    GiverTarget = { name = entry.giver, id = id, zoneId = entry.society.zoneId, owned = not HasTarget(entry.giver, false, id) }
+
+    if not Target(entry.giver, TargetAttempts, PollDelay, false) or not GiverSelected() or not IdleForTravel() or not IsPlayerAvailable() or DialogueOpen() then
+        Echo(string.format("Could not target %s safely..!!", entry.giver), LogPrefix)
+        LogInfo(string.format("%s Could not target %s safely..!!", LogPrefix, entry.giver))
+        return false
+    end
+
+    MenuOpened = true
+    if not InteractTarget(entry.giver, id, InteractRange) then
+        MenuOpened = false
+        Echo(string.format("Could not interact with %s..!!", entry.giver), LogPrefix)
+        LogInfo(string.format("%s Could not interact with %s..!!", LogPrefix, entry.giver))
+        return false
+    end
+
+    local selected = false
+    local deadline = os.time() + PickupTimeout
+    while os.time() < deadline and not IsBetweenAreas() and IsInZone(entry.society.zoneId) and QuestionableIsRunning() == false do
+        local pending = ReadDailyQuests(entry)
+        if pending and #pending > before and IsPlayerAvailable() and not DialogueOpen() then
+            MenuOpened = false
+            ReleaseGiver()
+            return true
+        end
+
+        if not selected and pending and #pending == before and IsAddonReady("SelectIconString") then
+            if not GiverSelected() or IsAddonReady("SelectYesno") then
+                break
+            end
+
+            selected = true
+            Execute("/callback SelectIconString true 0")
+        end
+
+        Wait(PollDelay)
+    end
+
+    Echo(string.format("Could not confirm quest pickup from %s..!!", entry.giver), LogPrefix)
+    LogInfo(string.format("%s Could not confirm quest pickup from %s..!!", LogPrefix, entry.giver))
+    return false
+end
+
+------------------
+--    Quests    --
+------------------
+
+function ReportQuestTimeout(pending)
+    Echo(string.format("Quest timeout. Remaining IDs %s..!!", table.concat(pending, ", ")), LogPrefix)
+    LogInfo(string.format("%s Quest timeout. Remaining IDs %s..!!", LogPrefix, table.concat(pending, ", ")))
+    return false
+end
+
+function RunQuest(id, pickup, deadline, pending)
+    local retryAt = 0
+    while os.time() < deadline do
+        local accepted = Quests.IsQuestAccepted(id)
+        if accepted == pickup and not IsBetweenAreas() then
+            break
+        end
+
+        local running = QuestionableIsRunning()
+        if running == nil then
+            Echo(string.format("Could not read Questionable status for quest %d..!!", id), LogPrefix)
+            LogInfo(string.format("%s Could not read Questionable status for quest %d..!!", LogPrefix, id))
+            return false
+        end
+
+        if running then
+            if not OwnedQuestId or QuestChanged() then
+                OwnedQuestId = nil
+                Echo(string.format("Another Questionable quest is active. Leaving it running..!!"), LogPrefix)
+                LogInfo(string.format("%s Another Questionable quest is active. Leaving it running..!!", LogPrefix))
+                return false
+            end
+        else
+            OwnedQuestId = nil
+
+            if accepted ~= nil and os.time() >= retryAt and IdleForTravel() and IsPlayerAvailable() and not DialogueOpen() then
+                OwnedQuestId = id
+                if not QuestionableStartSingleQuest(id) then
+                    OwnedQuestId = nil
+                    LogDebug(string.format("%s Questionable declined quest %d. Retrying..!!", LogPrefix, id))
+                end
+
+                retryAt = os.time() + RetryDelay
+            end
+        end
+
+        Wait(PollDelay)
+    end
+
+    if not StopQuest() then
+        return false
+    end
+
+    local accepted
+    local readable = WaitUntil(function()
+        if not IsBetweenAreas() then
+            accepted = Quests.IsQuestAccepted(id)
+        end
+
+        return accepted ~= nil
+    end, math.max(0, math.min(MenuTimeout, deadline - os.time())), PollDelay)
+    if not readable then
+        Echo(string.format("Cannot read quests after running quest %d..!!", id), LogPrefix)
+        LogInfo(string.format("%s Cannot read quests after running quest %d..!!", LogPrefix, id))
+        return false
+    end
+
+    if accepted ~= pickup then
+        if pickup then
+            Echo(string.format("Could not accept quest %d..!!", id), LogPrefix)
+            LogInfo(string.format("%s Could not accept quest %d..!!", LogPrefix, id))
+            return false
+        end
+
+        return ReportQuestTimeout(pending)
+    end
+
+    if not WaitForPlayer(LoadTimeout) or not IdleForTravel() then
+        Echo(string.format("Player or Questionable unavailable after quest %d..!!", id), LogPrefix)
+        LogInfo(string.format("%s Player or Questionable unavailable after quest %d..!!", LogPrefix, id))
+        return false
+    end
+
+    return true
+end
+
+function PickupQuests(entry, pending)
+    local quests = entry.society.dailyQuests
+    local limit  = math.min(SocietyLimit, #pending + Remaining)
+    local nextId = quests.first
+    while #pending < limit do
+        if not IsInZone(entry.society.zoneId) or not IdleForTravel() or not IsPlayerAvailable() or DialogueOpen() then
+            Echo(string.format("Cannot start quest pickup for %s safely..!!", entry.name), LogPrefix)
+            LogInfo(string.format("%s Cannot start quest pickup for %s safely..!!", LogPrefix, entry.name))
+            return false
+        end
+
+        if ManualQuestPickup then
+            if not ManualPickup(entry, #pending) then
+                return false
+            end
+        else
+            local candidate
+            while nextId <= quests.last do
+                local id       = nextId
+                local accepted = Quests.IsQuestAccepted(id)
+                if accepted == nil then
+                    Echo(string.format("Cannot read quest %d before pickup..!!", id), LogPrefix)
+                    LogInfo(string.format("%s Cannot read quest %d before pickup..!!", LogPrefix, id))
+                    return false
+                end
+
+                nextId = nextId + 1
+
+                if not accepted and not (quests.blacklist and quests.blacklist[id]) then
+                    local locked = QuestionableIsQuestLocked(tostring(id))
+                    if locked == nil then
+                        Echo(string.format("Could not check the lock status of quest %d..!!", id), LogPrefix)
+                        LogInfo(string.format("%s Could not check the lock status of quest %d..!!", LogPrefix, id))
+                        return false
+                    end
+
+                    if not locked then
+                        candidate = id
+                        break
+                    end
+                end
+            end
+
+            if not candidate then
+                LogInfo(string.format("%s No more eligible quests for %s..!!", LogPrefix, entry.name))
+                break
+            end
+
+            if not RunQuest(candidate, true, os.time() + PickupTimeout) then
+                return false
+            end
+        end
+
+        local updated = PendingQuests(entry)
+        if not updated then
+            return false
+        end
+
+        if #updated <= #pending then
+            Echo(string.format("Could not confirm a new daily quest for %s..!!", entry.name), LogPrefix)
+            LogInfo(string.format("%s Could not confirm a new daily quest for %s..!!", LogPrefix, entry.name))
+            return false
+        end
+
+        Remaining = math.max(0, Remaining - (#updated - #pending))
+        pending   = updated
+    end
+
+    return true
+end
+
+function CompleteQuests(entry)
+    local deadline = os.time() + QuestTimeout
+    local pending  = PendingQuests(entry)
+    while pending and #pending > 0 and os.time() < deadline do
+        if not RunQuest(pending[1], false, deadline, pending) then
+            return false
+        end
+
+        pending = PendingQuests(entry)
+    end
+
+    if not pending then
+        return false
+    end
+
+    if #pending > 0 then
+        return ReportQuestTimeout(pending)
+    end
+
+    return true
+end
+
+----------------
+--    Main    --
+----------------
+
+function RunAlliedSocietiesQuests()
+    if not PrepareQuests() then
+        return false
+    end
+
+    for _, entry in ipairs(ToDoList) do
+        if not CheckAllowances() then
+            return false
+        end
+
+        local pending = PendingQuests(entry)
+        if not pending then
+            return false
+        end
+
+        if Remaining > 0 or #pending > 0 then
+            if not TravelToSociety(entry) then
+                return false
+            end
+
+            local current = PendingQuests(entry)
+            if not current then
+                return false
+            end
+
+            Remaining = math.max(0, Remaining - math.max(0, #current - #pending))
+
+            if not PickupQuests(entry, current) or not CompleteQuests(entry) then
+                return false
+            end
+        end
+    end
+
+    return RestoreTextAdvance()
+end
+
+function Finish(success)
+    if not success then
+        return
+    end
+
+    Echo(string.format("AlliedSocietiesQuests script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s AlliedSocietiesQuests script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
 
-Execute("/at y")
-
-for _, alliedSociety in ipairs(ToDoList) do
-    local remainingAllowances = CheckAllowances()
-    LogInfo(string.format("%s Remaining daily quest allowances: %d", LogPrefix, remainingAllowances))
-
-    if remainingAllowances <= 0 then
-        LogInfo(string.format("%s No allowances left. Stopping script.", LogPrefix))
-        return
-    end
-
-    local maxToAccept = math.min(3, remainingAllowances)
-    local alliedSocietyTable = GetAlliedSocietyTable(alliedSociety.alliedSocietyName)
-
-    if alliedSocietyTable then
-        WaitForPlayer()
-
-        if not IsInZone(alliedSocietyTable.zoneId) then
-            Teleport(alliedSocietyTable.aetheryteName)
-        end
-
-        Mount()
-        WaitForCondition("Mounted", true)
-
-        MoveTo(alliedSocietyTable.x, alliedSocietyTable.y, alliedSocietyTable.z, 2, true)
-
-        Execute(string.format("/gs change %s", alliedSociety.class))
-        Wait(3)
-
-        if ManualQuestPickup then
-            for i = 1, maxToAccept do
-                local acceptedNow = #GetAcceptedAlliedSocietyQuests(alliedSocietyTable.alliedSocietyName)
-
-                if acceptedNow >= 3 then
-                    break
-                end
-
-                Target(alliedSocietyTable.questGiver)
-                Interact(alliedSocietyTable.questGiver)
-
-                local menuStart   = os.time()
-                local menuOpened  = false
-                local menuTimeout = 10
-
-                repeat
-                    if IsAddonReady("SelectIconString") then
-                        menuOpened = true
-                        break
-                    end
-
-                    if os.time() - menuStart > menuTimeout then
-                        LogInfo(string.format("%s Timed out waiting for quest window from '%s'.", LogPrefix, alliedSocietyTable.questGiver))
-                        break
-                    end
-
-                    Wait(1)
-                until false
-
-                if not menuOpened then
-                    LogInfo(string.format("%s Skipping manual pickup attempt %d/%d for '%s'.", LogPrefix, i, maxToAccept, alliedSocietyTable.alliedSocietyName))
-                    break
-                end
-
-                Execute("/callback SelectIconString true 0")
-                local busyStart   = os.time()
-                local busyTimeout = 10
-
-                repeat
-                    if IsPlayerAvailable() then
-                        break
-                    end
-
-                    if os.time() - busyStart > busyTimeout then
-                        LogInfo(string.format("%s Timed out waiting for manual quest pickup %d/%d to complete for '%s'.", LogPrefix, i, maxToAccept, alliedSocietyTable.alliedSocietyName))
-                        break
-                    end
-
-                    Wait(1)
-                until false
-
-                acceptedNow = #GetAcceptedAlliedSocietyQuests(alliedSocietyTable.alliedSocietyName)
-                LogInfo(string.format("%s Accepted %d/%d quest(s) via quest giver.", LogPrefix, i, maxToAccept))
-            end
-        else
-            local timeout
-            local quests            = {}
-            local blackList         = alliedSocietyTable.dailyQuests.blackList or {}
-            local acceptedCount     = 0
-            local blacklistedCount  = 0
-
-            for questId = alliedSocietyTable.dailyQuests.first, alliedSocietyTable.dailyQuests.last do
-                if acceptedCount >= maxToAccept then
-                    break
-                end
-
-                if not QuestionableIsQuestLocked(tostring(questId)) then
-                    if blackList[questId] then
-                        blacklistedCount = blacklistedCount + 1
-                    else
-                        QuestionableClearQuestPriority()
-                        QuestionableAddQuestPriority(tostring(questId))
-                        timeout = os.time()
-
-                        repeat
-                            if not QuestionableIsRunning() and not Quests.IsQuestAccepted(questId) then
-                                Execute("/qst start")
-                            elseif IsPlayerCasting() then
-                                Actions.CancelCast()
-                            elseif PathIsRunning() then
-                                PathStop()
-                            elseif os.time() - timeout > 15 then
-                                LogInfo(string.format("%s Took more than 15 seconds to pick up the quest. Reloading...", LogPrefix))
-                                Execute("/qst reload")
-                                timeout = os.time()
-                            end
-                            Wait(0.1)
-                        until Quests.IsQuestAccepted(questId)
-
-                        Execute("/qst stop")
-                        QuestionableClearQuestPriority()
-
-                        if Quests.IsQuestAccepted(questId) then
-                            table.insert(quests, questId)
-                            acceptedCount = acceptedCount + 1
-                            LogInfo(string.format("%s Accepted %d/%d quest(s) via Questionable.", LogPrefix, acceptedCount, maxToAccept))
-                        end
-                    end
-                end
-            end
-
-            for _, questId in ipairs(quests) do
-                QuestionableAddQuestPriority(tostring(questId))
-            end
-
-            if acceptedCount < maxToAccept and blacklistedCount > 0 then
-                LogInfo(string.format("%s %s | Eligible Quest(s): %d/%d | Blacklisted Quest(s): %d", LogPrefix, alliedSocietyTable.alliedSocietyName, acceptedCount, maxToAccept, blacklistedCount))
-            else
-                LogInfo(string.format("%s %s | Eligible Quest(s): %d/%d", LogPrefix, alliedSocietyTable.alliedSocietyName, acceptedCount, maxToAccept))
-            end
-        end
-
-        repeat
-            if not QuestionableIsRunning() then
-                Execute("/qst start")
-            end
-            Wait(2)
-        until #GetAcceptedAlliedSocietyQuests(alliedSocietyTable.alliedSocietyName) == 0
-
-        Execute("/qst stop")
-        QuestionableClearQuestPriority()
-    else
-        LogInfo(string.format("%s Allied society '%s' not found in data table.", LogPrefix, alliedSociety.alliedSocietyName))
-    end
-end
-
-Echo(string.format("Daily Allied Quests script completed successfully..!!"), LogPrefix)
-LogInfo(string.format("%s Daily Allied Quests script completed successfully..!!", LogPrefix))
+Finish(RunAlliedSocietiesQuests())
 
 --============================== END =============================--
