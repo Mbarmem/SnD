@@ -1802,9 +1802,10 @@ end
 --==================--
 
 --- Executes a Lifestream command and waits for the plugin and player to become idle
---- @param command string     the Lifestream command to execute
---- @param timeout number?    [optional] timeout in seconds (default 300)
---- @return boolean success   true when idle, false if busy, empty or timed out
+--- Chains an existing OnCleanup to cancel the submitted trip while waiting
+--- @param command string      the Lifestream command to execute
+--- @param timeout number?     [optional] timeout in seconds (default 300)
+--- @return boolean success    true when idle, false if busy, empty or timed out
 --- @overload fun(command: string): boolean
 function Lifestream(command, timeout)
     if not command or command == "" then
@@ -1818,8 +1819,29 @@ function Lifestream(command, timeout)
     end
 
     LogDebug(string.format("[MoLib] Lifestream: executing %s", command))
+    local previous = OnCleanup
+    local function cleanup()
+        OnCleanup = previous
+        if LifestreamIsBusy() then
+            LifestreamAbort()
+        end
+
+        if previous then
+            previous()
+        end
+    end
+
+    if previous then
+        OnCleanup = cleanup
+    end
+
     IPC.Lifestream.ExecuteCommand(command)
-    return WaitForLifestream(timeout, true)
+    local ready = WaitForLifestream(timeout, true)
+    if OnCleanup == cleanup then
+        OnCleanup = previous
+    end
+
+    return ready
 end
 
 --------------------------------------------------------------------
