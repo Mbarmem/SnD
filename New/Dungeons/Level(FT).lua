@@ -121,130 +121,130 @@ Jobs = {
 
 Dungeons = {
     {
-        name         = "Haukke Manor",
-        dutyId       = 1040,
-        dutyMode     = "Support",
-        dutyLevel    = 28
+        name      = "Haukke Manor",
+        dutyId    = 1040,
+        dutyMode  = "Support",
+        dutyLevel = 28
     },
     {
-        name         = "Brayflox's Longstop",
-        dutyId       = 1041,
-        dutyMode     = "Support",
-        dutyLevel    = 32
+        name      = "Brayflox's Longstop",
+        dutyId    = 1041,
+        dutyMode  = "Support",
+        dutyLevel = 32
     },
     {
-        name         = "The Sunken Temple of Qarn",
-        dutyId       = 1267,
-        dutyMode     = "Support",
-        dutyLevel    = 35
+        name      = "The Sunken Temple of Qarn",
+        dutyId    = 1267,
+        dutyMode  = "Support",
+        dutyLevel = 35
     },
     {
-        name         = "Cutter's Cry",
-        dutyId       = 1303,
-        dutyMode     = "Support",
-        dutyLevel    = 38
+        name      = "Cutter's Cry",
+        dutyId    = 1303,
+        dutyMode  = "Support",
+        dutyLevel = 38
     },
     {
-        name         = "The Stone Vigil",
-        dutyId       = 1042,
-        dutyMode     = "Support",
-        dutyLevel    = 41
+        name      = "The Stone Vigil",
+        dutyId    = 1042,
+        dutyMode  = "Support",
+        dutyLevel = 41
     },
     {
-        name         = "The Porta Decumana",
-        dutyId       = 1048,
-        dutyMode     = "Support",
-        dutyLevel    = 50
+        name      = "The Porta Decumana",
+        dutyId    = 1048,
+        dutyMode  = "Support",
+        dutyLevel = 50
     },
     {
-        name         = "Castrum Abania",
-        dutyId       = 1145,
-        dutyMode     = "Support",
-        dutyLevel    = 69
+        name      = "Castrum Abania",
+        dutyId    = 1145,
+        dutyMode  = "Support",
+        dutyLevel = 69
     },
     {
-        name         = "Holminster Switch",
-        dutyId       = 837,
-        dutyMode     = "Support",
-        dutyLevel    = 71
+        name      = "Holminster Switch",
+        dutyId    = 837,
+        dutyMode  = "Support",
+        dutyLevel = 71
     },
     {
-        name         = "The Qitana Ravel",
-        dutyId       = 823,
-        dutyMode     = "Support",
-        dutyLevel    = 75
+        name      = "The Qitana Ravel",
+        dutyId    = 823,
+        dutyMode  = "Support",
+        dutyLevel = 75
     },
     {
-        name         = "Malikah's Well",
-        dutyId       = 836,
-        dutyMode     = "Support",
-        dutyLevel    = 77
+        name      = "Malikah's Well",
+        dutyId    = 836,
+        dutyMode  = "Support",
+        dutyLevel = 77
     },
     {
-        name         = "Mt. Gulg",
-        dutyId       = 822,
-        dutyMode     = "Support",
-        dutyLevel    = 79
+        name      = "Mt. Gulg",
+        dutyId    = 822,
+        dutyMode  = "Support",
+        dutyLevel = 79
     },
     {
-        name         = "The Tower of Zot",
-        dutyId       = 952,
-        dutyMode     = "Trust",
-        dutyLevel    = 81
+        name      = "The Tower of Zot",
+        dutyId    = 952,
+        dutyMode  = "Trust",
+        dutyLevel = 81
     },
     {
-        name         = "The Tower of Babil",
-        dutyId       = 969,
-        dutyMode     = "Trust",
-        dutyLevel    = 83
+        name      = "The Tower of Babil",
+        dutyId    = 969,
+        dutyMode  = "Trust",
+        dutyLevel = 83
     },
     {
-        name         = "Vanaspati",
-        dutyId       = 970,
-        dutyMode     = "Trust",
-        dutyLevel    = 85
+        name      = "Vanaspati",
+        dutyId    = 970,
+        dutyMode  = "Trust",
+        dutyLevel = 85
     },
     {
-        name         = "Ktisis Hyperboreia",
-        dutyId       = 974,
-        dutyMode     = "Trust",
-        dutyLevel    = 87
+        name      = "Ktisis Hyperboreia",
+        dutyId    = 974,
+        dutyMode  = "Trust",
+        dutyLevel = 87
     },
     {
-        name         = "The Aitiascope",
-        dutyId       = 978,
-        dutyMode     = "Trust",
-        dutyLevel    = 89
+        name      = "The Aitiascope",
+        dutyId    = 978,
+        dutyMode  = "Trust",
+        dutyLevel = 89
     },
     {
-        name         = "Ihuykatumu",
-        dutyId       = 1167,
-        dutyMode     = "Trust",
-        dutyLevel    = 91
+        name      = "Ihuykatumu",
+        dutyId    = 1167,
+        dutyMode  = "Trust",
+        dutyLevel = 91
     },
     {
-        name         = "Worqor Zormor",
-        dutyId       = 1193,
-        dutyMode     = "Trust",
-        dutyLevel    = 93
+        name      = "Worqor Zormor",
+        dutyId    = 1193,
+        dutyMode  = "Trust",
+        dutyLevel = 93
     },
     {
-        name         = "The Skydeep Cenote",
-        dutyId       = 1194,
-        dutyMode     = "Trust",
-        dutyLevel    = 95
+        name      = "The Skydeep Cenote",
+        dutyId    = 1194,
+        dutyMode  = "Trust",
+        dutyLevel = 95
     },
     {
-        name         = "Vanguard",
-        dutyId       = 1198,
-        dutyMode     = "Trust",
-        dutyLevel    = 97
+        name      = "Vanguard",
+        dutyId    = 1198,
+        dutyMode  = "Trust",
+        dutyLevel = 97
     },
     {
-        name         = "Origenics",
-        dutyId       = 1208,
-        dutyMode     = "Trust",
-        dutyLevel    = 99
+        name      = "Origenics",
+        dutyId    = 1208,
+        dutyMode  = "Trust",
+        dutyLevel = 99
     }
 }
 
@@ -347,7 +347,7 @@ function PrepareFood()
         return
     end
 
-    Food = Food:match("^%s*(.-)%s*$")
+    Food   = Food:match("^%s*(.-)%s*$")
 
     FoodHq = Food:lower():match("<hq>$") ~= nil
 
@@ -447,7 +447,7 @@ function ScanLevels()
             table.insert(skipped, job.name)
         else
             levels[job.name] = level
-            minimum = math.min(minimum, level)
+            minimum          = math.min(minimum, level)
         end
     end
 
@@ -581,7 +581,7 @@ end
 function TrackJobProgress(progress, jobName, level, current)
     local record = progress[jobName]
     if not record or level > record.level then
-        record = { level = level, runs = 0 }
+        record            = { level = level, runs = 0 }
         progress[jobName] = record
     end
 
