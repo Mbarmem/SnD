@@ -1996,6 +1996,17 @@ end
 --    Questionable    --
 --====================--
 
+--- Starts a single quest without changing the priority list
+--- @param questId number    quest row ID
+--- @return boolean sent     true when Questionable accepted the request
+function QuestionableStartSingleQuest(questId)
+    local sent = CallIpc("Questionable.StartSingleQuest", { "string", "bool" }, tostring(questId)) == true
+    LogDebug(string.format("[MoLib] QuestionableStartSingleQuest: %s -> %s", tostring(questId), tostring(sent)))
+    return sent
+end
+
+--------------------------------------------------------------------
+
 --- Checks whether the Questionable plugin is currently running
 --- @return boolean running    true if Questionable is running, false otherwise
 function QuestionableIsRunning()
