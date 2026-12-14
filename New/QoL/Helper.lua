@@ -48,17 +48,17 @@ configs:
 --    General    --
 -------------------
 
-LocationInfo            = Config.Get("LocationInfo")
-TargetInfo              = Config.Get("TargetInfo")
-ZoneInfo                = Config.Get("ZoneInfo")
-CurrentCoordinates      = Config.Get("CurrentCoordinates")
-TargetCoordinates       = Config.Get("TargetCoordinates")
-TargetName              = Config.Get("TargetName")
-DistanceToTarget        = Config.Get("DistanceToTarget")
-CurrentZoneID           = Config.Get("CurrentZoneID")
-ClassJobID              = Config.Get("ClassJobID")
-AetheryteName           = Config.Get("AetheryteName")
-LogPrefix               = "[Helper]"
+LocationInfo       = Config.Get("LocationInfo")
+TargetInfo         = Config.Get("TargetInfo")
+ZoneInfo           = Config.Get("ZoneInfo")
+CurrentCoordinates = Config.Get("CurrentCoordinates")
+TargetCoordinates  = Config.Get("TargetCoordinates")
+TargetName         = Config.Get("TargetName")
+DistanceToTarget   = Config.Get("DistanceToTarget")
+CurrentZoneID      = Config.Get("CurrentZoneID")
+ClassJobID         = Config.Get("ClassJobID")
+AetheryteName      = Config.Get("AetheryteName")
+LogPrefix          = "[Helper]"
 
 --=========================== FUNCTIONS ==========================--
 
@@ -100,14 +100,14 @@ end
 
 function PrintLocationInfo()
     local position = (LocationInfo or CurrentCoordinates) and GetPlayerPosition()
-    local jobId = (LocationInfo or ClassJobID) and GetClassJobId()
-
+    local jobId    = (LocationInfo or ClassJobID) and GetClassJobId()
     if LocationInfo then
         Echo(string.format("Location info..!!"), LogPrefix)
         LogInfo(string.format("%s Location info..!!", LogPrefix))
     end
 
     local success = true
+
     if (LocationInfo or CurrentCoordinates) and not PrintCurrentCoordinates(position) then
         success = false
     end
@@ -127,15 +127,17 @@ function PrintTargetInfo()
         return false
     end
 
-    local name = (TargetInfo or TargetName or TargetCoordinates) and GetTargetName()
+    local name     = (TargetInfo or TargetName or TargetCoordinates) and GetTargetName()
     local position = (TargetInfo or TargetCoordinates) and target.Position
     local distance = (TargetInfo or DistanceToTarget) and GetDistanceToTarget()
+
     if TargetInfo then
         Echo(string.format("Target info..!!"), LogPrefix)
         LogInfo(string.format("%s Target info..!!", LogPrefix))
     end
 
     local success = true
+
     if TargetInfo or TargetName then
         if type(name) == "string" and name:find("%S") then
             Echo(string.format("Target name -> %s..!!", name), LogPrefix)
@@ -178,7 +180,7 @@ function PrintTargetInfo()
 end
 
 function PrintZoneInfo()
-    local state = Svc and Svc.ClientState
+    local state  = Svc and Svc.ClientState
     local zoneId = state and math.tointeger(state.TerritoryType) and GetZoneID()
     if type(zoneId) ~= "number" or not math.tointeger(zoneId) or zoneId <= 0 then
         Echo(string.format("Current zone ID is not available..!!"), LogPrefix)
@@ -218,8 +220,8 @@ end
 
 function RunHelper()
     local location = LocationInfo or CurrentCoordinates or ClassJobID
-    local target = TargetInfo or TargetName or TargetCoordinates or DistanceToTarget
-    local zone = ZoneInfo or CurrentZoneID or AetheryteName
+    local target   = TargetInfo or TargetName or TargetCoordinates or DistanceToTarget
+    local zone     = ZoneInfo or CurrentZoneID or AetheryteName
     if not location and not target and not zone then
         Echo(string.format("No helper actions enabled. Script stopped..!!"), LogPrefix)
         LogInfo(string.format("%s No helper actions enabled. Script stopped..!!", LogPrefix))
@@ -233,6 +235,7 @@ function RunHelper()
     end
 
     local success = true
+
     if location and not PrintLocationInfo() then
         success = false
     end
