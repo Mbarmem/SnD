@@ -2173,6 +2173,34 @@ end
 
 --------------------------------------------------------------------
 
+--- Sets the RotationSolver area mode and verifies the live configuration
+--- @param mode string         Off, Cleave or Full
+--- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check
+--- @return boolean success    true when confirmed, false otherwise
+--- @overload fun(mode: string): boolean
+function RotationSolverSetAoE(mode, timeout)
+    if mode ~= "Off" and mode ~= "Cleave" and mode ~= "Full" then
+        LogDebug("[MoLib] RotationSolverSetAoE: invalid mode")
+        return false
+    end
+
+    local current = RotationSolverGetAoE()
+    if not current or current == mode or (timeout or 3) <= 0 then
+        return current == mode
+    end
+
+    local function applied()
+        return RotationSolverGetAoE() == mode
+    end
+
+    local sent    = CallIpcAction("RotationSolverReborn.OtherCommand", { "int", "string" }, 0, "AoEType " .. mode)
+    local success = sent and WaitUntil(applied, timeout or 3, 0.1)
+    LogDebug(string.format("[MoLib] RotationSolverSetAoE: %s -> %s", mode, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
