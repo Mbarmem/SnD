@@ -1313,6 +1313,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the active BossMod rotation preset
+--- @return string|nil name    active preset name or nil if absent or unavailable
+function BossModGetPreset()
+    local name = CallIpc("BossMod.Presets.GetActive", { "string" })
+    LogDebug(string.format("[MoLib] BossModGetPreset: %s", tostring(name)))
+    return name
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
