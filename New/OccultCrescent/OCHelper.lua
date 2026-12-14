@@ -36,6 +36,7 @@ configs:
   VislandChestRoute:
     description: Route or path used to farm chests.
     default: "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"
+
 [[End Metadata]]
 --]=====]
 
@@ -62,7 +63,7 @@ PathStarted     = false
 RouteStarted    = false
 CombatState     = { rotation = "off", ai = false }
 FarmStarted     = false
-PathStopFailed = false
+PathStopFailed  = false
 RouteStopFailed = false
 
 --============================ CONSTANT ==========================--
@@ -282,8 +283,10 @@ function WaitForRecovery(recoveryDeadline)
             LogInfo(string.format("%s OCHelper recovery timed out after %d seconds..!!", LogPrefix, timeout))
             return false
         end
+
         Wait(ActionDelay)
     end
+
     return true
 end
 
@@ -295,6 +298,7 @@ function WaitForReadyPlayer()
         if not WaitForRecovery(deadline) then
             return false
         end
+
         available = WaitForPlayer(LoadTimeout)
     until not NeedsRecovery()
 
@@ -303,6 +307,7 @@ function WaitForReadyPlayer()
         LogInfo(string.format("%s Timed out waiting for the player to become available..!!", LogPrefix))
         return false
     end
+
     return true
 end
 
@@ -310,6 +315,7 @@ function CanStartActivity()
     if not WaitForReadyPlayer() then
         return false
     end
+
     if not PlayerReady() then
         Echo(string.format("Leave other duties and queues and make sure the player is ready..!!"), LogPrefix)
         LogInfo(string.format("%s Leave other duties and queues and make sure the player is ready..!!", LogPrefix))
@@ -333,6 +339,7 @@ function CanStartActivity()
         LogInfo(string.format("%s Check the SND scheduler and make sure %s is idle..!!", LogPrefix, BuffMacro))
         return false
     end
+
     return true
 end
 
@@ -406,6 +413,7 @@ function PrepareOCHelper()
         LogInfo(string.format("%s Refresh MoLib in SND. Missing action or stance data..!!", LogPrefix))
         return false
     end
+
     return CanStartActivity()
 end
 
@@ -418,9 +426,11 @@ function MoveToOC(keepFarming)
         if not WaitForRecovery() then
             return false
         end
+
         if IsInZone(SouthHorn) then
             return true
         end
+
         local entering    = IsInZone(PhantomVillage)
         local destination = entering and "EnterOC" or "Occult"
 
@@ -444,6 +454,7 @@ function MoveToOC(keepFarming)
             Wait(TravelRetryDelay)
         end
     end
+
     return true
 end
 
@@ -502,6 +513,7 @@ function MoveToCrystal()
         LogInfo(string.format("%s Could not dismount at the Knowledge Crystal. Skipping buffs this cycle..!!", LogPrefix))
         return true, false
     end
+
     return true, true
 end
 
@@ -516,9 +528,11 @@ function ReadPhantomJob()
             if current then
                 return nil
             end
+
             current = status
         end
     end
+
     return current
 end
 
@@ -526,13 +540,16 @@ function UseBuffs()
     if not RunBuffs or not IsInZone(SouthHorn) or NeedsRecovery() then
         return true
     end
+
     local canContinue, arrived = MoveToCrystal()
     if not canContinue then
         return false
     end
+
     if not arrived then
         return true
     end
+
     if not CanStartActivity() then
         return false
     end
@@ -541,6 +558,7 @@ function UseBuffs()
         LogInfo(string.format("%s No longer at the Knowledge Crystal. Skipping buffs this cycle..!!", LogPrefix))
         return true
     end
+
     local original = ReadPhantomJob()
     if not original then
         Echo(string.format("Check the active phantom job..!!"), LogPrefix)
@@ -554,8 +572,10 @@ function UseBuffs()
     end
 
     CurrentMacro = BuffMacro
+
     local success, outcome = RunMacroAndWait(BuffMacro, { runTimeout = RunTimeout > 0 and RunTimeout or nil })
     CurrentMacro           = nil
+
     LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, BuffMacro, outcome or "Unknown"))
 
     if not WaitUntil(BuffMacroIdle, StopTimeout, PollSeconds) then
@@ -567,6 +587,7 @@ function UseBuffs()
     if not WaitForRecovery() or not MoveToOC() then
         return false
     end
+
     local deadline = os.time() + LoadTimeout
     while (not IsInZone(SouthHorn) or NeedsRecovery() or not IsPlayerAvailable() or ReadPhantomJob() ~= original) and os.time() < deadline do
         if NeedsRecovery() or not IsInZone(SouthHorn) then
@@ -574,6 +595,7 @@ function UseBuffs()
                 return false
             end
         end
+
         Wait(PollSeconds)
     end
 
@@ -595,9 +617,11 @@ function UseBuffs()
                 return true
             end
         end
+
         Echo(string.format("No fresh Inquiring Mind buff detected. Continuing CE farming..!!"), LogPrefix)
         LogInfo(string.format("%s No fresh Inquiring Mind buff detected. Continuing CE farming..!!", LogPrefix))
     end
+
     return true
 end
 
@@ -609,6 +633,7 @@ function StartFarm()
     if not CanStartActivity() then
         return false
     end
+
     if not IsInZone(SouthHorn) then
         return true, false
     end
@@ -617,6 +642,7 @@ function StartFarm()
     if not UseBuffs() or not CanStartActivity() then
         return false
     end
+
     if not IsInZone(SouthHorn) then
         return true, false
     end
@@ -655,6 +681,7 @@ function StartFarm()
             StopFarm()
             return false
         end
+
         if not IsInZone(SouthHorn) or os.time() >= deadline then
             break
         end
@@ -709,10 +736,12 @@ function RunVislandRoute()
             LogInfo(string.format("%s Visland did not start the route. Skipping chests this cycle..!!", LogPrefix))
             return StopChestRoute()
         end
+
         Wait(PollSeconds)
     end
 
     LogInfo(string.format("%s Started the Visland chest route..!!", LogPrefix))
+
     deadline = os.time() + RouteTimeout
     while not RouteIdle() do
         if os.time() >= deadline or not ChestRouteSafe() then
@@ -720,8 +749,10 @@ function RunVislandRoute()
             LogInfo(string.format("%s Visland did not finish the route. Skipping remaining chests this cycle..!!", LogPrefix))
             return StopChestRoute()
         end
+
         Wait(RouteInterval)
     end
+
     RouteStarted = false
     return true
 end
@@ -730,6 +761,7 @@ function FinishInstance()
     if not WaitForReadyPlayer() then
         return false
     end
+
     if not IsInZone(SouthHorn) then
         return true
     end
@@ -742,6 +774,7 @@ function FinishInstance()
 
     ExecuteAction(CharacterAction.Actions.occultReturn)
     Wait(ActionDelay)
+
     local deadline = os.time() + LoadTimeout
     while IsInZone(SouthHorn) and (IsPlayerCasting() or NeedsRecovery() or not IsPlayerAvailable()) do
         if NeedsRecovery() and not WaitForRecovery() then
@@ -751,17 +784,20 @@ function FinishInstance()
         if not IsInZone(SouthHorn) or PlayerReady() then
             break
         end
+
         if os.time() >= deadline then
             Echo(string.format("Timed out waiting for Occult Return..!!"), LogPrefix)
             LogInfo(string.format("%s Timed out waiting for Occult Return..!!", LogPrefix))
             return false
         end
+
         Wait(PollSeconds)
     end
 
     if not IsInZone(SouthHorn) then
         return true
     end
+
     if not RunVislandRoute() then
         return false
     end
@@ -781,6 +817,7 @@ function FinishInstance()
             LogInfo(string.format("%s Timed out waiting to leave South Horn safely..!!", LogPrefix))
             return false
         end
+
         Wait(PollSeconds)
     end
 
@@ -809,8 +846,10 @@ function FinishInstance()
             LogInfo(string.format("%s Timed out leaving South Horn..!!", LogPrefix))
             return false
         end
+
         Wait(PollSeconds)
     end
+
     return true
 end
 
@@ -827,10 +866,12 @@ function RunOCHelper()
         if not IsInZone(SouthHorn) and not MoveToOC(true) then
             return false
         end
+
         local success, finish = StartFarm()
         if not success or (finish and not FinishInstance()) then
             return false
         end
+
         Wait(ActionDelay)
     end
 end
