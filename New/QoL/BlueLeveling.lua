@@ -1,8 +1,8 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 0.4.2
-description: Blue Leveling - Run on the higher-level character to follow a solo Blue Mage and assist after a mob targets them. Stop the script to finish.
+version: 0.4.3
+description: Blue Leveling - Follow a solo Blue Mage and help after an enemy targets them
 plugin_dependencies:
 - RotationSolver
 - vnavmesh
@@ -30,7 +30,7 @@ configs:
     min: 10
     max: 60
   DisableAoE:
-    description: Disable RotationSolver AoE for this run and restore its saved mode on cleanup. Turn this off to manage AoE yourself.
+    description: Disable RotationSolver AoE for this run and restore its previous mode on cleanup. Turn this off to manage AoE yourself.
     default: true
   BluTimeoutSeconds:
     description: Seconds to wait for the Blue Mage to appear or return. Set to 0 for no limit.
@@ -60,16 +60,16 @@ LogPrefix         = "[BlueLeveling]"
 
 LockedTargetId = nil
 TargetOwned    = false
-RotationOn     = false
+RotationState  = { rotation = "off" }
 PreviousAoE    = nil
 LastPathGoal   = nil
-LastPathTime   = 0
+LastPathTime   = nil
 MissingSince   = nil
 LastStatus     = 0
 KillCount      = 0
 PathStartUntil = nil
 PathStopUntil  = nil
-RotationUntil  = nil
+PathDeadline   = nil
 
 --============================ CONSTANT ==========================--
 
@@ -83,12 +83,16 @@ RepathSeconds   = 1
 StatusSeconds   = 10
 DismountTimeout = 6
 StopTimeout     = 3
+PathTimeout     = 60
 
 -------------------
 --    Options    --
 -------------------
 
-AoEModes        = { [0] = "Off", "Cleave", "Full" }
+FollowLimits    = { min = 2,  max = 30 }
+AttackLimits    = { min = 1,  max = 25 }
+EngageLimits    = { min = 10, max = 60 }
+InvalidEntityId = 0xE0000000
 RepathMoveDelta = 2
 RotationStatus  = "RotationSolverReborn.AutorotationActive"
 
@@ -103,32 +107,33 @@ function StopMoving()
         return
     end
 
-    if PathfindInProgress() or PathIsRunning() then
+    if PathStartUntil or PathfindInProgress() or PathIsRunning() then
         PathStopUntil = os.time() + StopTimeout
         PathStop()
-        if not PathfindInProgress() and not PathIsRunning() then
-            PathStopUntil = nil
-        end
     end
 
     PathStartUntil = nil
+    PathDeadline   = nil
     LastPathGoal   = nil
 end
 
 function DisableRotation()
-    if RotationOn then
-        RotationUntil = os.time() + StopTimeout
-        Execute("/rotation off")
-        RotationOn = false
+    if not RotationState.rotationPending and RotationState.rotation == "off" then
+        return true
     end
+
+    if not RotationSolverSetModeWithState(RotationState, "off", PollSeconds) then
+        Echo(string.format("Could not turn off RotationSolver. Check its settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not turn off RotationSolver. Check its settings..!!", LogPrefix))
+        return false
+    end
+
+    return true
 end
 
-function Disengage()
-    DisableRotation()
-    StopMoving()
-
-    local target = Entity.Target
-    if TargetOwned and target and target.EntityId == LockedTargetId then
+function ReleaseTarget()
+    local target = Entity and Entity.Target
+    if TargetOwned and not IsBetweenAreas() and target and target.EntityId == LockedTargetId then
         ClearTarget()
     end
 
@@ -136,38 +141,42 @@ function Disengage()
     LockedTargetId = nil
 end
 
+function Disengage()
+    StopMoving()
+    ReleaseTarget()
+    return DisableRotation()
+end
+
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
-    Disengage()
+    StopMoving()
+    ReleaseTarget()
+
+    if RotationState.rotationPending or RotationState.rotation ~= "off" then
+        if not RotationSolverSetModeWithState(RotationState, "off", PollSeconds) then
+            Echo(string.format("RotationSolver is still active or unavailable after cleanup..!!"), LogPrefix)
+            LogInfo(string.format("%s RotationSolver is still active or unavailable after cleanup..!!", LogPrefix))
+        end
+    end
 
     if PreviousAoE then
-        Execute(string.format("/rotation Settings AoEType %s", AoEModes[PreviousAoE]))
-        PreviousAoE = nil
+        if RotationSolverSetAoE(PreviousAoE) then
+            PreviousAoE = nil
+        else
+            Echo(string.format("Could not restore RotationSolver AoE to %s after cleanup..!!", PreviousAoE), LogPrefix)
+            LogInfo(string.format("%s Could not restore RotationSolver AoE to %s after cleanup..!!", LogPrefix, PreviousAoE))
+        end
+    end
+
+    if PathStopUntil and not WaitUntil(function() return not PathfindInProgress() and not PathIsRunning() end, StopTimeout, PollSeconds) then
+        Echo(string.format("Check vnavmesh. Movement did not stop during cleanup..!!"), LogPrefix)
+        LogInfo(string.format("%s Check vnavmesh. Movement did not stop during cleanup..!!", LogPrefix))
     end
 end
 
 -------------------
 --    Prepare    --
 -------------------
-
-function ReadSavedAoE()
-    local directory = Svc.PluginInterface.ConfigDirectory
-    if not directory or not directory.Parent or not io or not io.open then
-        return nil
-    end
-
-    local file = io.open(tostring(directory.Parent.FullName) .. "/RotationSolver.json", "r")
-    if not file then
-        return nil
-    end
-
-    local config = file:read("*a")
-    file:close()
-
-    if config then
-        return tonumber(config:match('"AoEType"%s*:%s*([012])%s*[,}]'))
-    end
-end
 
 function CanAssist()
     if GetPartyCount() > 1 then
@@ -176,7 +185,7 @@ function CanAssist()
         return false
     end
 
-    if IsBoundByDuty() or IsInDutyQueue() then
+    if IsBoundByDuty() or IsInDutyQueue() or DFGetQueueState() ~= "None" then
         Echo(string.format("Leave the duty or queue before assisting the Blue Mage..!!"), LogPrefix)
         LogInfo(string.format("%s Leave the duty or queue before assisting the Blue Mage..!!", LogPrefix))
         return false
@@ -188,30 +197,46 @@ function CanAssist()
 
     if not pathActive then
         PathStopUntil = nil
-    end
-
-    if LastPathGoal then
-        if calculating then
-            PathStartUntil = os.time() + StopTimeout
-        elseif moving then
-            PathStartUntil = nil
-        elseif not PathStartUntil or os.time() >= PathStartUntil then
-            PathStartUntil = nil
-            LastPathGoal   = nil
-        end
-    end
-
-    if pathActive and not LastPathGoal and (not PathStopUntil or os.time() >= PathStopUntil) then
+    elseif PathStopUntil and os.time() >= PathStopUntil then
+        PathStopUntil = nil
+        Echo(string.format("Could not confirm that vnavmesh stopped moving..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm that vnavmesh stopped moving..!!", LogPrefix))
+        return false
+    elseif not LastPathGoal and not PathStopUntil then
         Echo(string.format("A vnavmesh path is still active. Leaving it running..!!"), LogPrefix)
         LogInfo(string.format("%s A vnavmesh path is still active. Leaving it running..!!", LogPrefix))
         return false
     end
 
-    if not RotationOn and CallIpc(RotationStatus, { "bool" }) == false then
-        RotationUntil = nil
-    elseif not RotationOn and (not RotationUntil or os.time() >= RotationUntil) then
+    if LastPathGoal then
+        if pathActive then
+            PathStartUntil = nil
+        elseif not PathStartUntil then
+            LastPathGoal = nil
+            PathDeadline = nil
+        end
+
+        if (PathStartUntil and os.time() >= PathStartUntil) or (PathDeadline and os.time() >= PathDeadline) then
+            Echo(string.format("Timed out waiting for vnavmesh to start or finish the path..!!"), LogPrefix)
+            LogInfo(string.format("%s Timed out waiting for vnavmesh to start or finish the path..!!", LogPrefix))
+            return false
+        end
+    end
+
+    local active = RotationSolverIsActive()
+    if RotationState.rotation == "off" and active ~= false then
         Echo(string.format("Check that RotationSolver is loaded and its rotation is off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that RotationSolver is loaded and its rotation is off..!!", LogPrefix))
+        return false
+    end
+
+    if RotationState.rotation ~= "off" and active ~= true then
+        if active == false then
+            RotationState.rotation = "off"
+        end
+
+        Echo(string.format("RotationSolver stopped responding or its rotation was disabled..!!"), LogPrefix)
+        LogInfo(string.format("%s RotationSolver stopped responding or its rotation was disabled..!!", LogPrefix))
         return false
     end
 
@@ -219,10 +244,32 @@ function CanAssist()
 end
 
 function PrepareBlueLeveling()
-    BluName = (BluName or ""):match("^%s*(.-)%s*$")
-    if BluName == "" then
+    if type(RotationSolverSetModeWithState) ~= "function" or type(DFGetQueueState) ~= "function" or type(Dismount) ~= "function" or type(VnavmeshIsReady) ~= "function" or type(WaitUntil) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetAoE) ~= "function" or type(RotationSolverGetAoE) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    BluName = type(BluName) == "string" and BluName:match("^%s*(.-)%s*$")
+    if not BluName or not BluName:match("^%S+ %S+$") or BluName:find("%c") then
         Echo(string.format("Enter the Blue Mage's full name in BluName..!!"), LogPrefix)
         LogInfo(string.format("%s Enter the Blue Mage's full name in BluName..!!", LogPrefix))
+        return false
+    end
+
+    local function inRange(value, limits)
+        return type(value) == "number" and value >= limits.min and value <= limits.max
+    end
+
+    if not inRange(FollowDistance, FollowLimits) or not inRange(AttackRange, AttackLimits) or not inRange(MaxEngageDistance, EngageLimits) then
+        Echo(string.format("Check FollowDistance, AttackRange and MaxEngageDistance against their allowed ranges..!!"), LogPrefix)
+        LogInfo(string.format("%s Check FollowDistance, AttackRange and MaxEngageDistance against their allowed ranges..!!", LogPrefix))
+        return false
+    end
+
+    if type(DisableAoE) ~= "boolean" or type(BluTimeoutSeconds) ~= "number" or not (BluTimeoutSeconds >= 0 and BluTimeoutSeconds < math.huge) then
+        Echo(string.format("Set DisableAoE to true or false and BluTimeoutSeconds to a nonnegative number..!!"), LogPrefix)
+        LogInfo(string.format("%s Set DisableAoE to true or false and BluTimeoutSeconds to a nonnegative number..!!", LogPrefix))
         return false
     end
 
@@ -232,13 +279,14 @@ function PrepareBlueLeveling()
         return false
     end
 
-    if not WaitForPlayer(LoadTimeout) or IsDead() or IsBetweenAreas() then
-        Echo(string.format("Player unavailable, skipping Blue Leveling..!!"), LogPrefix)
-        LogInfo(string.format("%s Player unavailable, skipping Blue Leveling..!!", LogPrefix))
+    local character = WaitForPlayer(LoadTimeout) and GetCharacterName()
+    if not character or IsDead() or IsBetweenAreas() then
+        Echo(string.format("Cannot start Blue Leveling while the helper is unavailable..!!"), LogPrefix)
+        LogInfo(string.format("%s Cannot start Blue Leveling while the helper is unavailable..!!", LogPrefix))
         return false
     end
 
-    if BluName:lower() == tostring(GetCharacterName()):lower() then
+    if BluName:lower() == tostring(character):lower() then
         Echo(string.format("Run Blue Leveling on the helper character..!!"), LogPrefix)
         LogInfo(string.format("%s Run Blue Leveling on the helper character..!!", LogPrefix))
         return false
@@ -249,16 +297,24 @@ function PrepareBlueLeveling()
     end
 
     if DisableAoE then
-        local mode = ReadSavedAoE()
+        local mode = RotationSolverGetAoE()
         if not mode then
-            Echo(string.format("Could not read the saved RotationSolver AoE mode. Turn AoE off and set DisableAoE to false to manage it manually..!!"), LogPrefix)
-            LogInfo(string.format("%s Could not read the saved RotationSolver AoE mode. Turn AoE off and set DisableAoE to false to manage it manually..!!", LogPrefix))
+            Echo(string.format("Could not read the current RotationSolver AoE mode. Turn AoE off and set DisableAoE to false to manage it manually..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not read the current RotationSolver AoE mode. Turn AoE off and set DisableAoE to false to manage it manually..!!", LogPrefix))
             return false
         end
 
-        if mode ~= 0 then
+        if mode ~= "Off" then
+            if not CanAssist() then
+                return false
+            end
+
             PreviousAoE = mode
-            Execute("/rotation Settings AoEType Off")
+            if not RotationSolverSetAoE("Off") then
+                Echo(string.format("Could not confirm the RotationSolver AoE setting..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not confirm the RotationSolver AoE setting..!!", LogPrefix))
+                return false
+            end
         end
     end
 
@@ -270,48 +326,51 @@ end
 --------------------
 
 function MoveToward(goal, distance)
-    if not goal or GetDistanceToPoint(goal.X, goal.Y, goal.Z) <= distance then
+    if GetDistanceToPoint(goal.X, goal.Y, goal.Z) <= distance then
         StopMoving()
-        return
+        return true
     end
 
     local now = os.time()
-    if PathStartUntil and not PathfindInProgress() and not PathIsRunning() then
-        return
+    if PathStartUntil or PathStopUntil or (LastPathTime and now - LastPathTime < RepathSeconds) then
+        return true
     end
 
-    if LastPathGoal and now - LastPathTime < RepathSeconds then
-        return
+    if LastPathGoal then
+        if GetDistance(LastPathGoal, goal) >= RepathMoveDelta then
+            StopMoving()
+        end
+
+        return true
     end
 
-    if LastPathGoal and GetDistance(LastPathGoal, goal) < RepathMoveDelta and (PathfindInProgress() or PathIsRunning()) then
-        return
+    if not CanAssist() then
+        return false
     end
 
-    StopMoving()
-    if PathStopUntil then
-        return
+    if not VnavmeshIsReady() or not PathfindAndMoveTo(goal.X, goal.Y, goal.Z, false) then
+        Echo(string.format("Could not start a vnavmesh path. Check navigation and the destination..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not start a vnavmesh path. Check navigation and the destination..!!", LogPrefix))
+        return false
     end
 
-    LastPathGoal   = goal
     LastPathTime   = now
+    LastPathGoal   = goal
     PathStartUntil = now + StopTimeout
-    PathfindAndMoveTo(goal.X, goal.Y, goal.Z, false)
+    PathDeadline   = now + PathTimeout
+    return true
 end
 
 function DismountForTarget()
-    StopMoving()
-    ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-
-    local deadline = os.time() + DismountTimeout
-    while IsMounted() do
-        if os.time() >= deadline then
-            Disengage()
-            LogDebug(string.format("%s Could not dismount. Skipping this target until the next check..!!", LogPrefix))
-            return
-        end
-        Wait(PollSeconds)
+    if not Disengage() then
+        return false
     end
+
+    if not PathStopUntil and not Dismount(DismountTimeout) then
+        LogDebug(string.format("%s Could not dismount. Checking the target again..!!", LogPrefix))
+    end
+
+    return true
 end
 
 -------------------
@@ -320,7 +379,7 @@ end
 
 -- Keep only SND entity wrappers inside a tick and retain IDs between ticks.
 function IsAliveHostile(mob)
-    return mob and mob.EntityId and mob.EntityId ~= 0 and mob.Position and (mob.CurrentHp or 0) > 0 and mob.IsHostile and mob.IsTargetable
+    return mob and mob.EntityId and mob.EntityId ~= 0 and mob.EntityId ~= InvalidEntityId and mob.Position and (mob.CurrentHp or 0) > 0 and mob.IsHostile and mob.IsTargetable
 end
 
 function FindTaggedMob(blu)
@@ -330,7 +389,7 @@ function FindTaggedMob(blu)
     end
 
     local target = mob.Target
-    if not target or not blu.EntityId or target.EntityId ~= blu.EntityId then
+    if not target or target.EntityId ~= blu.EntityId then
         return nil
     end
 
@@ -343,8 +402,7 @@ end
 
 function Engage(mob)
     if IsMounted() then
-        DismountForTarget()
-        return true
+        return DismountForTarget()
     end
 
     if not LockedTargetId then
@@ -354,27 +412,48 @@ function Engage(mob)
 
     local target = Entity.Target
     if not target or target.EntityId ~= LockedTargetId then
+        if not mob.SetAsTarget then
+            Echo(string.format("Cannot target the Blue Mage's enemy..!!"), LogPrefix)
+            LogInfo(string.format("%s Cannot target the Blue Mage's enemy..!!", LogPrefix))
+            return false
+        end
+
         TargetOwned = true
         mob:SetAsTarget()
         target = Entity.Target
     end
 
     if not target or target.EntityId ~= LockedTargetId or not IsAliveHostile(target) then
-        Disengage()
-        return true
+        LogDebug(string.format("%s Target changed or became unavailable. Checking again..!!", LogPrefix))
+        return Disengage()
     end
 
     local reach = AttackRange + (target.HitboxRadius or 0)
     if GetDistanceToPoint(target.Position.X, target.Position.Y, target.Position.Z) > reach then
-        DisableRotation()
-        MoveToward(target.Position, reach)
-        return true
+        if RotationState.rotation ~= "off" then
+            return DisableRotation()
+        end
+
+        return MoveToward(target.Position, reach)
     end
 
     StopMoving()
-    if not RotationOn then
-        RotationOn = true
-        Execute("/rotation manual")
+    if PathStopUntil or RotationState.rotation == "manual" then
+        return true
+    end
+
+    if not CanAssist() then
+        return false
+    end
+
+    if not Entity.Target or Entity.Target.EntityId ~= LockedTargetId or not IsAliveHostile(Entity.Target) then
+        return Disengage()
+    end
+
+    if not RotationSolverSetModeWithState(RotationState, "manual", PollSeconds) then
+        Echo(string.format("Could not enable manual rotation in RotationSolver..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not enable manual rotation in RotationSolver..!!", LogPrefix))
+        return false
     end
 
     return true
@@ -385,25 +464,34 @@ end
 ------------------
 
 function AssistBlueMage()
-    if IsDead() or IsBetweenAreas() or not IsPlayerAvailable() then
-        Disengage()
-        return true
+    if IsDead() or IsBetweenAreas() or not IsPlayerAvailable() or not GetPlayerPosition() then
+        if not Disengage() then
+            return false
+        end
+
+        if not WaitUntil(function() return not IsDead() and not IsBetweenAreas() and IsPlayerAvailable() and GetPlayerPosition() end, LoadTimeout, PollSeconds) then
+            Echo(string.format("Timed out waiting for the helper character to become available..!!"), LogPrefix)
+            LogInfo(string.format("%s Timed out waiting for the helper character to become available..!!", LogPrefix))
+            return false
+        end
     end
 
     if not CanAssist() then
         return false
     end
 
-    if PathStopUntil or RotationUntil then
+    if PathStopUntil then
         return true
     end
 
     local blu = Entity.GetEntityByName(BluName)
-    if not blu or not blu.Position or (blu.CurrentHp or 0) <= 0 then
-        Disengage()
+    if not blu or not blu.Name or tostring(blu.Name):lower() ~= BluName:lower() or not blu.EntityId or blu.EntityId == 0 or blu.EntityId == InvalidEntityId or not blu.Position or (blu.CurrentHp or 0) <= 0 then
+        if not Disengage() then
+            return false
+        end
+
         if not MissingSince then
             MissingSince = os.time()
-            Echo(string.format("Waiting for %s to be alive and nearby..!!", BluName), LogPrefix)
             LogInfo(string.format("%s Waiting for %s to be alive and nearby..!!", LogPrefix, BluName))
         end
 
@@ -417,10 +505,6 @@ function AssistBlueMage()
     end
 
     MissingSince = nil
-    if not GetPlayerPosition() then
-        Disengage()
-        return true
-    end
 
     if os.time() - LastStatus >= StatusSeconds then
         LastStatus = os.time()
@@ -440,8 +524,7 @@ function AssistBlueMage()
             end
         end
 
-        Disengage()
-        return true
+        return Disengage()
     end
 
     local mob = FindTaggedMob(blu)
@@ -449,8 +532,7 @@ function AssistBlueMage()
         return Engage(mob)
     end
 
-    MoveToward(blu.Position, FollowDistance)
-    return true
+    return MoveToward(blu.Position, FollowDistance)
 end
 
 ----------------
@@ -462,7 +544,6 @@ function RunBlueLeveling()
         return false
     end
 
-    Echo(string.format("Following %s until you stop Blue Leveling..!!", BluName), LogPrefix)
     LogInfo(string.format("%s Following %s until you stop Blue Leveling..!!", LogPrefix, BluName))
 
     while true do
