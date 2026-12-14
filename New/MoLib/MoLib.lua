@@ -4368,6 +4368,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks that RotationSolver and BossModReborn AI both report inactivity
+--- @return boolean idle    true when both plugins are idle, false otherwise
+function CombatPluginsIdle()
+    local idle = RotationSolverIsActive() == false and BossModRebornIsAIEnabled() == false
+    LogDebug(string.format("[MoLib] CombatPluginsIdle: %s", tostring(idle)))
+    return idle
+end
+
+--------------------------------------------------------------------
+
 --- Resolves the internal Dalamud ProfileManager through CLR reflection
 --- Dalamud does not expose plugin collections to plugins, so the manager is reached through its service container
 --- The result is cached in ProfileReader; a failed lookup is cached too and never retried
