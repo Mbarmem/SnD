@@ -1364,6 +1364,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the current AI preset in BossModReborn
+--- @return string|nil name    selected preset name or nil if absent or unavailable
+function BossModRebornGetPreset()
+    local name = CallIpc("BossMod.AI.GetPreset", { "string" })
+    LogDebug(string.format("[MoLib] BossModRebornGetPreset: %s", tostring(name)))
+    return name
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
