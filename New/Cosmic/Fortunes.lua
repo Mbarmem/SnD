@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Cosmic Exploration - Play Cosmic Fortunes in the current sector
 plugin_dependencies:
 - vnavmesh
@@ -536,8 +536,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("Cosmic Fortunes script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s Cosmic Fortunes script completed successfully..!!", LogPrefix))
+    Echo(string.format("Fortunes script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s Fortunes script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
