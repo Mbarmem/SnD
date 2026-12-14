@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 0.6.2
+version: 0.7.0
 description: Delubrum Reginae Multi-Account - all accounts run the same recorded route, sync at bosses via combat, recover from trap deaths via raise. Role (register vs accept) via PrimaryPlayer
 plugin_dependencies:
 - AntiAfkKick-Dalamud
@@ -34,6 +34,10 @@ configs:
     default: 5
     min: 1
     max: 8
+  PartyWaitMinutes:
+    description: Minutes to wait for the full party before each queue. Set to 0 for no limit. A positive limit stops the farm when it expires.
+    default: 0
+    min: 0
   RepairThreshold:
     description: Gear % at which to repair (between runs). 0 to disable.
     default: 40
@@ -42,9 +46,11 @@ configs:
   DeathWait:
     description: Seconds to wait for a raise after a confirmed boss kill before returning alone.
     default: 180
+    min: 0
   LootWait:
     description: Seconds to wait at the final chests before leaving.
     default: 5
+    min: 0
   AbortOnStranger:
     description: Leave the duty if a non-whitelisted player is detected.
     default: true
@@ -65,22 +71,24 @@ configs:
 
 AccountsConfig     = Config.Get("Accounts")
 PrimaryPlayer      = Config.Get("PrimaryPlayer")
-MaxRuns            = tonumber(Config.Get("MaxRuns")) or 0
-RequiredPartySize  = tonumber(Config.Get("RequiredPartySize")) or 5
-RepairThreshold    = tonumber(Config.Get("RepairThreshold")) or 40
-DeathWait          = tonumber(Config.Get("DeathWait")) or 180
-LootWait           = tonumber(Config.Get("LootWait")) or 5
+MaxRuns           = Config.Get("MaxRuns")
+RequiredPartySize = Config.Get("RequiredPartySize")
+PartyWaitMinutes  = Config.Get("PartyWaitMinutes")
+RepairThreshold   = Config.Get("RepairThreshold")
+DeathWait         = Config.Get("DeathWait")
+LootWait          = Config.Get("LootWait")
 AbortOnStranger    = Config.Get("AbortOnStranger")
-StrangerCooldown   = tonumber(Config.Get("StrangerCooldown")) or 3600
-LogPrefix          = "[DRNormal]"
+StrangerCooldown  = Config.Get("StrangerCooldown")
+LogPrefix         = "[DR(Normal)]"
 
-StopFlag           = false -- Abort the current route pass.
-StopScript         = false -- Hard-stop the whole script.
-Wiped              = false -- Restart the route after returning to the entrance.
-WipeLatched        = false -- Preserve a confirmed wipe while other accounts respawn.
-WipeSeenAt         = nil   -- Start of the continuous full-wipe confirmation window.
-WipeLatchedAt      = nil   -- Start of the synchronized return grace period.
-SoloReturnAllowed  = false -- The current boss was confirmed dead while this account was down.
+RunCount          = 0
+StopFlag          = false -- Abort the current route pass.
+StopScript        = false -- Hard-stop the whole script.
+Wiped             = false -- Restart the route after returning to the entrance.
+WipeLatched       = false -- Preserve a confirmed wipe while other accounts respawn.
+WipeSeenAt        = nil   -- Start of the continuous full-wipe confirmation window.
+WipeLatchedAt     = nil   -- Start of the synchronized return grace period.
+SoloReturnAllowed = false -- The current boss was confirmed dead while this account was down.
 
 BossKilled         = {}    -- Cleared boss segments retained during route replay.
 LootCollected      = {}    -- Collected coffers retained during route replay.
@@ -88,14 +96,18 @@ LastClearedSegment = nil   -- Rendezvous checkpoint for returning accounts.
 ReplayingRoute     = false -- This account is catching up from the DR entrance.
 RetryCount         = 0
 
-StrangerCooldownUntil  = nil -- Requeue time after leaving because of a stranger.
-UpcomingBossIndex      = nil -- Next boss segment reachable from the current route position.
-ArenaJoinBossIndex     = nil -- Boss route requested by a sealed-area or crystal teleport.
-ArenaJoinSource        = nil -- Source of the current route jump for accurate logging.
-AiState                = nil
-RotationState          = nil
+StrangerCooldownUntil = nil -- Requeue time after leaving because of a stranger.
+UpcomingBossIndex     = nil -- Next boss segment reachable from the current route position.
+ArenaJoinBossIndex    = nil -- Boss route requested by a sealed-area or crystal teleport.
+ArenaJoinSource       = nil -- Source of the current route jump for accurate logging.
+CombatState           = { rotation = "off", ai = false }
+EnabledYesAlready     = false
+QueueRequested        = false
+RoutePathStarted      = false
+OfferAccepted         = false
+EntryAccepted         = false
 WaypointsMoved         = 0
-InTrapPassage          = false -- Enable the no-one-left-behind leash.
+InTrapPassage         = false -- Enable the no-one-left-behind leash.
 
 --------------------
 --    Accounts    --
@@ -105,92 +117,92 @@ InTrapPassage          = false -- Enable the no-one-left-behind leash.
 -- Lua tables and newline/comma-separated text as fallbacks for portability.
 Accounts  = {}
 Whitelist = {}
-
-function AddConfiguredAccount(name)
-    if name == nil then
-        return
-    end
-    name = tostring(name):gsub("^%s+", ""):gsub("%s+$", "")
-    local key = name:lower()
-    if name ~= "" and not Whitelist[key] then
-        Accounts[#Accounts + 1] = name
-        Whitelist[key] = true
-    end
-end
-
-AccountCount = type(AccountsConfig) == "userdata" and AccountsConfig.Count
-if type(AccountCount) == "number" then
-    for i = 0, AccountCount - 1 do
-        AddConfiguredAccount(AccountsConfig[i])
-    end
-elseif type(AccountsConfig) == "table" then
-    for _, name in ipairs(AccountsConfig) do
-        AddConfiguredAccount(name)
-    end
-elseif type(AccountsConfig) == "string" then
-    for name in AccountsConfig:gmatch("[^\r\n,]+") do
-        AddConfiguredAccount(name)
-    end
-end
-
 --============================ CONSTANT ==========================--
+
+CooldownLogInterval = 300
+BossEngageTimeout   = 30
+WalkInGrace         = 20
+ApproachTimeout     = 20
+TransitionTimeout   = 15
+PromptTimeout       = 5
+DutyExitTimeout     = 60
+RegroupTimeout      = 300
+PartyWaitWindow     = 300
+ReadyTimeout        = 300
+QueueCheckTimeout   = 15
+RecoveryTimeout     = 300
+FightTimeout        = 1800
+LiftTimeout         = 180
+RetryLogInterval    = 15
+ActionDelay         = 0.3
+PollDelay           = 0.2
+SettleDelay         = 2
+CooldownPollDelay   = 10
+StepDelay           = 0.5
+CheckDelay          = 1
+MenuDelay           = 1.5
+RegroupDelay        = 3
+RetryDelay          = 5
+
+BoundTimeout    = 900 -- Wait through DR's approximately 10-minute muster.
+EntryWait       = 20  -- Settle after loading before the first movement.
+SlowStartCount  = 3   -- Number of opening waypoints with an extra regroup pause.
+SlowStartWait   = 5   -- Pause after each slow-start waypoint.
+StopDistance           = 3
+WaypointMargin  = 2
+WaypointTimeout = 90  -- Maximum time to reach one waypoint.
+BossTimeout     = 600 -- Interval between combat-helper watchdog restarts.
+BossSettleTime  = 4   -- Out-of-combat time required to confirm a boss clear.
+
+PartyCheckDelay        = 2
+PartyGatherDist       = 20  -- Required proximity for party synchronization.
+EntranceConfirmDist   = 80  -- Maximum distance from route start after a wipe return.
+PostBossGatherTimeout = 300 -- Maximum post-boss wait for a missing account.
+PostBossStableTime    = 10  -- Continuous all-ready time before release.
+PostBossReleaseGrace  = 3   -- Allow every account to latch stability before movement.
+CatchUpGatherTimeout  = 30  -- Short checkpoint timeout for a late route replayer.
+
+NpcRange       = 3
+BossRange      = 5
+PadRange       = 1.5
+EdgeRange      = 2
+PadLandingDist = 20  -- Landing-radius fallback when transition flags are missed.
+
+-- "No one left behind" leash (trap passages): keep a rezzer in range of anyone who dies.
+RaiseRange       = 28 -- Hold when a downed teammate is within RSR range.
+RaiseHoldTimeout = 90 -- Maximum hold for a nearby raise.
+ConvoyDist       = 25 -- Distance at which a living teammate counts as a straggler.
+ConvoyMargin     = 2  -- Route-distance tolerance for the behind-me check.
+ConvoyTimeout    = 45 -- Maximum straggler wait at one waypoint.
+
+-- Wipe detection (return-to-entrance retry): the whole party must read dead continuously for this
+-- long before a wipe latches.
+WipeConfirmWindow       = 30
+WipeClickDelay    = 5  -- Let every account latch before the first one respawns.
+
+TeleportCrystalTimeout  = 30
+ArenaTeleportSettleTime = 15 -- Never let Player.IsBusy block sealed-area route control for a whole fight.
+
+SealedAreaPrompt        = "Move immediately to sealed area?"
+TeleportCrystalName     = "Teleportation Crystal"
+TeleportCrystalPrompt   = "Use the crystal to teleport?"
+TeleportCrystalApproach = { 0.05, 0.00, 345.51 }
+TeleportCrystalPosition = { -9.38, 0.11, 336.69 }
+TeleportCrystalMoveDist = 80 -- A large displacement confirms transport if zoning flags are missed.
 
 --------------------
 --    Delubrum    --
 --------------------
 
 -- Delubrum Reginae fixed values (never change).
-ZoneID          = 936
-Gangos          = 915
-HubAetheryte    = "Gangos"
-EntryNpcId      = 1032080
-EntryNpcX       = -29.862
-EntryNpcY       = -0.4095392
-EntryNpcZ       = -34.3786
-MenuPath        = { 1, 0 }   -- Sjeros: "Delubrum Reginae." -> "Enter Delubrum Reginae."
-
-------------------
---    Tuning    --
-------------------
-
-BoundTimeout           = 900 -- Wait through DR's approximately 10-minute muster.
-EntryWait              = 20  -- Settle after loading before the first movement.
-SlowStartCount         = 3   -- Number of opening waypoints with an extra regroup pause.
-SlowStartWait          = 5   -- Pause after each slow-start waypoint.
-StopDistance           = 3
-WaypointTimeout        = 90  -- Maximum time to reach one waypoint.
-BossTimeout            = 600 -- Interval between combat-helper watchdog restarts.
-BossSettleTime         = 4   -- Out-of-combat time required to confirm a boss clear.
-
-PartyCheckDelay        = 2
-PartyGatherDist        = 20  -- Required proximity for party synchronization.
-EntranceConfirmDist    = 80  -- Maximum distance from route start after a wipe return.
-PostBossGatherTimeout  = 300 -- Maximum post-boss wait for a missing account.
-PostBossStableTime     = 10  -- Continuous all-ready time before release.
-PostBossReleaseGrace   = 3   -- Allow every account to latch stability before movement.
-CatchUpGatherTimeout   = 30  -- Short checkpoint timeout for a late route replayer.
-
-PadLandingDist         = 20  -- Landing-radius fallback when transition flags are missed.
-
--- "No one left behind" leash (trap passages): keep a rezzer in range of anyone who dies.
-RaiseRange              = 28 -- Hold when a downed teammate is within RSR range.
-RaiseHoldTimeout        = 90 -- Maximum hold for a nearby raise.
-ConvoyDist              = 25 -- Distance at which a living teammate counts as a straggler.
-ConvoyMargin            = 2  -- Route-distance tolerance for the behind-me check.
-ConvoyTimeout           = 45 -- Maximum straggler wait at one waypoint.
-
--- Wipe detection (return-to-entrance retry): the whole party must read dead continuously for this
--- long before a wipe latches.
-WipeConfirmWindow       = 30
-WipeClickDelay          = 5  -- Let every account latch before the first one respawns.
-SealedAreaPrompt        = "Move immediately to sealed area?"
-TeleportCrystalName     = "Teleportation Crystal"
-TeleportCrystalPrompt   = "Use the crystal to teleport?"
-TeleportCrystalApproach = { 0.05, 0.00, 345.51 }
-TeleportCrystalPosition = { -9.38, 0.11, 336.69 }
-TeleportCrystalTimeout  = 30
-TeleportCrystalMoveDist = 80 -- A large displacement confirms transport if zoning flags are missed.
-ArenaTeleportSettleTime = 15 -- Never let Player.IsBusy block sealed-area route control for a whole fight.
+ZoneID       = 936
+Gangos       = 915
+HubAetheryte = "Gangos"
+EntryNpcId   = 1032080
+EntryNpcX    = -29.862
+EntryNpcY    = -0.4095392
+EntryNpcZ    = -34.3786
+MenuPath     = { 1, 0 }   -- Sjeros: "Delubrum Reginae." -> "Enter Delubrum Reginae."
 
 --------------------------------------------------------------------
 -- ROUTE (recorded). Each entry: Waypoints, optional TransitionDir (PathMoveDir
@@ -241,13 +253,13 @@ Route = {
             {70.18, 12.00, 44.62},
             {90.54, 12.00, 43.56},
         },
-        PadStart = { 91.57, 12.00, 43.15 },   -- last on-mesh point; vnav can't path onto the pad itself
-        PadDir   = { 1, 0, 0 },               -- push +X onto the lift; it launches you (Jumping) and warps down
+        PadStart   = { 91.57, 12.00, 43.15 },   -- last on-mesh point; vnav can't path onto the pad itself
+        PadDir     = { 1, 0, 0 },               -- push +X onto the lift; it launches you (Jumping) and warps down
         PadLanding = { 202.47, -72.00, -20.34 },
     },
     {
         Name      = "Queen's Guard",
-        Boss      = "Queen's Knight",   -- 4 enemies; gate on combat-settle
+        Boss             = "Queen's Knight",   -- 4 enemies; gate on combat-settle
         CombatSettleOnly = true,
         Waypoints = {
             {202.47, -72.00, -20.34},   -- first move off the pad after the lift lands
@@ -270,7 +282,7 @@ Route = {
     },
     {
         Name            = "Descend -> portal",
-        TrapPause       = true,   -- passage 4->5 has traps
+        TrapPause = true,   -- passage 4->5 has traps
         Waypoints       = {
             {202.03, -97.00, -396.89},
             {213.68, -95.95, -429.00},
@@ -301,8 +313,8 @@ Route = {
             {-271.91, -182.00, -97.03},
             {-272.05, -182.00, -136.80},
         },
-        PadStart = { -271.49, -182.00, -137.71 },   -- last on-mesh point before the jump
-        PadDir   = { 0, 0, -1 },                     -- push -Z onto the lift; it launches you (Jumping) and warps down
+        PadStart   = { -271.49, -182.00, -137.71 },   -- last on-mesh point before the jump
+        PadDir     = { 0, 0, -1 },                     -- push -Z onto the lift; it launches you (Jumping) and warps down
         PadLanding = { -295.12, -182.00, -236.44 },
     },
     {
@@ -324,61 +336,160 @@ Route = {
         Exit      = true,
     },
 }
-
 --=========================== FUNCTIONS ==========================--
 
--------------------
---    Toggles    --
--------------------
+function StopRoutePath()
+    if RoutePathStarted then
+        if PathIsRunning() or PathfindInProgress() then
+            PathStop()
+        end
 
-function AiON()
-    if AiState == true then
-        return
+        RoutePathStarted = false
     end
-    AiState = true
-    Execute("/bmrai on")
-    Wait(0.3)
 end
 
-function AiOFF()
-    if AiState == false then
-        return
+function StartRoutePath(x, y, z, directional)
+    if not IsBoundByDuty() or not IsInZone(ZoneID) or IsBetweenAreas() then
+        return AbortRun("Cannot start a route outside Delubrum Reginae")
     end
-    AiState = false
-    Execute("/bmrai off")
-    Wait(0.3)
+
+    if not RoutePathStarted and (PathIsRunning() or PathfindInProgress()) then
+        return AbortRun("Another path is already active")
+    end
+
+    if directional then
+        RoutePathStarted = true
+        PathMoveDir(x, y, z)
+        return true
+    end
+
+    if not PathfindAndMoveTo(x, y, z, false) then
+        LogDebug(string.format("%s Route path request declined..!!", LogPrefix))
+        return false
+    end
+
+    RoutePathStarted = true
+    return true
 end
 
-function RotationON()
-    if RotationState == "on" then
+function WithdrawQueue()
+    if not QueueRequested or IsBoundByDuty() or IsBetweenAreas() then
         return
     end
-    RotationState = "on"
-    Execute("/rotation auto")
-    Wait(0.3)
+
+    if IsOutsideDuty() then
+        QueueRequested = false
+        return
+    end
+
+    if not DFCancelQueue() then
+        LogDebug(string.format("%s Queue withdrawal unavailable, keeping the current registration..!!", LogPrefix))
+        return
+    end
+
+    -- CancelQueue sends a request. Keep ownership until both queue indicators clear.
+    QueueRequested = not IsOutsideDuty()
 end
 
-function RotationOFF()
-    if RotationState == "off" then
+function OnCleanup()
+    StopRoutePath()
+    WithdrawQueue()
+
+    if CombatState.rotation ~= "off" or CombatState.rotationPending then
+        RotationSolverSetModeWithState(CombatState, "off", ActionDelay)
+    end
+
+    if CombatState.ai or CombatState.aiPending then
+        BossModRebornSetAIWithState(CombatState, false, ActionDelay)
+    end
+
+    if EnabledYesAlready then
+        SetYesAlready(false)
+        if WaitUntil(function() return IsYesAlreadyRunning() == false end, PromptTimeout, PollDelay) then
+            EnabledYesAlready = false
+        else
+            Echo(string.format("Check YesAlready after cleanup..!!"), LogPrefix)
+            LogInfo(string.format("%s Check YesAlready after cleanup..!!", LogPrefix))
+        end
+    end
+
+    if CombatState.rotationPending or CombatState.aiPending then
+        Echo(string.format("Check rotation and AI after cleanup..!!"), LogPrefix)
+        LogInfo(string.format("%s Check rotation and AI after cleanup..!!", LogPrefix))
+    end
+end
+
+function PrepareSettings()
+    MaxRuns           = tonumber(MaxRuns) or 0
+    RequiredPartySize = tonumber(RequiredPartySize) or 5
+    PartyWaitMinutes  = tonumber(PartyWaitMinutes) or 0
+    RepairThreshold   = tonumber(RepairThreshold) or 40
+    DeathWait         = tonumber(DeathWait) or 180
+    LootWait          = tonumber(LootWait) or 5
+    StrangerCooldown  = tonumber(StrangerCooldown) or 3600
+end
+
+function AddConfiguredAccount(name)
+    if name == nil then
         return
     end
-    RotationState = "off"
-    Execute("/rotation off")
-    Wait(0.3)
+
+    name = tostring(name):gsub("^%s+", ""):gsub("%s+$", "")
+    local key = name:lower()
+    if name ~= "" and not Whitelist[key] then
+        Accounts[#Accounts + 1] = name
+        Whitelist[key] = true
+    end
+end
+
+function LoadAccounts()
+    local accountCount = type(AccountsConfig) == "userdata" and AccountsConfig.Count
+    if type(accountCount) == "number" then
+        for i = 0, accountCount - 1 do
+            AddConfiguredAccount(AccountsConfig[i])
+        end
+    elseif type(AccountsConfig) == "table" then
+        for _, name in ipairs(AccountsConfig) do
+            AddConfiguredAccount(name)
+        end
+    elseif type(AccountsConfig) == "string" then
+        for name in AccountsConfig:gmatch("[^\r\n,]+") do
+            AddConfiguredAccount(name)
+        end
+    end
 end
 
 --- Enable the plugins the run depends on: YesAlready (dialogs/raise), RotationSolver, BMR AI.
 function Setup()
+    if not IsOutsideDuty() or PathIsRunning() or PathfindInProgress() or IsAddonReady("ContentsFinderConfirm") or IsAddonReady("SelectYesno") then
+        return AbortRun("Start outside a duty with no queue, movement or confirmation open")
+    end
+
     local myName = GetCharacterName()
     if not myName or myName == "" or not Whitelist[myName:lower()] then
-        LogInfo(string.format("%s CONFIG ERROR: Accounts must include this character's exact name.", LogPrefix))
+        return AbortRun("Accounts must include this character's exact name")
+    end
+
+    LogInfo(string.format("%s Checking YesAlready, RotationSolver and BMR AI..!!", LogPrefix))
+    local enabled = IsYesAlreadyRunning()
+    if enabled == nil or not CombatPluginsIdle() then
+        Echo(string.format("Check YesAlready and start with rotation and AI idle..!!"), LogPrefix)
+        LogInfo(string.format("%s Check YesAlready and start with rotation and AI idle..!!", LogPrefix))
         return false
     end
 
-    LogInfo(string.format("%s Enabling YesAlready + RotationSolver + BMR AI.", LogPrefix))
-    SetYesAlready(true)
-    RotationON()
-    AiON()
+    if not enabled then
+        EnabledYesAlready = true
+        SetYesAlready(true)
+        if not WaitUntil(IsYesAlreadyRunning, PromptTimeout, PollDelay) then
+            return AbortRun("Could not confirm YesAlready startup")
+        end
+    end
+
+    if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) or not BossModRebornSetAIWithState(CombatState, true, ActionDelay) then
+        return AbortRun("Could not confirm rotation and AI startup")
+    end
+
     return true
 end
 
@@ -414,10 +525,69 @@ function FindStranger()
 end
 
 --- Settle after leaving DR without requiring us to observe the brief BetweenAreas transition.
-function WaitForDutyExit(timeout)
-    local deadline = os.time() + (timeout or 60)
-    while GetZoneID() == ZoneID and os.time() < deadline do Wait(0.2) end
-    WaitForPlayer()
+function AbandonDuty(reason)
+    StopFlag = true
+    Echo(string.format("%s. Leaving this duty and retrying after exit..!!", reason), LogPrefix)
+    LogInfo(string.format("%s %s. Leaving this duty and retrying after exit..!!", LogPrefix, reason))
+    return false
+end
+
+function AbortRun(reason)
+    if not StopScript then
+        Echo(string.format("%s..!!", reason), LogPrefix)
+        LogInfo(string.format("%s %s..!!", LogPrefix, reason))
+    end
+
+    StopFlag   = true
+    StopScript = true
+    return false
+end
+
+function RequirePlayer(timeout)
+    if not WaitForPlayer(timeout or ReadyTimeout) then
+        return AbortRun("Timed out waiting for the player")
+    end
+
+    return true
+end
+
+function LeaveDuty()
+    StopRoutePath()
+
+    local function outsideDuty()
+        if IsBoundByDuty() or IsBetweenAreas() then
+            return false
+        end
+
+        local zone = GetZoneID()
+        return type(zone) == "number" and zone > 0 and zone ~= ZoneID
+    end
+
+    local deadline = os.time() + DutyExitTimeout
+    while not StopScript and os.time() < deadline do
+        if IsBetweenAreas() then
+            Wait(PollDelay)
+        elseif IsBoundByDuty() then
+            if not IsInZone(ZoneID) then
+                return AbortRun("Unexpected duty. Leaving it untouched")
+            end
+
+            LeaveInstance()
+            Wait(math.max(0, math.min(SettleDelay, deadline - os.time())))
+        elseif outsideDuty() then
+            if not RequirePlayer(deadline - os.time()) then
+                return false
+            end
+
+            if outsideDuty() then
+                return true
+            end
+        else
+            Wait(PollDelay)
+        end
+    end
+
+    return AbortRun("Timed out leaving Delubrum Reginae")
 end
 
 function CheckStrangerAbort()
@@ -427,20 +597,20 @@ function CheckStrangerAbort()
 
     local stranger = FindStranger()
     if stranger then
-        LogInfo(string.format("%s Stranger detected: %s -- leaving and cooling down for %d minute(s).", LogPrefix, stranger, math.ceil(StrangerCooldown / 60)))
-        RotationOFF(); AiOFF(); PathStop()
-        local leaveAttempts = 0
-        while IsBoundByDuty() and not StopScript do
-            leaveAttempts = leaveAttempts + 1
-            LeaveInstance()
-            Wait(2)
-            if leaveAttempts % 10 == 0 and IsBoundByDuty() then
-                LogInfo(string.format("%s Still bound after %d leave attempts -- continuing.", LogPrefix, leaveAttempts))
-            end
+        LogInfo(string.format("%s Stranger detected: %s -- leaving and cooling down for %d minute(s)..!!", LogPrefix, stranger, math.ceil(StrangerCooldown / 60)))
+        if not RotationSolverSetModeWithState(CombatState, "off", ActionDelay) then
+            AbortRun("Could not confirm combat plugin settings")
+            return true
         end
-        if not IsBoundByDuty() then
+
+        if not BossModRebornSetAIWithState(CombatState, false, ActionDelay) then
+            AbortRun("Could not confirm combat plugin settings")
+            return true
+        end
+
+        StopRoutePath()
+        if LeaveDuty() then
             StrangerCooldownUntil = os.time() + StrangerCooldown
-            WaitForDutyExit(60)
         end
         StopFlag = true
         return true
@@ -453,25 +623,38 @@ function WaitForStrangerCooldown()
         return
     end
 
-    RotationOFF()
-    AiOFF()
-    PathStop()
+    if not RotationSolverSetModeWithState(CombatState, "off", ActionDelay) then
+        return AbortRun("Could not confirm combat plugin settings")
+    end
+
+    if not BossModRebornSetAIWithState(CombatState, false, ActionDelay) then
+        return AbortRun("Could not confirm combat plugin settings")
+    end
+
+    StopRoutePath()
     local nextLogAt = 0
     while os.time() < StrangerCooldownUntil and not StopScript do
         if os.time() >= nextLogAt then
             local remaining = StrangerCooldownUntil - os.time()
-            LogInfo(string.format("%s Stranger cooldown: %d minute(s) remaining.", LogPrefix, math.max(1, math.ceil(remaining / 60))))
-            nextLogAt = os.time() + 300
+            LogInfo(string.format("%s Stranger cooldown: %d minute(s) remaining..!!", LogPrefix, math.max(1, math.ceil(remaining / 60))))
+            nextLogAt = os.time() + CooldownLogInterval
         end
-        Wait(10)
+
+        Wait(CooldownPollDelay)
     end
 
     if not StopScript then
         StrangerCooldownUntil = nil
         StopFlag = false
-        RotationON()
-        AiON()
-        LogInfo(string.format("%s Stranger cooldown complete -- resuming queue loop.", LogPrefix))
+        if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+            return AbortRun("Could not confirm combat plugin settings")
+        end
+
+        if not BossModRebornSetAIWithState(CombatState, true, ActionDelay) then
+            return AbortRun("Could not confirm combat plugin settings")
+        end
+
+        LogInfo(string.format("%s Stranger cooldown complete -- resuming queue loop..!!", LogPrefix))
     end
 end
 
@@ -554,7 +737,7 @@ function DetectWipe()
         if (os.time() - WipeSeenAt) >= WipeConfirmWindow then
             WipeLatched = true
             WipeLatchedAt = os.time()
-            LogInfo(string.format("%s Party wipe confirmed -- return begins in %ds.", LogPrefix, WipeClickDelay))
+            LogInfo(string.format("%s Party wipe confirmed -- return begins in %ds..!!", LogPrefix, WipeClickDelay))
         end
     else
         WipeSeenAt = nil   -- not (yet) a full wipe -- reset the confirmation window
@@ -572,19 +755,28 @@ function RecoverFromWipe(reason, allowSolo)
         return false
     end
 
-    LogInfo(string.format("%s Wipe recovery: %s -- returning to the entrance.", LogPrefix, reason))
-    PathStop()
+    LogInfo(string.format("%s Wipe recovery: %s -- returning to the entrance..!!", LogPrefix, reason))
+    StopRoutePath()
     local returnRequested = false
-    local nextLogAt = os.time() + 15
+    local nextLogAt       = os.time() + RetryLogInterval
+    local deadline        = os.time() + RecoveryTimeout
     while IsDead() and IsBoundByDuty() and not StopScript do
-        if IsAddonReady("SelectYesno") then
-            Execute("/callback SelectYesno true 0")
-            returnRequested = true
-        elseif os.time() >= nextLogAt then
-            LogInfo(string.format("%s Waiting for the return-to-entrance prompt.", LogPrefix))
-            nextLogAt = os.time() + 15
+        if os.time() >= deadline then
+            return AbortRun("Timed out returning to the entrance")
         end
-        Wait(0.5)
+
+        if not returnRequested and IsAddonReady("SelectYesno") then
+            local prompt = GetNodeText("SelectYesno", 1, 2):lower()
+            if prompt:find("return to the starting point", 1, true) or prompt:find("return to the entrance", 1, true) then
+                returnRequested = true
+                Execute("/callback SelectYesno true 0")
+            end
+        elseif os.time() >= nextLogAt then
+            LogInfo(string.format("%s Waiting for the return-to-entrance prompt..!!", LogPrefix))
+            nextLogAt = os.time() + RetryLogInterval
+        end
+
+        Wait(StepDelay)
     end
 
     if IsDead() or not returnRequested then
@@ -594,22 +786,31 @@ function RecoverFromWipe(reason, allowSolo)
         return false
     end
 
-    WaitForPlayer()
-    Wait(2)
+    if not RequirePlayer() then
+        return false
+    end
+
+    Wait(SettleDelay)
 
     local firstWaypoint = Route[1] and Route[1].Waypoints and Route[1].Waypoints[1]
     local entranceDistance = firstWaypoint and GetDistanceToPoint(firstWaypoint[1], firstWaypoint[2], firstWaypoint[3]) or nil
     if not entranceDistance or entranceDistance > EntranceConfirmDist then
-        LogInfo(string.format("%s Revived away from the entrance -- treating it as a raise, not a route retry.", LogPrefix))
+        LogInfo(string.format("%s Revived away from the entrance -- treating it as a raise, not a route retry..!!", LogPrefix))
         SoloReturnAllowed = false
         ResetWipeState()
-        RotationON()
+        if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+            return AbortRun("Could not confirm combat plugin settings")
+        end
+
         return false
     end
 
-    RotationON()
-    Wiped = true      -- only now, after a confirmed respawn
-    StopFlag = true   -- unwind the current pass; RunInstance restarts the route
+    if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+        return AbortRun("Could not confirm combat plugin settings")
+    end
+
+    Wiped             = true      -- only now, after a confirmed respawn
+    StopFlag          = true   -- unwind the current pass; RunInstance restarts the route
     ReplayingRoute = true
     SoloReturnAllowed = false
     ResetWipeState()
@@ -623,10 +824,15 @@ function HandleDeath()
     if not IsDead() then
         return false
     end
-    LogInfo(string.format("%s Died -- waiting for raise.", LogPrefix))
-    PathStop()
+
+    LogInfo(string.format("%s Died -- waiting for raise..!!", LogPrefix))
+    StopRoutePath()
     local deadSince = os.time()
     while IsDead() and not StopFlag and not StopScript and IsBoundByDuty() do
+        if os.time() - deadSince >= DeathWait + RecoveryTimeout then
+            return AbortRun("Timed out waiting for a raise")
+        end
+
         if DetectWipe() then
             if RecoverFromWipe("full party wipe", false) then
                 return true
@@ -636,16 +842,22 @@ function HandleDeath()
                 return true
             end
         end
-        Wait(1)
+
+        Wait(CheckDelay)
     end
 
     if not IsDead() then
-        LogInfo(string.format("%s Raised -- resuming.", LogPrefix))
+        LogInfo(string.format("%s Raised -- resuming..!!", LogPrefix))
         SoloReturnAllowed = false
         ResetWipeState()
-        WaitForPlayer()
-        Wait(2)               -- ride out the transition / weakness
-        RotationON()
+        if not RequirePlayer() then
+            return false
+        end
+
+        Wait(SettleDelay)               -- ride out the transition / weakness
+        if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+            return AbortRun("Could not confirm combat plugin settings")
+        end
     end
     return true
 end
@@ -670,10 +882,11 @@ function TryJoinSealedArea()
         return false
     end
 
-    LogInfo(string.format("%s Sealed-area teleport offered -- joining %s and discarding stale navigation.", LogPrefix, bossSegment.Name))
-    PathStop()
+    LogInfo(string.format("%s Sealed-area teleport offered -- joining %s and discarding stale navigation..!!", LogPrefix, bossSegment.Name))
+    StopRoutePath()
 
-    local deadline = os.time() + 5
+    Execute("/callback SelectYesno true 0")
+    local deadline = os.time() + PromptTimeout
     while os.time() < deadline do
         if not IsAddonReady("SelectYesno") then
             break
@@ -682,14 +895,14 @@ function TryJoinSealedArea()
         if type(currentPrompt) ~= "string" or not string.find(currentPrompt, SealedAreaPrompt, 1, true) then
             break
         end
-        Execute("/callback SelectYesno true 0")
-        Wait(0.3)
+
+        Wait(ActionDelay)
     end
 
     if IsAddonReady("SelectYesno") then
         local currentPrompt = GetNodeText("SelectYesno", 1, 2)
         if type(currentPrompt) == "string" and string.find(currentPrompt, SealedAreaPrompt, 1, true) then
-            LogInfo(string.format("%s Sealed-area callback did not close the prompt -- keeping the current route.", LogPrefix))
+            LogInfo(string.format("%s Sealed-area callback did not close the prompt -- keeping the current route..!!", LogPrefix))
             return false
         end
     end
@@ -697,20 +910,24 @@ function TryJoinSealedArea()
     ArenaJoinBossIndex = UpcomingBossIndex
     ArenaJoinSource = "sealed-area teleport"
     InTrapPassage = false
-    PathStop()
+    StopRoutePath()
     local settleDeadline = os.time() + ArenaTeleportSettleTime
-    while os.time() < settleDeadline and (IsBetweenAreas() or not IsPlayerAvailable()) do Wait(0.2) end
-    if not IsPlayerAvailable() then
-        LogInfo(string.format("%s Sealed-area teleport still reports busy after %ds -- resuming route control anyway.", LogPrefix, ArenaTeleportSettleTime))
+    while os.time() < settleDeadline and (IsBetweenAreas() or not IsPlayerAvailable()) do
+        Wait(PollDelay)
     end
-    Wait(1)
+
+    if not IsPlayerAvailable() then
+        LogInfo(string.format("%s Sealed-area teleport still reports busy after %ds -- resuming route control anyway..!!", LogPrefix, ArenaTeleportSettleTime))
+    end
+
+    Wait(CheckDelay)
     return true
 end
 
 --- On a wipe replay, use DR's checkpoint crystal after the opening launch pad. A failed
 --- interaction is non-fatal: RunInstance simply continues along the full recorded route.
 function UseTeleportationCrystal()
-    LogInfo(string.format("%s Wipe replay: attempting the Teleportation Crystal checkpoint.", LogPrefix))
+    LogInfo(string.format("%s Wipe replay: attempting the Teleportation Crystal checkpoint..!!", LogPrefix))
     MoveToWaypoint(TeleportCrystalApproach[1], TeleportCrystalApproach[2], TeleportCrystalApproach[3])
     if StopFlag then
         return false
@@ -719,50 +936,58 @@ function UseTeleportationCrystal()
         return true
     end
 
-    if not MoveToTarget(TeleportCrystalName, 3) then
-        LogInfo(string.format("%s Teleportation Crystal could not be reached -- continuing the full route.", LogPrefix))
-        return false
-    end
-    PathStop()
-    if not Interact(TeleportCrystalName) then
-        LogInfo(string.format("%s Teleportation Crystal interaction failed -- continuing the full route.", LogPrefix))
+    if not MoveToTarget(TeleportCrystalName, NpcRange) then
+        LogInfo(string.format("%s Teleportation Crystal could not be reached -- continuing the full route..!!", LogPrefix))
         return false
     end
 
+    StopRoutePath()
+    if not Interact(TeleportCrystalName) then
+        LogInfo(string.format("%s Teleportation Crystal interaction failed -- continuing the full route..!!", LogPrefix))
+        return false
+    end
+
+    local confirmed = false
     local deadline = os.time() + TeleportCrystalTimeout
     while os.time() < deadline and not StopFlag and IsBoundByDuty() do
         if TryJoinSealedArea() then
             return true
         end
         if IsBetweenAreas() then
-            WaitForPlayer()
-            Wait(2)
-            LogInfo(string.format("%s Teleportation Crystal transport confirmed.", LogPrefix))
-            return true
+            if not RequirePlayer(deadline - os.time()) then
+                return false
+            end
+
+            Wait(SettleDelay)
         end
 
         local distance = GetDistanceToPoint(TeleportCrystalPosition[1], TeleportCrystalPosition[2], TeleportCrystalPosition[3])
-        if distance and distance >= TeleportCrystalMoveDist then
-            WaitForPlayer()
-            Wait(2)
-            LogInfo(string.format("%s Teleportation Crystal transport confirmed by displacement.", LogPrefix))
+        if not IsBetweenAreas() and IsInZone(ZoneID) and distance and distance < math.huge and distance >= TeleportCrystalMoveDist then
+            if not RequirePlayer(deadline - os.time()) then
+                return false
+            end
+
+            Wait(SettleDelay)
+            LogInfo(string.format("%s Teleportation Crystal transport confirmed by displacement..!!", LogPrefix))
             return true
         end
 
-        if IsAddonReady("SelectYesno") then
+        if not confirmed and IsAddonReady("SelectYesno") then
             local prompt = GetNodeText("SelectYesno", 1, 2)
             if type(prompt) == "string" and string.find(prompt, TeleportCrystalPrompt, 1, true) then
+                confirmed = true
                 Execute("/callback SelectYesno true 0")
             end
         end
         if CheckStrangerAbort() then
             return false
         end
-        Wait(0.3)
+
+        Wait(ActionDelay)
     end
 
-    PathStop()
-    LogInfo(string.format("%s Teleportation Crystal did not transport within %ds -- continuing the full route.", LogPrefix, TeleportCrystalTimeout))
+    StopRoutePath()
+    LogInfo(string.format("%s Teleportation Crystal did not transport within %ds -- continuing the full route..!!", LogPrefix, TeleportCrystalTimeout))
     return false
 end
 
@@ -824,8 +1049,13 @@ function WaitForDownedTeammates(range, timeout)
     if not DeadTeammateNearby(range) then
         return
     end
-    LogInfo(string.format("%s Teammate down within %dy -- holding for raise.", LogPrefix, range))
-    PathStop(); RotationON()
+
+    LogInfo(string.format("%s Teammate down within %dy -- holding for raise..!!", LogPrefix, range))
+    StopRoutePath()
+    if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+        return AbortRun("Could not confirm combat plugin settings")
+    end
+
     local deadline = os.time() + timeout
     while not StopFlag and not ArenaJoinBossIndex and DeadTeammateNearby(range) do
         if TryJoinSealedArea() then
@@ -841,11 +1071,14 @@ function WaitForDownedTeammates(range, timeout)
             return
         end
         if os.time() >= deadline then
-            LogInfo(string.format("%s Raise wait timed out (%ds) -- proceeding short-handed.", LogPrefix, timeout)); return
+            LogInfo(string.format("%s Raise wait timed out (%ds) -- proceeding short-handed..!!", LogPrefix, timeout))
+            return
         end
-        Wait(1)
+
+        Wait(CheckDelay)
     end
-    LogInfo(string.format("%s Teammate(s) back up -- resuming.", LogPrefix))
+
+    LogInfo(string.format("%s Teammate(s) back up -- resuming..!!", LogPrefix))
 end
 
 --- Don't outrun the tail: hold at a waypoint until stragglers behind me close up (rez any down meanwhile).
@@ -872,9 +1105,11 @@ function WaitForConvoy(nextWp, gap, timeout)
             return
         end
         if os.time() >= deadline then
-            LogInfo(string.format("%s Convoy wait timed out -- advancing.", LogPrefix)); return
+            LogInfo(string.format("%s Convoy wait timed out -- advancing..!!", LogPrefix))
+            return
         end
-        Wait(1)
+
+        Wait(CheckDelay)
     end
 end
 
@@ -884,8 +1119,9 @@ end
 
 --- Death-aware move to a single point: interrupts on death, waits for raise, resumes.
 function MoveToWaypoint(x, y, z)
-    PathfindAndMoveTo(x, y, z, false)
+    StartRoutePath(x, y, z, false)
     local t0 = os.time()
+    local heldForRaise = false
     while not StopFlag and not ArenaJoinBossIndex do
         if TryJoinSealedArea() then
             return
@@ -898,63 +1134,77 @@ function MoveToWaypoint(x, y, z)
             if StopFlag then
                 return
             end
-            PathfindAndMoveTo(x, y, z, false)   -- resume after raise
+
+            StartRoutePath(x, y, z, false)   -- resume after raise
             t0 = os.time()
         end
 
         -- Trap-passage leash: freeze the instant a teammate drops so a rezzer stays in range.
-        if InTrapPassage and not PrimaryPlayer and DeadTeammateNearby(RaiseRange) then
+        if InTrapPassage and not PrimaryPlayer and not heldForRaise and DeadTeammateNearby(RaiseRange) then
+            heldForRaise = true
             WaitForDownedTeammates(RaiseRange, RaiseHoldTimeout)
             if StopFlag or ArenaJoinBossIndex then
                 return
             end
-            PathfindAndMoveTo(x, y, z, false)   -- resume toward the waypoint after the hold
+
+            StartRoutePath(x, y, z, false)   -- resume toward the waypoint after the hold
             t0 = os.time()
         end
 
         local d = GetDistanceToPoint(x, y, z)
         if d and d <= StopDistance then
-            PathStop()
+            StopRoutePath()
             return
         end
 
         if not PathIsRunning() and not PathfindInProgress() then
-            if d and d <= StopDistance + 2 then
-                PathStop()
+            if d and d <= StopDistance + WaypointMargin then
+                StopRoutePath()
                 return
             end
-            PathfindAndMoveTo(x, y, z, false)   -- path ended short; re-issue
+
+            StartRoutePath(x, y, z, false)   -- path ended short; re-issue
         end
         if (os.time() - t0) >= WaypointTimeout then
-            LogInfo(string.format("%s Waypoint timeout (%.1f,%.1f,%.1f) -- skipping.", LogPrefix, x, y, z))
-            PathStop(); return
+            LogInfo(string.format("%s Waypoint timeout (%.1f,%.1f,%.1f) -- skipping..!!", LogPrefix, x, y, z))
+            StopRoutePath()
+            return
         end
-        Wait(0.2)
+
+        Wait(PollDelay)
     end
 end
 
 function WalkWaypoints(waypoints, trapPause)
-    RotationON()
+    if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+        return AbortRun("Could not confirm combat plugin settings")
+    end
+
     InTrapPassage = trapPause and true or false
     for i, wp in ipairs(waypoints) do
         if StopFlag or ArenaJoinBossIndex then
             break
         end
-        LogInfo(string.format("%s Waypoint %d/%d -> %.1f, %.1f, %.1f", LogPrefix, i, #waypoints, wp[1], wp[2], wp[3]))
+
+        LogInfo(string.format("%s Waypoint %d/%d -> %.1f, %.1f, %.1f..!!", LogPrefix, i, #waypoints, wp[1], wp[2], wp[3]))
         MoveToWaypoint(wp[1], wp[2], wp[3])
         if StopFlag or ArenaJoinBossIndex then
             break
         end
         WaypointsMoved = WaypointsMoved + 1
         if WaypointsMoved <= SlowStartCount then
-            LogInfo(string.format("%s Slow-start pause (%d/%d).", LogPrefix, WaypointsMoved, SlowStartCount))
+            LogInfo(string.format("%s Slow-start pause (%d/%d)..!!", LogPrefix, WaypointsMoved, SlowStartCount))
             Wait(SlowStartWait)
         end
+
         -- Trap passage: the primary (tank) runs blind and soaks the traps; the followers hold
         -- for any downed teammate (keeping a rezzer in range) and wait for stragglers to close up,
         -- so nobody gets left dead behind while the group walks on to the boss.
         if trapPause and not PrimaryPlayer then
-            RotationON()
+            if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+                return AbortRun("Could not confirm combat plugin settings")
+            end
+
             WaitForDownedTeammates(RaiseRange, RaiseHoldTimeout)
             if ArenaJoinBossIndex then
                 break
@@ -966,72 +1216,109 @@ function WalkWaypoints(waypoints, trapPause)
         end
     end
     InTrapPassage = false
-    PathStop()
+    StopRoutePath()
 end
 
 --- Reach the portal edge precisely (waypoints stop short), then push (PathMoveDir) into the
 --- portal until the sub-area loads. `start` = tight approach point; `dir` = push direction.
-function DoTransition(dir, start)
-    -- 1) Pathfind right onto the portal edge (vnav handles the stairs; PathMoveDir can't).
-    if start then
-        LogInfo(string.format("%s Transition: approaching edge (%.1f, %.1f, %.1f).", LogPrefix, start[1], start[2], start[3]))
-        PathfindAndMoveTo(start[1], start[2], start[3], false)
-        local by = os.time() + 15
-        while not StopFlag and not IsBetweenAreas() do
+function DoTransition(dir, start, destination)
+    if not start or not destination then
+        return AbortRun("Missing portal edge or destination waypoint")
+    end
+
+    local function CrossedPortal()
+        if IsBetweenAreas() or not IsBoundByDuty() or not IsInZone(ZoneID) then
+            return false
+        end
+
+        -- The next waypoint is across the map. A short walk at the edge cannot reach that side.
+        local edge = GetDistanceToPoint(start[1], start[2], start[3])
+        local exit = GetDistanceToPoint(destination[1], destination[2], destination[3])
+        return edge ~= nil and edge < math.huge and exit ~= nil and exit >= 0 and exit < edge
+    end
+
+    if not IsBetweenAreas() and not CrossedPortal() then
+        LogInfo(string.format("%s Approaching portal edge (%.1f, %.1f, %.1f)..!!", LogPrefix, start[1], start[2], start[3]))
+        local deadline = os.time() + TransitionTimeout
+        while not StopFlag and not IsBetweenAreas() and IsBoundByDuty() do
             if TryJoinSealedArea() then
-                return
+                return true
             end
-            if IsDead() then
-                HandleDeath(); if StopFlag then return end
-                PathfindAndMoveTo(start[1], start[2], start[3], false); by = os.time() + 15
+        if IsDead() then
+            HandleDeath()
+                if StopFlag then
+                    return false
+                end
+
+                deadline = os.time() + TransitionTimeout
             end
-            local d = GetDistanceToPoint(start[1], start[2], start[3])
-            if d and d <= 1.5 then
-                PathStop()
+
+            local distance = GetDistanceToPoint(start[1], start[2], start[3])
+            if (distance and distance <= PadRange) or CrossedPortal() or os.time() >= deadline then
                 break
             end
-            if os.time() >= by then
-                break
-            end
+
             if not PathIsRunning() and not PathfindInProgress() then
-                PathfindAndMoveTo(start[1], start[2], start[3], false)
+                StartRoutePath(start[1], start[2], start[3], false)
             end
-            Wait(0.3)
+
+            Wait(ActionDelay)
+        end
+
+        StopRoutePath()
+        if StopFlag or not IsBoundByDuty() then
+            return false
+        end
+
+        if not IsBetweenAreas() and not CrossedPortal() then
+            local distance = GetDistanceToPoint(start[1], start[2], start[3])
+            if not distance or distance < 0 or distance > EdgeRange then
+                return AbandonDuty("Could not reach the portal edge")
+            end
         end
     end
 
-    -- 2) Push through until IsBetweenAreas (the transition fires).
-    LogInfo(string.format("%s Transition: PathMoveDir(%.2f, %.2f, %.2f).", LogPrefix, dir[1], dir[2], dir[3]))
-    PathStop()
-    local deadline = os.time() + 20
-    while not StopFlag and not IsBetweenAreas() do
+    StopRoutePath()
+
+    local deadline = os.time() + ApproachTimeout
+    while not StopFlag and IsBoundByDuty() and not IsBetweenAreas() and not CrossedPortal() do
         if TryJoinSealedArea() then
-            return
+            return true
         end
+
         if IsDead() then
             HandleDeath()
-            if StopFlag then
-                return
-            end
-            deadline = os.time() + 20            -- fresh push window after the raise
+            break
         elseif os.time() >= deadline then
             break
         elseif IsPlayerAvailable() then
-            PathMoveDir(dir[1], dir[2], dir[3])
+            StartRoutePath(dir[1], dir[2], dir[3], true)
         end
-        Wait(0.5)
+
+        Wait(StepDelay)
     end
-    PathStop()
-    WaitForPlayer()
-    Wait(2)
+
+    StopRoutePath()
+    if StopFlag or not IsBoundByDuty() or not RequirePlayer() then
+        return false
+    end
+
+    if not WaitUntil(CrossedPortal, TransitionTimeout, PollDelay) then
+        return AbandonDuty("Could not confirm the portal crossing")
+    end
+
+    Wait(SettleDelay)
+    return true
 end
 
 --- Reach the last on-mesh point before an aetherial lift, then push straight onto the pad
 --- (PathMoveDir, no pathfinding, so vnav can't wander) until it launches us. `Jumping` fires on
 --- pad contact, `BetweenAreas` on the load. Mirrors DoTransition; used where vnav can't path the pad.
 function DoPadTransition(start, dir, landing)
+    local deadline = os.time() + LiftTimeout
+
     local function HasLanded()
-        if not landing then
+        if not landing or IsBetweenAreas() or IsJumping() or not IsBoundByDuty() or not IsInZone(ZoneID) then
             return false
         end
         local distance = GetDistanceToPoint(landing[1], landing[2], landing[3])
@@ -1039,15 +1326,25 @@ function DoPadTransition(start, dir, landing)
     end
 
     local function FinishLaunch(attempt)
-        PathStop()
-        WaitForPlayer()
-        Wait(2)
-        LogInfo(string.format("%s Lift succeeded on attempt %d.", LogPrefix, attempt))
+        StopRoutePath()
+        local remaining = math.min(TransitionTimeout, deadline - os.time())
+        if not WaitUntil(function() return HasLanded() and IsPlayerAvailable() end, remaining, PollDelay) then
+            LogDebug(string.format("%s Landing unconfirmed on attempt %d..!!", LogPrefix, attempt))
+            return false
+        end
+
+        Wait(math.max(0, math.min(SettleDelay, deadline - os.time())))
+        LogInfo(string.format("%s Lift succeeded on attempt %d..!!", LogPrefix, attempt))
         return true
     end
 
     local attempt = 0
     while not StopFlag and IsBoundByDuty() do
+        if os.time() >= deadline then
+            StopRoutePath()
+            return AbortRun("Timed out reaching the lift")
+        end
+
         if TryJoinSealedArea() then
             return true
         end
@@ -1055,9 +1352,12 @@ function DoPadTransition(start, dir, landing)
 
         -- Return to the recorded edge before every attempt. This is also the fallback after
         -- a failed push, preventing repeated pushes from an unknown position on or beside the pad.
-        LogInfo(string.format("%s Lift attempt %d: approaching edge (%.1f, %.1f, %.1f).", LogPrefix, attempt, start[1], start[2], start[3]))
-        PathfindAndMoveTo(start[1], start[2], start[3], false)
-        local approachDeadline = os.time() + 20
+        LogInfo(string.format("%s Lift attempt %d: approaching edge (%.1f, %.1f, %.1f)..!!", LogPrefix, attempt, start[1], start[2], start[3]))
+        if not IsBetweenAreas() and not IsJumping() and not HasLanded() then
+            StartRoutePath(start[1], start[2], start[3], false)
+        end
+
+        local approachDeadline = math.min(deadline, os.time() + ApproachTimeout)
         while not StopFlag and IsBoundByDuty() and not IsBetweenAreas() and not IsJumping() do
             if TryJoinSealedArea() then
                 return true
@@ -1070,42 +1370,45 @@ function DoPadTransition(start, dir, landing)
                 if StopFlag then
                     return false
                 end
-                PathfindAndMoveTo(start[1], start[2], start[3], false)
-                approachDeadline = os.time() + 20
+
+                StartRoutePath(start[1], start[2], start[3], false)
+                approachDeadline = math.min(deadline, os.time() + ApproachTimeout)
             end
 
             local distance = GetDistanceToPoint(start[1], start[2], start[3])
-            if distance and distance <= 1.5 then
-                PathStop()
+            if distance and distance <= PadRange then
+                StopRoutePath()
                 break
             end
             if os.time() >= approachDeadline then
                 break
             end
             if not PathIsRunning() and not PathfindInProgress() then
-                PathfindAndMoveTo(start[1], start[2], start[3], false)
+                StartRoutePath(start[1], start[2], start[3], false)
             end
-            Wait(0.3)
+
+            Wait(ActionDelay)
         end
 
         if StopFlag or not IsBoundByDuty() then
-            PathStop()
+            StopRoutePath()
             return false
-        end
-        if IsBetweenAreas() or IsJumping() or HasLanded() then
-            return FinishLaunch(attempt)
         end
 
         local edgeDistance = GetDistanceToPoint(start[1], start[2], start[3])
-        if not edgeDistance or edgeDistance > 2 then
-            PathStop()
-            LogInfo(string.format("%s Lift attempt %d could not reach the edge (distance=%s) -- retrying approach.", LogPrefix, attempt, tostring(edgeDistance)))
-            Wait(1)
+        if IsBetweenAreas() or IsJumping() or HasLanded() then
+            if FinishLaunch(attempt) then
+                return true
+            end
+        elseif not edgeDistance or edgeDistance > EdgeRange then
+            StopRoutePath()
+            LogInfo(string.format("%s Lift attempt %d could not reach the edge (distance=%s) -- retrying approach..!!", LogPrefix, attempt, tostring(edgeDistance)))
+            Wait(CheckDelay)
         else
-        LogInfo(string.format("%s Lift attempt %d: PathMoveDir(%.2f, %.2f, %.2f) onto the pad.", LogPrefix, attempt, dir[1], dir[2], dir[3]))
-        PathStop()
-        local launchDeadline = os.time() + 15
-        while not StopFlag and IsBoundByDuty() and not IsBetweenAreas() and not IsJumping() do
+            LogInfo(string.format("%s Lift attempt %d: PathMoveDir(%.2f, %.2f, %.2f) onto the pad..!!", LogPrefix, attempt, dir[1], dir[2], dir[3]))
+            StopRoutePath()
+            local launchDeadline = math.min(deadline, os.time() + TransitionTimeout)
+            while not StopFlag and IsBoundByDuty() and not IsBetweenAreas() and not IsJumping() do
             if TryJoinSealedArea() then
                 return true
             end
@@ -1120,22 +1423,27 @@ function DoPadTransition(start, dir, landing)
                 break
             elseif os.time() >= launchDeadline then
                 break
-            elseif IsPlayerAvailable() then
-                PathMoveDir(dir[1], dir[2], dir[3])
+                elseif IsPlayerAvailable() then
+                    StartRoutePath(dir[1], dir[2], dir[3], true)
+                end
+
+                Wait(ActionDelay)
             end
-            Wait(0.3)
-        end
-        PathStop()
 
-        if IsBetweenAreas() or IsJumping() or HasLanded() then
-            return FinishLaunch(attempt)
-        end
+            StopRoutePath()
 
-        LogInfo(string.format("%s Lift attempt %d did not launch within 15s -- returning to the edge and retrying.", LogPrefix, attempt))
-        Wait(1)
+            if (IsBetweenAreas() or IsJumping() or HasLanded()) and FinishLaunch(attempt) then
+                return true
+            end
+
+            if not StopFlag and os.time() < deadline then
+                LogInfo(string.format("%s Lift attempt %d did not reach the landing, retrying..!!", LogPrefix, attempt))
+                Wait(CheckDelay)
+            end
         end
     end
-    PathStop()
+
+    StopRoutePath()
     return false
 end
 
@@ -1147,7 +1455,7 @@ end
 --- boss so the tank (which runs the traps blind, ahead of the group) doesn't pull solo.
 --- Timeout returns false so a dead/stuck straggler can't stall the pull forever.
 function WaitForParty(maxDist, timeout)
-    timeout = timeout or 60
+    timeout = timeout or DutyExitTimeout
     local need = RequiredPartySize - 1
     if need < 1 then
         return true
@@ -1180,10 +1488,11 @@ function WaitForParty(maxDist, timeout)
             return true
         end
         if os.time() >= deadline then
-            LogInfo(string.format("%s Party gather timeout: %d/%d within %dy -- pulling anyway.", LogPrefix, near, need, maxDist))
+            LogInfo(string.format("%s Party gather timeout: %d/%d within %dy -- pulling anyway..!!", LogPrefix, near, need, maxDist))
             return false
         end
-        Wait(1)
+
+        Wait(CheckDelay)
     end
     return false
 end
@@ -1211,11 +1520,16 @@ function MissingNearbyAccounts(maxDist)
 end
 
 --- After a wipe, hold at the entrance until every configured account has fully respawned nearby.
---- This barrier deliberately has no timeout because route replay must begin in sync.
+--- Abandon this duty if the party cannot regroup within RegroupTimeout.
 function WaitForRetryParty(maxDist)
     local lastMissing = ""
     local nextLogAt = 0
+    local deadline    = os.time() + RegroupTimeout
     while IsBoundByDuty() and not StopScript do
+        if os.time() >= deadline then
+            return AbandonDuty("Timed out regrouping at the entrance")
+        end
+
         if CheckStrangerAbort() then
             return false
         end
@@ -1229,17 +1543,18 @@ function WaitForRetryParty(maxDist)
 
         local missing = MissingNearbyAccounts(maxDist)
         if #missing == 0 then
-            LogInfo(string.format("%s All configured accounts assembled at the entrance.", LogPrefix))
+            LogInfo(string.format("%s All configured accounts assembled at the entrance..!!", LogPrefix))
             return true
         end
 
         local missingText = table.concat(missing, ", ")
         if missingText ~= lastMissing or os.time() >= nextLogAt then
-            LogInfo(string.format("%s Waiting at entrance for: %s", LogPrefix, missingText))
+            LogInfo(string.format("%s Waiting at entrance for: %s..!!", LogPrefix, missingText))
             lastMissing = missingText
-            nextLogAt = os.time() + 15
+            nextLogAt   = os.time() + RetryLogInterval
         end
-        Wait(1)
+
+        Wait(CheckDelay)
     end
     return false
 end
@@ -1273,19 +1588,19 @@ function WaitForPostBossParty(maxDist, timeout)
         if #missing == 0 then
             if not stableSince then
                 stableSince = os.time()
-                LogInfo(string.format("%s Party assembled -- holding %ds to confirm stability.", LogPrefix, PostBossStableTime))
+                LogInfo(string.format("%s Party assembled -- holding %ds to confirm stability..!!", LogPrefix, PostBossStableTime))
             elseif not releaseAt and (os.time() - stableSince) >= PostBossStableTime then
                 releaseAt = os.time() + PostBossReleaseGrace
-                LogInfo(string.format("%s Party stable -- releasing in %ds.", LogPrefix, PostBossReleaseGrace))
+                LogInfo(string.format("%s Party stable -- releasing in %ds..!!", LogPrefix, PostBossReleaseGrace))
             elseif releaseAt and os.time() >= releaseAt then
-                LogInfo(string.format("%s Post-boss checkpoint released.", LogPrefix))
+                LogInfo(string.format("%s Post-boss checkpoint released..!!", LogPrefix))
                 return true
             end
         else
             -- Once this account has confirmed stability, another healthy account leaving range
             -- means the group has begun moving. Follow it instead of resetting into a solo wait.
             if releaseAt and not unsafeNearby then
-                LogInfo(string.format("%s Group started moving -- releasing this account to follow.", LogPrefix))
+                LogInfo(string.format("%s Group started moving -- releasing this account to follow..!!", LogPrefix))
                 return true
             end
             stableSince = nil
@@ -1297,62 +1612,100 @@ function WaitForPostBossParty(maxDist, timeout)
             if missingText == "" then
                 missingText = "stability confirmation"
             end
-            LogInfo(string.format("%s Post-boss gather timed out after %ds; continuing without: %s", LogPrefix, timeout, missingText))
+
+            LogInfo(string.format("%s Post-boss gather timed out after %ds; continuing without: %s..!!", LogPrefix, timeout, missingText))
             return false
         end
         if missingText ~= "" and (missingText ~= lastMissing or os.time() >= nextLogAt) then
-            LogInfo(string.format("%s Post-boss checkpoint waiting for: %s", LogPrefix, missingText))
+            LogInfo(string.format("%s Post-boss checkpoint waiting for: %s..!!", LogPrefix, missingText))
             lastMissing = missingText
-            nextLogAt = os.time() + 15
+            nextLogAt   = os.time() + RetryLogInterval
         end
-        Wait(1)
+
+        Wait(CheckDelay)
     end
     return false
 end
 
+--- The final boss requires duty completion. Other encounters use HP or combat ending.
 --- Engage a boss and wait for the kill. Death-aware so a trap/mechanic death doesn't
 --- false-trigger the "combat ended" gate.
 function FightBoss(seg)
     local name = seg.Boss
-    LogInfo(string.format("%s Engaging: %s", LogPrefix, tostring(name or "(walk-in)")))
-    RotationON()
+    LogInfo(string.format("%s Engaging: %s..!!", LogPrefix, tostring(name or "(walk-in)")))
+    if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+        AbortRun("Could not confirm combat plugin settings")
+        return "abort"
+    end
 
     if not seg.WalkIn and name then
-        local engageBy = os.time() + 30
+        local engageBy = os.time() + BossEngageTimeout
         while not IsInCombat() and os.time() < engageBy and not StopFlag do
             if IsDead() then
                 HandleDeath()
             else
-                MoveToTarget(name, 5)
+                if not MoveToTarget(name, BossRange) then
+                    LogInfo(string.format("%s Could not reach %s, checking combat again..!!", LogPrefix, name))
+                end
             end
-            Wait(1)
+
+            Wait(CheckDelay)
         end
     else
-        local engageBy = os.time() + 20
+        local engageBy = os.time() + ApproachTimeout
         while not IsInCombat() and os.time() < engageBy and not StopFlag do
+            if seg.Exit and DFIsDutyComplete() then
+                break
+            end
+
             if IsDead() then
                 HandleDeath()
             end
-            Wait(1)
+
+            Wait(CheckDelay)
         end
     end
 
     local deadline      = os.time() + BossTimeout
     local combatStarted = false
     local endedAt       = nil
+    local fightDeadline = os.time() + FightTimeout
     local watchdogCount = 0
     while not StopFlag and IsBoundByDuty() do
+        if os.time() >= fightDeadline then
+            AbandonDuty("Boss fight timed out")
+            return "abort"
+        end
+
         if os.time() >= deadline then
             watchdogCount = watchdogCount + 1
-            LogInfo(string.format("%s Boss watchdog %d: restarting combat helpers for %s.", LogPrefix, watchdogCount, tostring(name)))
-            PathStop()
-            RotationOFF()
-            AiOFF()
-            Wait(1)
-            RotationON()
-            AiON()
+            LogInfo(string.format("%s Boss watchdog %d: restarting combat helpers for %s..!!", LogPrefix, watchdogCount, tostring(name)))
+            StopRoutePath()
+            if not RotationSolverSetModeWithState(CombatState, "off", ActionDelay) then
+                AbortRun("Could not confirm combat plugin settings")
+                return "abort"
+            end
+
+            if not BossModRebornSetAIWithState(CombatState, false, ActionDelay) then
+                AbortRun("Could not confirm combat plugin settings")
+                return "abort"
+            end
+
+            Wait(CheckDelay)
+            if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+                AbortRun("Could not confirm combat plugin settings")
+                return "abort"
+            end
+
+            if not BossModRebornSetAIWithState(CombatState, true, ActionDelay) then
+                AbortRun("Could not confirm combat plugin settings")
+                return "abort"
+            end
+
             if not IsDead() and name and not seg.WalkIn then
-                MoveToTarget(name, 5)
+                if not MoveToTarget(name, BossRange) then
+                    LogInfo(string.format("%s Could not reach %s, checking combat again..!!", LogPrefix, name))
+                end
             end
             deadline = os.time() + BossTimeout
         end
@@ -1366,8 +1719,8 @@ function FightBoss(seg)
 
         -- Check the kill first: a successful party kill while we are down must win over
         -- the wipe timer. Loot/movement will then wait for a raise or recover at the entrance.
-        if bossKilled then
-            LogInfo(string.format("%s Boss down: %s (HP 0).", LogPrefix, tostring(name)))
+        if (seg.Exit and DFIsDutyComplete()) or (not seg.Exit and bossKilled) then
+            LogInfo(string.format("%s Boss down: %s..!!", LogPrefix, tostring(name)))
             if IsDead() then
                 SoloReturnAllowed = true
             end
@@ -1382,29 +1735,42 @@ function FightBoss(seg)
             SoloReturnAllowed = false
             combatStarted = true
             endedAt = nil
+        elseif seg.Exit then
+            if bossPresent and not combatStarted then
+                endedAt = nil
+            else
+                endedAt = endedAt or os.time()
+                if os.time() - endedAt >= WalkInGrace then
+                    AbandonDuty("Could not confirm Delubrum Reginae completion")
+                    return "abort"
+                end
+            end
         elseif combatStarted then
             endedAt = endedAt or os.time()
             if (os.time() - endedAt) >= BossSettleTime then
-                LogInfo(string.format("%s Boss down: %s (combat ended).", LogPrefix, tostring(name or "(walk-in)")))
+                LogInfo(string.format("%s Boss down: %s (combat ended)..!!", LogPrefix, tostring(name or "(walk-in)")))
                 return "cleared"
             end
         elseif bossPresent then
             endedAt = nil                           -- alive but not engaged -> pull it
             if name and not seg.WalkIn then
-                MoveToTarget(name, 5)
+                if not MoveToTarget(name, BossRange) then
+                    LogInfo(string.format("%s Could not reach %s, checking combat again..!!", LogPrefix, name))
+                end
             end
         else
             -- Never engaged and boss not on the field. For a targetable boss that means it's
             -- already dead (a straggler arriving late) -> advance. For a walk-in boss, nil is
             -- normal before aggro, so wait longer for combat to start.
             endedAt = endedAt or os.time()
-            local grace = seg.WalkIn and 20 or BossSettleTime
+            local grace = seg.WalkIn and WalkInGrace or BossSettleTime
             if (os.time() - endedAt) >= grace then
-                LogInfo(string.format("%s %s not on field -- advancing.", LogPrefix, tostring(name)))
+                LogInfo(string.format("%s %s not on field -- advancing..!!", LogPrefix, tostring(name)))
                 return "cleared"
             end
         end
-        Wait(1)
+
+        Wait(CheckDelay)
     end
     return Wiped and "retry" or "abort"
 end
@@ -1415,145 +1781,222 @@ end
 
 --- Loot each Personal Spoils coffer.
 function LootSpoils(coffers)
-    RotationON()
+    if not RotationSolverSetModeWithState(CombatState, "auto", ActionDelay) then
+        return AbortRun("Could not confirm combat plugin settings")
+    end
+
     for _, c in ipairs(coffers) do
         if StopFlag then
             return false
         end
         MoveToWaypoint(c[1], c[2], c[3])
-        if StopFlag then
+        if StopFlag or ArenaJoinBossIndex then
             return false
         end
-        Interact("Personal Spoils")
-        Wait(1.5)
+
+        if not Interact("Personal Spoils") then
+            LogInfo(string.format("%s Could not interact with Personal Spoils, leaving the segment unmarked..!!", LogPrefix))
+            return false
+        end
+
+        Wait(MenuDelay)
     end
     return not StopFlag
 end
 
 function ExitDuty()
     Wait(LootWait)
-    local leaveAttempts = 0
-    while IsBoundByDuty() and not StopScript do
-        leaveAttempts = leaveAttempts + 1
-        LeaveInstance()
-        Wait(2)
-        if leaveAttempts % 10 == 0 and IsBoundByDuty() then
-            LogInfo(string.format("%s Still bound after %d completed-duty leave attempts -- continuing.", LogPrefix, leaveAttempts))
-        end
+    if not IsBoundByDuty() or not IsInZone(ZoneID) or not DFIsDutyComplete() then
+        return AbandonDuty("Could not verify the clear before leaving")
     end
-    if IsBoundByDuty() then
-        return false
-    end
-    WaitForDutyExit(60)
-    return true
+
+    return LeaveDuty()
 end
 
 -----------------
 --    Entry    --
 -----------------
 
-function SelectTalkOption(index, timeout)
-    timeout = timeout or 5
+function SelectTalkOption(index, timeout, submitsQueue)
+    timeout = timeout or PromptTimeout
     local deadline = os.time() + timeout
     while os.time() < deadline do
         local cbAddon
-        if IsAddonReady("SelectString") then cbAddon = "SelectString"
-        elseif IsAddonReady("SelectIconString") then cbAddon = "SelectIconString" end
+        if IsAddonReady("SelectString") then
+            cbAddon = "SelectString"
+        elseif IsAddonReady("SelectIconString") then
+            cbAddon = "SelectIconString"
+        end
+
         if cbAddon then
-            LogInfo(string.format("%s Menu: /callback %s true %d", LogPrefix, cbAddon, index))
-            Execute(string.format("/callback %s true %d", cbAddon, index)); Wait(1)
+            if submitsQueue then
+                if not IsOutsideDuty() or not HasPartySize(RequiredPartySize) then
+                    return false
+                end
+
+                QueueRequested = true
+            end
+
+            LogInfo(string.format("%s Menu: /callback %s true %d..!!", LogPrefix, cbAddon, index))
+            Execute(string.format("/callback %s true %d", cbAddon, index))
+            Wait(CheckDelay)
             return true
         end
-        Wait(0.3)
+
+        Wait(ActionDelay)
     end
-    LogInfo(string.format("%s No talk menu for index %d.", LogPrefix, index))
+
+    LogInfo(string.format("%s No talk menu for index %d..!!", LogPrefix, index))
     return false
 end
 
 function AcceptEntryConfirms()
-    if IsAddonReady("ContentsFinderConfirm") then
-        Execute("/callback ContentsFinderConfirm Commence"); Wait(1)
-    elseif IsAddonReady("SelectYesno") then
-        Execute("/callback SelectYesno true 0"); Wait(1)
+    OfferAccepted = DFConfirmDuty("Delubrum Reginae", OfferAccepted)
+    if not OfferAccepted and not EntryAccepted and not IsAddonReady("ContentsFinderConfirm") and IsAddonReady("SelectYesno") then
+        local prompt   = GetNodeText("SelectYesno", 1, 2):lower()
+        local request  = prompt:match("^%s*(.-)%s*$")
+        local enter    = request == "enter delubrum reginae?" or request == "do you wish to enter delubrum reginae?"
+        local register = request == "register for delubrum reginae?" or request == "do you wish to register for delubrum reginae?"
+        if enter or register then
+            EntryAccepted = true
+            Execute("/callback SelectYesno true 0")
+        end
     end
 end
 
 function RegisterForDelubrum()
     if not IsInZone(Gangos) then
-        LogInfo(string.format("%s Teleporting to '%s'...", LogPrefix, HubAetheryte))
-        Teleport(HubAetheryte); WaitForPlayer()
-    end
-    MoveTo(EntryNpcX, EntryNpcY, EntryNpcZ, 3)
-    WaitForPlayer()
-    local npcName = GetNPCName(EntryNpcId)
-    if not npcName or npcName == "" then
-        LogInfo(string.format("%s Could not resolve NPC %d.", LogPrefix, EntryNpcId)); return
-    end
-    LogInfo(string.format("%s Interacting with '%s'...", LogPrefix, npcName))
-    MoveToTarget(npcName, 3); Interact(npcName); Wait(1)
-    for _, idx in ipairs(MenuPath) do
-        if not SelectTalkOption(idx, 5) then
-            return
-        end
-    end
-end
-
-function WaitForRequiredParty()
-    local last = -1
-    while not HasPartySize(RequiredPartySize) and not StopFlag do
-        local c = GetPartyCount()
-        if c ~= last then
-            LogInfo(string.format("%s Waiting for party: %d/%d.", LogPrefix, c, RequiredPartySize))
-            last = c
-        end
-        Wait(PartyCheckDelay)
-    end
-end
-
---- Wait to be bound. While actively queued we wait indefinitely; the timeout only
---- counts once we've LEFT the queue without binding (i.e. something dropped).
-function WaitUntilBound(timeout)
-    local idle = os.time()
-    while not IsBoundByDuty() do
-        AcceptEntryConfirms()
-        if not HasPartySize(RequiredPartySize) then
+        LogInfo(string.format("%s Teleporting to '%s'..!!", LogPrefix, HubAetheryte))
+        if not Teleport(HubAetheryte, ReadyTimeout, Gangos) then
             return false
         end
-        if IsInDutyQueue() then
-            idle = os.time()                       -- still queued -- keep waiting
-        elseif (os.time() - idle) >= timeout then
-            return false                           -- not queued and not bound -> give up
-        end
-        Wait(1)
     end
+
+    if not MoveTo(EntryNpcX, EntryNpcY, EntryNpcZ, NpcRange) or not RequirePlayer() then
+        return false
+    end
+
+    local npcName = GetNPCName(EntryNpcId)
+    if not npcName or npcName == "" then
+        LogInfo(string.format("%s Could not resolve NPC %d..!!", LogPrefix, EntryNpcId))
+        return false
+    end
+
+    LogInfo(string.format("%s Interacting with '%s'..!!", LogPrefix, npcName))
+    if not MoveToTarget(npcName, NpcRange) or not Interact(npcName) then
+        return false
+    end
+
+    Wait(CheckDelay)
+    for step, idx in ipairs(MenuPath) do
+        if not HasPartySize(RequiredPartySize) or not SelectTalkOption(idx, PromptTimeout, step == #MenuPath) then
+            return false
+        end
+    end
+
     return true
 end
 
---- Primary registers; everyone accepts the Duty Ready pop.
-function EnterDuty()
-    if PrimaryPlayer then
-        RegisterForDelubrum()
-        -- Confirm the registration actually put us in the queue; if not, retry (re-register).
-        local queued = false
-        for _ = 1, 15 do
-            if IsInDutyQueue() or IsBoundByDuty() then
-                queued = true
-                break
-            end
-            Wait(1)
-        end
-        if not queued then
-            LogInfo(string.format("%s Registration didn't queue -- will retry.", LogPrefix))
+function WaitUntilBound(timeout)
+    local deadline = os.time() + timeout
+    while not IsBoundByDuty() do
+        if os.time() >= deadline then
+            WithdrawQueue()
+            LogInfo(string.format("%s Timed out waiting for duty entry..!!", LogPrefix))
             return false
         end
-        LogInfo(string.format("%s Registered (in duty queue).", LogPrefix))
-        if not IsBoundByDuty() then
-            LogInfo(string.format("%s Primary returning to the inn while queued.", LogPrefix))
-            Lifestream("Inn")
+
+        if not HasPartySize(RequiredPartySize) then
+            WithdrawQueue()
+            return false
+        end
+
+        if not IsBetweenAreas() then
+            AcceptEntryConfirms()
+            if QueueRequested and not OfferAccepted and IsOutsideDuty() then
+                QueueRequested = false
+                return false
+            end
+        end
+
+        Wait(CheckDelay)
+    end
+
+    return true
+end
+
+function WaitForQueueParty()
+    if PartyWaitMinutes > 0 then
+        return WaitForRequiredParty(RequiredPartySize, LogPrefix, PartyCheckDelay, PartyWaitMinutes * 60)
+    end
+
+    while not StopScript do
+        if WaitForRequiredParty(RequiredPartySize, LogPrefix, PartyCheckDelay, PartyWaitWindow) then
+            return true
         end
     end
+
+    return false
+end
+
+function EnterDuty()
+    if IsBetweenAreas() or not HasPartySize(RequiredPartySize) then
+        return false
+    end
+
+    if IsBoundByDuty() then
+        return true
+    end
+
+    if PrimaryPlayer then
+        if not IsOutsideDuty() or IsAddonReady("ContentsFinderConfirm") then
+            if QueueRequested then
+                return WaitUntilBound(BoundTimeout)
+            end
+
+            return AbortRun("A duty queue is already active")
+        end
+
+        QueueRequested = false
+        OfferAccepted  = false
+        EntryAccepted  = false
+
+        if not RegisterForDelubrum() then
+            return false
+        end
+
+        local queued = WaitUntil(function()
+            if IsBoundByDuty() then
+                return true
+            end
+
+            if not IsBetweenAreas() and HasPartySize(RequiredPartySize) then
+                AcceptEntryConfirms()
+            end
+
+            return IsInDutyQueue() or IsBoundByDuty() or OfferAccepted
+        end, QueueCheckTimeout, CheckDelay)
+        if not queued then
+            if not IsOutsideDuty() then
+                return WaitUntilBound(BoundTimeout)
+            end
+
+            QueueRequested = false
+            LogInfo(string.format("%s Registration didn't queue -- will retry..!!", LogPrefix))
+            return false
+        end
+
+        LogInfo(string.format("%s Registered (in duty queue)..!!", LogPrefix))
+        if not IsBoundByDuty() and not IsBetweenAreas() and not OfferAccepted and IsInDutyQueue() then
+            LogInfo(string.format("%s Primary returning to the inn while queued..!!", LogPrefix))
+            if not Lifestream("Inn") then
+                LogInfo(string.format("%s Inn travel failed, waiting for the duty here..!!", LogPrefix))
+            end
+    end
+    end
+
     -- Secondaries don't need to be in Gangos -- the Duty Ready pop reaches them anywhere.
-    LogInfo(string.format("%s Waiting to be bound...", LogPrefix))
+    LogInfo(string.format("%s Waiting to be bound..!!", LogPrefix))
     return WaitUntilBound(BoundTimeout)
 end
 
@@ -1573,7 +2016,7 @@ end
 --- Run the recorded route. A recovered wipe starts a fresh pass from the entrance;
 --- cleared bosses and collected coffers are skipped while their travel segments are replayed.
 function RunInstance()
-    LogInfo(string.format("%s Inside -- settling %ds before first move.", LogPrefix, EntryWait))
+    LogInfo(string.format("%s Inside -- settling %ds before first move..!!", LogPrefix, EntryWait))
     Wait(EntryWait)
 
     BossKilled = {}
@@ -1587,7 +2030,7 @@ function RunInstance()
     ArenaJoinSource = nil
     ResetWipeState()
 
-    while IsBoundByDuty() and not StopScript do
+    while IsBoundByDuty() and IsInZone(ZoneID) and not StopScript do
         StopFlag = false
         Wiped = false
         WaypointsMoved = 0
@@ -1611,21 +2054,27 @@ function RunInstance()
             UpcomingBossIndex = FindUpcomingBossIndex(routeIndex)
 
             if joinedBoss then
-                LogInfo(string.format("%s Joined %s via %s -- skipping obsolete route waypoints.", LogPrefix, seg.Name, joinSource or "route teleport"))
+                LogInfo(string.format("%s Joined %s via %s -- skipping obsolete route waypoints..!!", LogPrefix, seg.Name, joinSource or "route teleport"))
                 ArenaJoinSource = nil
                 if joinSource == "Teleportation Crystal" and seg.Waypoints and #seg.Waypoints > 0 then
                     local finalWaypoint = seg.Waypoints[#seg.Waypoints]
-                    LogInfo(string.format("%s Crystal arrival: moving to %s's final approach waypoint.", LogPrefix, seg.Name))
+                    LogInfo(string.format("%s Crystal arrival: moving to %s's final approach waypoint..!!", LogPrefix, seg.Name))
                     MoveToWaypoint(finalWaypoint[1], finalWaypoint[2], finalWaypoint[3])
                 end
             else
-                LogInfo(string.format("%s Segment: %s", LogPrefix, seg.Name))
+                LogInfo(string.format("%s Segment: %s..!!", LogPrefix, seg.Name))
                 WalkWaypoints(seg.Waypoints, seg.TrapPause)
                 if not StopFlag and not ArenaJoinBossIndex and seg.TransitionDir then
-                    DoTransition(seg.TransitionDir, seg.TransitionStart)
+                    local nextSegment = Route[routeIndex + 1]
+                    local destination = nextSegment and nextSegment.Waypoints and nextSegment.Waypoints[1]
+                    if not DoTransition(seg.TransitionDir, seg.TransitionStart, destination) and not StopFlag then
+                        return false
+                    end
                 end
                 if not StopFlag and not ArenaJoinBossIndex and seg.PadStart then
-                    DoPadTransition(seg.PadStart, seg.PadDir, seg.PadLanding)
+                    if not DoPadTransition(seg.PadStart, seg.PadDir, seg.PadLanding) and not StopFlag then
+                        return false
+                    end
                 end
                 if ReplayingRoute and routeIndex == 1 and not StopFlag and not ArenaJoinBossIndex then
                     local crystalBossIndex = FindUpcomingBossIndex(routeIndex + 1)
@@ -1638,7 +2087,7 @@ function RunInstance()
 
             if not StopFlag and not ArenaJoinBossIndex and (seg.Boss or seg.WalkIn) then
                 if BossKilled[seg.Name] then
-                    LogInfo(string.format("%s Already cleared: %s -- skipping fight.", LogPrefix, seg.Name))
+                    LogInfo(string.format("%s Already cleared: %s -- skipping fight..!!", LogPrefix, seg.Name))
                 else
                     if seg.TrapPause and not joinedBoss then
                         WaitForParty(PartyGatherDist)
@@ -1651,7 +2100,11 @@ function RunInstance()
                         joinedBoss = true
                     end
 
-                    if not ArenaJoinBossIndex then
+                    if not StopFlag and not ArenaJoinBossIndex then
+                        if not IsBoundByDuty() or not IsInZone(ZoneID) then
+                            return false
+                        end
+
                         local result = FightBoss(seg)
                         if result == "cleared" then
                             BossKilled[seg.Name] = true
@@ -1676,7 +2129,7 @@ function RunInstance()
 
             if not StopFlag and not ArenaJoinBossIndex and LastClearedSegment == seg.Name then
                 if ReplayingRoute then
-                    LogInfo(string.format("%s Reached catch-up checkpoint: %s.", LogPrefix, seg.Name))
+                    LogInfo(string.format("%s Reached catch-up checkpoint: %s..!!", LogPrefix, seg.Name))
                     WaitForPostBossParty(PartyGatherDist, CatchUpGatherTimeout)
                     if not StopFlag then
                         ReplayingRoute = false
@@ -1702,91 +2155,141 @@ function RunInstance()
         ArenaJoinSource = nil
         if Wiped and IsBoundByDuty() and not StopScript then
             RetryCount = RetryCount + 1
-            LogInfo(string.format("%s Retry %d -- replaying the route from the DR entrance.", LogPrefix, RetryCount))
-            WaitForPlayer()
+            LogInfo(string.format("%s Retry %d -- replaying the route from the DR entrance..!!", LogPrefix, RetryCount))
+            if not RequirePlayer() then
+                return false
+            end
+
             StopFlag = false
-            LogInfo(string.format("%s Regrouping at the entrance before retry %d.", LogPrefix, RetryCount))
+            LogInfo(string.format("%s Regrouping at the entrance before retry %d..!!", LogPrefix, RetryCount))
             if not WaitForRetryParty(PartyGatherDist) then
                 return false
             end
-            Wait(3)
+
+            Wait(RegroupDelay)
         else
-            return not StopFlag
+            break
         end
     end
     return false
 end
 
---=========================== EXECUTION ==========================--
+function RunDRNormal()
+    local missingDuty   = type(DFIsDutyComplete) ~= "function" or type(DFConfirmDuty) ~= "function" or type(IsOutsideDuty) ~= "function"
+    local missingWaits  = type(WaitForRequiredParty) ~= "function" or type(WaitUntil) ~= "function"
+    local missingCombat = type(CombatPluginsIdle) ~= "function" or type(RotationSolverSetModeWithState) ~= "function"
+    local missingAI     = type(BossModRebornIsAIEnabled) ~= "function" or type(BossModRebornSetAIWithState) ~= "function"
+    if missingDuty or missingWaits or missingCombat or missingAI then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
 
-if #Accounts ~= RequiredPartySize then
-    LogInfo(string.format("%s CONFIG ERROR: Accounts contains %d name(s), but RequiredPartySize is %d.", LogPrefix, #Accounts, RequiredPartySize))
-    return
-end
+    PrepareSettings()
+    LoadAccounts()
 
-if not Setup() then
-    return
-end
+    if #Accounts ~= RequiredPartySize then
+        return AbortRun(string.format("Accounts contains %d name(s), but RequiredPartySize is %d", #Accounts, RequiredPartySize))
+    end
 
-RunCount = 0
-while not StopScript do
+    if not Setup() then
+        return false
+    end
+
+    while not StopScript do
     WaitForStrangerCooldown()
     if StopScript then
         break
     end
 
-    -- MaxRuns caps the primary only; secondaries cycle until the primary stops registering.
+        -- MaxRuns caps the primary only; secondaries cycle until the primary stops registering.
     if PrimaryPlayer and MaxRuns > 0 and RunCount >= MaxRuns then
         break
-    end
+        end
 
-    WaitForRequiredParty()
-    if StopScript then
+        if not WaitForQueueParty() then
+            AbortRun("Timed out waiting for the required party")
+            break
+        end
+
+        if StopScript then
         break
-    end
+        end
 
-    if not IsBoundByDuty() and RepairThreshold > 0 and NeedsRepair(RepairThreshold) then
-        Repair(RepairThreshold); Wait(1)
-    end
-
-    local entered = IsBoundByDuty()
-    if not entered then
-        entered = EnterDuty()
+        local entered = IsBoundByDuty()
         if not entered then
-            LogInfo(string.format("%s Entry failed. Retrying.", LogPrefix))
-            Wait(5)
-        end
+            if RepairThreshold > 0 and IsOutsideDuty() and NeedsRepair(RepairThreshold) then
+                if not Repair(RepairThreshold) then
+                    AbortRun("Could not confirm repairs")
+                    break
+                end
+
+                Wait(CheckDelay)
+            end
+
+            entered = EnterDuty()
+            if StopScript then
+                break
+            end
+
+            if not entered then
+                LogInfo(string.format("%s Entry failed. Retrying..!!", LogPrefix))
+            end
     end
 
-    if entered then
-        WaitForPlayer()
-        LogInfo(string.format("%s Inside zone %d (expected %d).", LogPrefix, GetZoneID(), ZoneID))
-        local cleared = RunInstance()
-        if IsBoundByDuty() and not StopScript then
-            local leaveAttempts = 0
-            while IsBoundByDuty() and not StopScript do
-                leaveAttempts = leaveAttempts + 1
-                LeaveInstance()
-                Wait(2)
-                if leaveAttempts % 10 == 0 and IsBoundByDuty() then
-                    LogInfo(string.format("%s Still bound after %d fallback leave attempts -- continuing.", LogPrefix, leaveAttempts))
-                end
+        if entered then
+            QueueRequested = false
+            OfferAccepted  = false
+            EntryAccepted  = false
+
+            if not RequirePlayer() then
+                break
             end
-            if not IsBoundByDuty() then
-                WaitForDutyExit(60)
+
+            if not IsBoundByDuty() or not IsInZone(ZoneID) then
+                return AbortRun("Expected Delubrum Reginae. Leaving the current duty untouched")
+            end
+
+            LogInfo(string.format("%s Inside zone %d (expected %d)..!!", LogPrefix, GetZoneID(), ZoneID))
+            local cleared = RunInstance()
+            if not StopScript and (StopFlag or IsBoundByDuty() or GetZoneID() == ZoneID) and not LeaveDuty() then
+                break
+            end
+
+            if cleared and not StopScript and not StopFlag then
+                RunCount = RunCount + 1
+                LogInfo(string.format("%s Run finished: %d..!!", LogPrefix, RunCount))
+            elseif not StopScript then
+                LogInfo(string.format("%s Run ended without a clear -- not counted..!!", LogPrefix))
+                StopFlag = false
             end
         end
-        if cleared and not StopScript then
-            RunCount = RunCount + 1
-            LogInfo(string.format("%s Run finished: %d.", LogPrefix, RunCount))
-        elseif not StopScript then
-            LogInfo(string.format("%s Run ended without a clear -- not counted.", LogPrefix))
-        end
+
+        Wait(entered and CheckDelay or RetryDelay)
     end
-    Wait(1)
+
+    if not RotationSolverSetModeWithState(CombatState, "off", ActionDelay) then
+        return AbortRun("Could not confirm combat plugin settings")
+    end
+
+    if not BossModRebornSetAIWithState(CombatState, false, ActionDelay) then
+        return AbortRun("Could not confirm combat plugin settings")
+    end
+
+    LogInfo(string.format("%s Stopped after %d run(s)..!!", LogPrefix, RunCount))
+
+    return not StopScript and PrimaryPlayer and MaxRuns > 0 and RunCount >= MaxRuns
 end
 
-RotationOFF(); AiOFF()
-LogInfo(string.format("%s Stopped after %d run(s).", LogPrefix, RunCount))
+function Finish(success)
+    if success then
+        Echo(string.format("DR(Normal) script completed successfully..!!"), LogPrefix)
+        LogInfo(string.format("%s DR(Normal) script completed successfully..!!", LogPrefix))
+    end
+end
+
+--=========================== EXECUTION ==========================--
+
+Finish(RunDRNormal())
 
 --============================== END =============================--
