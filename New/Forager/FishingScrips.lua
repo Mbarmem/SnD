@@ -218,15 +218,15 @@ FishTable = {
         zoneId                      = 1190,
         zoneName                    = "Shaaloani",
         autoHookPreset              = "[SND] Zorgor Condor - Orange Scrips",
-        fishingSpots = {
-            maxHeight               = 1024,
-            waypoints = {
+        fishingSpots                = {
+            maxHeight   = 1024,
+            waypoints   = {
                 { x =  -4.47, y = -6.85, z =  747.47 },
                 { x =  59.27, y = -2.00, z =  735.09 },
                 { x = 135.71, y =  6.12, z =  715.00 },
                 { x = 212.50, y = 12.20, z =  739.26 }
             },
-            pointToFace             = { x = 134.07, y = 6.07, z = 10000 }
+            pointToFace = { x = 134.07, y = 6.07, z = 10000 }
         },
         scripColor                  = "Orange",
         collectiblesTurnInListIndex = 6
@@ -238,15 +238,15 @@ FishTable = {
         zoneId                      = 959,
         zoneName                    = "Mare Lamentorum",
         autoHookPreset              = "[SND] Fleeting Brand - Purple Scrips",
-        fishingSpots = {
-            maxHeight               = 30,
-            waypoints = {
+        fishingSpots                = {
+            maxHeight   = 30,
+            waypoints   = {
                 { x = 10.05, y = 26.89, z = 448.99 },
                 { x = 37.71, y = 22.36, z = 481.05 },
                 { x = 58.87, y = 22.22, z = 487.95 },
                 { x = 71.79, y = 22.39, z = 477.65 }
             },
-            pointToFace             = { x = 37.71, y = 22.36, z = 1000 }
+            pointToFace = { x = 37.71, y = 22.36, z = 1000 }
         },
         scripColor                  = "Purple",
         collectiblesTurnInListIndex = 28
@@ -489,6 +489,7 @@ function ReadHookPreset()
             break
         end
     end
+
     file:close()
 
     if not found or not selected then
@@ -527,6 +528,7 @@ function TravelToHub(city, target)
             LogInfo(string.format("%s No aetheryte available for %s..!!", LogPrefix, city.zoneName))
             return false
         end
+
         if not TravelWithRetry(name, city.zoneId, LogPrefix) then
             return false
         end
@@ -604,9 +606,10 @@ function WalkTo(point, range, fly, retrySpot)
                 Wait(ActionDelay)
                 StopMoving()
                 started = os.time()
-                Moving = true
+                Moving  = true
                 PathfindAndMoveTo(point.x, point.y, point.z, true)
             end
+
             previous = Player and Player.Entity and Player.Entity.Position
             checkAt  = os.time() + StuckTimeout
         end
@@ -653,6 +656,7 @@ function OpenShop(name, addon, action)
         else
             Interact(name, 3)
         end
+
         Wait(PollSeconds)
     end
 
@@ -746,6 +750,7 @@ function RepairGear()
             Execute("/callback SelectYesno true 0")
             confirmed = true
         end
+
         if not NeedsRepair(RepairThreshold) then
             CloseShop()
             return true
@@ -814,10 +819,12 @@ function CollectableAppraiser()
             if IsAddonReady("SelectYesno") and GetItemCount(GathererScripId) >= ScripExchangeItem.price then
                 break
             end
+
             Echo(string.format("Turn-in did not consume %s..!!", SelectedFish.fishName), LogPrefix)
             LogInfo(string.format("%s Turn-in did not consume %s..!!", LogPrefix, SelectedFish.fishName))
             return false
         end
+
         count = remaining
     end
 
@@ -853,6 +860,7 @@ function ScripExchange()
                 Execute("/callback ShopExchangeItemDialog true 0")
                 confirmed = true
             end
+
             current = GetItemCount(GathererScripId)
         until current < balance or os.time() >= deadline
 
@@ -861,6 +869,7 @@ function ScripExchange()
             LogInfo(string.format("%s Could not confirm purchase of %s. Check the scrip colour and inventory space..!!", LogPrefix, item.itemName))
             return false
         end
+
         balance = current
     end
 
@@ -1006,8 +1015,10 @@ function SelectFishingSpot()
             if point and (point.X - x)^2 + (point.Z - z)^2 <= 9 then
                 y = point.Y
             end
+
             return { x = x, y = y, z = z }
         end
+
         remaining = remaining - length
     end
 
@@ -1026,6 +1037,7 @@ function MoveToFishingSpot()
         if not TravelWithRetry(name, SelectedFish.zoneId, LogPrefix) then
             return false
         end
+
         ResetAt = nil
     end
 
@@ -1040,6 +1052,7 @@ function MoveToFishingSpot()
             LogInfo(string.format("%s Timed out waiting for vnavmesh..!!", LogPrefix))
             return false
         end
+
         Wait(PollSeconds)
     end
 
@@ -1048,6 +1061,7 @@ function MoveToFishingSpot()
         if not IsMounted() then
             Mount()
         end
+
         if not IsMounted() then
             ReportMovementFailure("Could not mount for the fishing spot", true)
             return true, false
@@ -1065,6 +1079,7 @@ function MoveToFishingSpot()
             LogInfo(string.format("%s Could not dismount at the fishing spot..!!", LogPrefix))
             return false
         end
+
         ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
         Wait(ActionDelay)
     end
@@ -1145,6 +1160,7 @@ function FishAtSpot()
         elseif IsPlayerAvailable() then
             ExecuteAction(CharacterAction.Actions.castFishing)
         end
+
         Wait(ActionDelay)
     end
 
@@ -1156,6 +1172,7 @@ function FishAtSpot()
             LogInfo(string.format("%s Could not stop fishing..!!", LogPrefix))
             return false
         end
+
         ExecuteAction(CharacterAction.Actions.quitFishing)
         Wait(ActionDelay)
     end
@@ -1202,6 +1219,7 @@ function RunCycle()
             LogInfo(string.format("%s Could not check retainer ventures..!!", LogPrefix))
             return false
         end
+
         if ready then
             return ProcessRetainers()
         end
@@ -1212,6 +1230,7 @@ function RunCycle()
         if GetItemCount(SelectedFish.fishId) > 0 then
             return RunShops()
         end
+
         return TravelToHub(SelectedHubCity, SelectedHubCity.scripExchange)
     end
 
@@ -1231,6 +1250,7 @@ function RunFishingScrips()
         if not RunCycle() then
             return false
         end
+
         Wait(PollSeconds)
     end
 end
