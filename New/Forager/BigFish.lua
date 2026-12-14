@@ -959,6 +959,7 @@ FishData = {
 function StopMoving()
     if Moving then
         Moving = false
+
         if PathfindInProgress() or PathIsRunning() then
             PathStop()
         end
@@ -973,6 +974,7 @@ function StopFishing()
 
     if FishingStarted then
         FishingStarted = false
+
         if IsFishing() or IsGathering() then
             ExecuteAction(CharacterAction.Actions.quitFishing)
         end
@@ -992,8 +994,10 @@ end
 
 function OnCleanup()
     StopMoving()
+
     if TravelStarted then
         TravelStarted = false
+
         if LifestreamIsBusy() then
             LifestreamAbort()
         end
@@ -1129,6 +1133,7 @@ end
 
 function ValidateFishNameSet(configKey, set)
     local validNames = GetFishDataNames()
+
     for fishName in pairs(set) do
         if not validNames[fishName] then
             local logKey = configKey .. ":" .. fishName
@@ -1528,6 +1533,7 @@ end
 --- window closed any earlier than it actually does.
 function IsFishReady(fish, unixSeconds)
     unixSeconds = unixSeconds or os.time()
+
     if IsFishUp(fish, unixSeconds) then
         return true
     end
@@ -1571,6 +1577,7 @@ function HasUpcomingSelectableFish(secondsAhead)
     end
 
     local futureTime = os.time() + secondsAhead
+
     for _, fish in ipairs(FishData) do
         if IsFishSelectable(fish) and IsFishReady(fish, futureTime) then
             return true
@@ -1652,6 +1659,7 @@ function MoveToPoint(x, y, z, fly)
     PathfindAndMoveTo(x, y, z, fly)
     while os.time() < deadline and AtFishingZone() do
         Wait(PollSeconds)
+
         if GetDistanceToPoint(x, y, z) <= ArrivalRange then
             break
         end
@@ -1681,6 +1689,7 @@ function MoveToFishingSpot(fish)
 
     if CanMount() and not IsMounted() then
         Mount()
+
         if not IsMounted() then
             return false
         end
@@ -1770,6 +1779,7 @@ function StartFishing()
     HookStarted = true
     SetAutoHookState(true)
     Wait(ActionDelay)
+
     if AutoHookIsEnabled() ~= true then
         return false
     end
@@ -1815,6 +1825,7 @@ function FinishAttempt()
         local deadline = os.time() + QuitTimeout
         while (IsFishing() or IsGathering()) and os.time() < deadline do
             Wait(ActionDelay)
+
             if IsFishing() then
                 ExecuteAction(CharacterAction.Actions.quitFishing)
             end
@@ -1842,6 +1853,7 @@ end
 function CharacterState.selectFish()
     BuildDisabledFishSet()
     BuildEnabledFishSet()
+
     local fish = SelectNextFish()
     if not fish then
         if not LoggedIdle then
@@ -1938,6 +1950,7 @@ function CharacterState.fishing()
         WindowClosedAt = nil
     elseif WindowSeen or not IsFishReady(SelectedFish) then
         WindowClosedAt = WindowClosedAt or os.time()
+
         if os.time() - WindowClosedAt >= ForceQuitDelaySeconds then
             LogInfo(string.format("%s Fishing window closed for %s..!!", LogPrefix, SelectedFish.name))
             FinishAttempt()
@@ -1955,6 +1968,7 @@ function RunBigFish()
     end
 
     State = CharacterState.selectFish
+
     while State do
         State()
         Wait(LoopDelay)
