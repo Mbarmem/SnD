@@ -3532,6 +3532,35 @@ function IsRedAlertVisible(panel)
     return visible
 end
 
+--------------------------------------------------------------------
+
+--- Reads allied society allowances from the open Timers window
+--- @param maximum number       highest valid count
+--- @param interval number      seconds between checks
+--- @param timeout number?      [optional] seconds to wait (default 10), nonpositive values check once
+--- @return number|nil count    remaining allowances or nil if unavailable
+--- @overload fun(maximum: number, interval: number): number|nil
+function ReadAllowances(maximum, interval, timeout)
+    local count
+    local ready = WaitUntil(function()
+        if not IsAddonReady("ContentsInfo") then
+            return false
+        end
+
+        local text = GetNodeText("ContentsInfo", 1, 4, 41009, 6, 8)
+        count = tonumber(text:match("^[^%d%-]*(%d+)%s*$"))
+        return count ~= nil and count <= maximum
+    end, timeout or 10, interval)
+
+    if ready then
+        LogDebug(string.format("[MoLib] ReadAllowances: %d", count))
+        return count
+    end
+
+    LogDebug("[MoLib] ReadAllowances: count unavailable")
+    return nil
+end
+
 --============================= ZONE =============================--
 
 --============--
