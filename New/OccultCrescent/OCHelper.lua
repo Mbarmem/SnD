@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Occult Crescent - Automates CE farming in South Horn
 plugin_dependencies:
 - BOCCHI
@@ -23,11 +23,11 @@ configs:
     description: The name of the macro used to apply job-specific buffs.
     default: "JobBuffs"
   RunTimeout:
-    description: Maximum seconds for the buff macro. Set to 0 for no limit.
+    description: Whole seconds allowed after the buff macro starts. Set to 0 for no run limit.
     default: 120
     min: 0
   RecoveryTimeout:
-    description: Maximum seconds to wait for recovery. Set to 0 for unlimited combat, zoning and movement waits. Revival still has a 600-second limit at 0.
+    description: Whole seconds allowed for recovery. Set to 0 for unlimited combat, zoning and movement waits. Revival still has a 600-second limit at 0.
     default: 600
     min: 0
   RunChestsRoute:
@@ -49,6 +49,8 @@ RunBuffs          = Config.Get("RunBuffs")
 BuffMacro         = Config.Get("BuffMacro")
 RunChestsRoute    = Config.Get("RunChestsRoute")
 VislandChestRoute = Config.Get("VislandChestRoute")
+RunTimeout        = Config.Get("RunTimeout")
+RecoveryTimeout   = Config.Get("RecoveryTimeout")
 LogPrefix         = "[OCHelper]"
 
 ----------------------------
@@ -56,19 +58,12 @@ LogPrefix         = "[OCHelper]"
 ----------------------------
 
 CurrentMacro    = nil
-TravelStarted   = false
 PathStarted     = false
 RouteStarted    = false
-RotationStarted = false
-AiStarted       = false
+CombatState     = { rotation = "off", ai = false }
 FarmStarted     = false
-
--------------------
---    Timings    --
--------------------
-
-RunTimeout      = Config.Get("RunTimeout")
-RecoveryTimeout = Config.Get("RecoveryTimeout")
+PathStopFailed = false
+RouteStopFailed = false
 
 --============================ CONSTANT ==========================--
 
@@ -89,10 +84,11 @@ FarmInterval     = 5
 RouteInterval    = 3
 TravelRetryDelay = 15
 
------------------
---    Zones    --
------------------
+------------------
+--    Travel    --
+------------------
 
+TravelAttempts = 3
 SouthHorn      = 1252
 PhantomVillage = 1278
 Crystal        = { x = 836.92, y = 73.12, z = -707.14 }
@@ -110,88 +106,155 @@ PhantomStatuses = {
 
 InquiringMindBuffs = { 4233, 4239, 4244, 4799 }
 
--------------------
---    Plugins    --
--------------------
-
-RotationStatus = "RotationSolverReborn.AutorotationActive"
-BossNavigation = "BossMod.AI.IsNavigating"
-
 --=========================== FUNCTIONS ==========================--
 
 -------------------
 --    Cleanup    --
 -------------------
 
+function CombatOwned()
+    return CombatState.rotationPending or CombatState.rotation ~= "off" or CombatState.aiPending or CombatState.ai
+end
+
 function StopFarm()
     if FarmStarted then
         Execute("/ochillegal off")
         FarmStarted = false
     end
-    if RotationStarted then
-        Execute("/rotation off")
-        RotationStarted = false
+
+    if not CombatOwned() then
+        return true
     end
-    if AiStarted then
-        Execute("/bmrai off")
-        AiStarted = false
-    end
+
+    local rotation = RotationSolverSetModeWithState(CombatState, "off", PollSeconds)
+    local ai       = BossModRebornSetAIWithState(CombatState, false, PollSeconds)
+    return rotation and ai
+end
+
+function PathIdle()
+    return PathIsRunning() == false and PathfindInProgress() == false
 end
 
 function StopCrystalPath()
-    if PathStarted and (PathIsRunning() or PathfindInProgress()) then
-        PathStop()
+    if not PathStarted then
+        return true
     end
-    PathStarted = false
+
+    if not PathIdle() then
+        PathStop()
+        if not WaitUntil(PathIdle, StopTimeout, PollSeconds) then
+            if not PathStopFailed then
+                PathStopFailed = true
+                Echo(string.format("Could not stop the path to the Knowledge Crystal..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not stop the path to the Knowledge Crystal..!!", LogPrefix))
+            end
+
+            return false
+        end
+    end
+
+    PathStarted    = false
+    PathStopFailed = false
+    return true
+end
+
+function RouteIdle()
+    return IsVislandRouteRunning() == false and IsVislandRoutePaused() == false
+end
+
+function StopChestRoute()
+    if not RouteStarted then
+        return true
+    end
+
+    VislandRouteStop()
+    if not WaitUntil(RouteIdle, StopTimeout, PollSeconds) then
+        if not RouteStopFailed then
+            RouteStopFailed = true
+            Echo(string.format("Could not stop the Visland chest route..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not stop the Visland chest route..!!", LogPrefix))
+        end
+
+        return false
+    end
+
+    RouteStarted    = false
+    RouteStopFailed = false
+    return true
+end
+
+function BuffMacroIdle()
+    if not RunBuffs then
+        return true
+    end
+
+    local state = GetMacroRunState(BuffMacro)
+    return state and state ~= "Unavailable" and not IsActiveMacroState(state)
 end
 
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
-    if CurrentMacro and IsMacroRunning(CurrentMacro) then
-        StopRunningMacros(CurrentMacro)
-        WaitForExistingMacro(CurrentMacro, { runTimeout = StopTimeout, pollInterval = PollSeconds }, LogPrefix)
-    end
-    CurrentMacro = nil
+    local macroName = CurrentMacro
+    CurrentMacro    = nil
 
-    StopFarm()
+    if macroName then
+        local outcome = "Unknown"
+        if IsMacroRunning(macroName) then
+            StopRunningMacros(macroName)
+            outcome = "StopRequested"
+        end
+
+        LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, macroName, outcome))
+        if not WaitUntil(BuffMacroIdle, StopTimeout, PollSeconds) then
+            Echo(string.format("Could not confirm that %s stopped..!!", macroName), LogPrefix)
+            LogInfo(string.format("%s Could not confirm that %s stopped..!!", LogPrefix, macroName))
+        end
+    end
+
+    if not StopFarm() and not StopFarm() then
+        Echo(string.format("Check RotationSolver and BossModReborn AI after cleanup..!!"), LogPrefix)
+        LogInfo(string.format("%s Check RotationSolver and BossModReborn AI after cleanup..!!", LogPrefix))
+    end
+
     StopCrystalPath()
-    if TravelStarted and LifestreamIsBusy() then
-        LifestreamAbort()
-    end
-    TravelStarted = false
-
-    if RouteStarted then
-        VislandRouteStop()
-        RouteStarted = false
-    end
+    StopChestRoute()
 end
 
 -------------------
 --    Prepare    --
 -------------------
 
+function DutyReady()
+    if not IsInZone(SouthHorn) then
+        return IsOutsideDuty()
+    end
+
+    local state = DFGetQueueState()
+    return not IsInDutyQueue() and (state == "None" or state == "InContent")
+end
+
 function PlayerReady()
-    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsPlayerCasting() and DFGetQueueState() == "None" and (not IsBoundByDuty() or IsInZone(SouthHorn))
+    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsPlayerCasting() and DutyReady()
 end
 
 function MovementIdle()
-    return not LifestreamIsBusy() and not PathIsRunning() and not PathfindInProgress() and not IsVislandRouteRunning() and not IsVislandRoutePaused()
+    return LifestreamIsBusy() == false and PathIdle() and RouteIdle()
 end
 
-function CombatPluginsIdle()
-    return CallIpc(RotationStatus, { "bool" }) == false and CallIpc(BossNavigation, { "bool" }) == false
+function SouthHornReady()
+    return IsInZone(SouthHorn) and PlayerReady() and MovementIdle() and BuffMacroIdle()
 end
 
 function NeedsRecovery()
     return IsBetweenAreas() or IsDead() or IsInCombat() or PathIsRunning() or PathfindInProgress()
 end
 
-function WaitForRecovery()
+function WaitForRecovery(recoveryDeadline)
     if not NeedsRecovery() then
         return true
     end
 
-    local deadline        = RecoveryTimeout > 0 and os.time() + RecoveryTimeout or nil
+    local deadline        = recoveryDeadline or (RecoveryTimeout > 0 and os.time() + RecoveryTimeout or nil)
     local revivalDeadline = nil
     local combatReported  = false
     while NeedsRecovery() do
@@ -226,8 +289,10 @@ end
 
 function WaitForReadyPlayer()
     local available
+    local deadline = RecoveryTimeout > 0 and os.time() + RecoveryTimeout or nil
+
     repeat
-        if not WaitForRecovery() then
+        if not WaitForRecovery(deadline) then
             return false
         end
         available = WaitForPlayer(LoadTimeout)
@@ -258,12 +323,12 @@ function CanStartActivity()
     end
 
     if not CombatPluginsIdle() then
-        Echo(string.format("Check that RotationSolver and BossMod AI are available and idle..!!"), LogPrefix)
-        LogInfo(string.format("%s Check that RotationSolver and BossMod AI are available and idle..!!", LogPrefix))
+        Echo(string.format("Check that RotationSolver and BossModReborn AI are available and idle..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that RotationSolver and BossModReborn AI are available and idle..!!", LogPrefix))
         return false
     end
 
-    if RunBuffs and (GetMacroRunState(BuffMacro) == "Unavailable" or IsMacroRunning(BuffMacro)) then
+    if not BuffMacroIdle() then
         Echo(string.format("Check the SND scheduler and make sure %s is idle..!!", BuffMacro), LogPrefix)
         LogInfo(string.format("%s Check the SND scheduler and make sure %s is idle..!!", LogPrefix, BuffMacro))
         return false
@@ -279,8 +344,8 @@ function PrepareOCHelper()
     end
 
     if RunBuffs then
-        BuffMacro = type(BuffMacro) == "string" and BuffMacro:match("^%s*(.-)%s*$")
-        if not BuffMacro or BuffMacro == "" or BuffMacro:lower() == "all" or BuffMacro:find('[%c"]') then
+        BuffMacro = type(BuffMacro) == "string" and not BuffMacro:find("%c") and BuffMacro:match("^%s*(.-)%s*$")
+        if not BuffMacro or BuffMacro == "" or BuffMacro:lower() == "all" or BuffMacro:lower() == "ochelper" or BuffMacro:find('"', 1, true) then
             Echo(string.format("Set BuffMacro to a valid SND macro name..!!"), LogPrefix)
             LogInfo(string.format("%s Set BuffMacro to a valid SND macro name..!!", LogPrefix))
             return false
@@ -293,15 +358,52 @@ function PrepareOCHelper()
         end
     end
 
-    if RunChestsRoute and (type(VislandChestRoute) ~= "string" or not VislandChestRoute:find("%S")) then
+    if RunChestsRoute and (type(VislandChestRoute) ~= "string" or not VislandChestRoute:find("%S") or VislandChestRoute:find("%c")) then
         Echo(string.format("Set VislandChestRoute before enabling chest farming..!!"), LogPrefix)
         LogInfo(string.format("%s Set VislandChestRoute before enabling chest farming..!!", LogPrefix))
         return false
     end
 
-    if not TravelWithRetry or (RunBuffs and (not GetMacroRunState or not RunMacroAndWait or not WaitForExistingMacro)) then
-        Echo(string.format("Refresh the MoLib dependency in SND before running OCHelper..!!"), LogPrefix)
-        LogInfo(string.format("%s Refresh the MoLib dependency in SND before running OCHelper..!!", LogPrefix))
+    local helpers = {
+        "RotationSolverSetModeWithState", "BossModRebornSetAIWithState", "CombatPluginsIdle",
+        "RotationSolverChangeMode", "BossModRebornEnableAI", "RotationSolverIsActive", "BossModRebornIsAIEnabled",
+        "ExecuteStanceAction", "ExecuteAction", "TravelWithRetry", "Teleport", "LifestreamIsBusy",
+        "WaitForPlayer", "WaitUntil", "IsPlayerAvailable", "IsPlayerCasting", "IsBetweenAreas",
+        "IsInCombat", "IsDead", "IsInZone", "IsInDutyQueue", "IsBoundByDuty", "IsOutsideDuty", "DFGetQueueState",
+        "CanLeaveInstance", "LeaveInstance", "PathIsRunning", "PathfindInProgress",
+        "IsVislandRouteRunning", "IsVislandRoutePaused", "HasStatusId", "Wait", "Execute"
+    }
+
+    if RunBuffs then
+        local buffHelpers = {
+            "GetMacroRunState", "IsActiveMacroState", "RunMacroAndWait", "IsMacroRunning", "StopRunningMacros",
+            "GetPlayerPosition", "GetDistanceToPoint", "GetStatusTimeRemaining", "Dismount", "IsMounted",
+            "VnavmeshIsReady", "PathfindAndMoveTo", "PathStop"
+        }
+
+        for _, name in ipairs(buffHelpers) do
+            table.insert(helpers, name)
+        end
+    end
+
+    if RunChestsRoute then
+        table.insert(helpers, "VislandRouteStart")
+        table.insert(helpers, "VislandRouteStop")
+    end
+
+    for _, name in ipairs(helpers) do
+        if type(_ENV[name]) ~= "function" then
+            Echo(string.format("Refresh MoLib in SND. Missing helper -> %s..!!", name), LogPrefix)
+            LogInfo(string.format("%s Refresh MoLib in SND. Missing helper -> %s..!!", LogPrefix, name))
+            return false
+        end
+    end
+
+    local actions = CharacterAction and CharacterAction.Actions
+    local general = CharacterAction and CharacterAction.GeneralActions
+    if not actions or not actions.occultReturn or not actions.defiance or not CharacterStatus or not CharacterStatus.defiance or (RunBuffs and (not general or not general.dismount)) then
+        Echo(string.format("Refresh MoLib in SND. Missing action or stance data..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh MoLib in SND. Missing action or stance data..!!", LogPrefix))
         return false
     end
     return CanStartActivity()
@@ -311,18 +413,7 @@ end
 --    Move    --
 ----------------
 
-function TravelToOC(destination)
-    if LifestreamIsBusy() then
-        return false
-    end
-
-    TravelStarted = true
-    local arrived = Teleport(destination)
-    TravelStarted = false
-    return arrived
-end
-
-function MoveToOC()
+function MoveToOC(keepFarming)
     while not IsInZone(SouthHorn) do
         if not WaitForRecovery() then
             return false
@@ -338,17 +429,18 @@ function MoveToOC()
         end
 
         local function canContinue()
-            return not arrived() and not NeedsRecovery()
+            return not arrived() and not NeedsRecovery() and IsOutsideDuty() and RouteIdle() and CombatPluginsIdle() and BuffMacroIdle()
         end
 
-        local reached = TravelWithRetry(destination, arrived, LogPrefix, { travel = TravelToOC, canContinue = canContinue, attempts = 3, readyTimeout = LoadTimeout })
+        local reached = TravelWithRetry(destination, arrived, LogPrefix, { canContinue = canContinue, attempts = TravelAttempts, readyTimeout = LoadTimeout })
         if not reached and not arrived() and not NeedsRecovery() then
-            if IsBoundByDuty() or IsInDutyQueue() then
-                Echo(string.format("Could not continue travel to %s..!!", destination), LogPrefix)
-                LogInfo(string.format("%s Could not continue travel to %s..!!", LogPrefix, destination))
+            if not keepFarming or not canContinue() or not MovementIdle() then
+                Echo(string.format("Could not reach %s. Check travel, duties and queues..!!", destination), LogPrefix)
+                LogInfo(string.format("%s Could not reach %s. Check travel, duties and queues..!!", LogPrefix, destination))
                 return false
             end
-            LogDebug(string.format("%s Retrying travel to %s..!!", LogPrefix, destination))
+
+            LogDebug(string.format("%s Retrying travel to %s after a delay..!!", LogPrefix, destination))
             Wait(TravelRetryDelay)
         end
     end
@@ -363,44 +455,52 @@ end
 function MoveToCrystal()
     local deadline = os.time() + MoveTimeout
     while not AtCrystal() do
-        if not IsInZone(SouthHorn) or IsBetweenAreas() or IsDead() or IsInCombat() then
-            StopCrystalPath()
+        if not IsInZone(SouthHorn) or not PlayerReady() or LifestreamIsBusy() ~= false or not RouteIdle() or not CombatPluginsIdle() or not BuffMacroIdle() then
+            if not StopCrystalPath() then
+                return false
+            end
+
             LogInfo(string.format("%s Crystal approach interrupted. Skipping buffs this cycle..!!", LogPrefix))
             return true, false
         end
 
         if os.time() >= deadline then
-            StopCrystalPath()
+            if not StopCrystalPath() then
+                return false
+            end
+
             Echo(string.format("Timed out reaching the Knowledge Crystal. Skipping buffs this cycle..!!"), LogPrefix)
             LogInfo(string.format("%s Timed out reaching the Knowledge Crystal. Skipping buffs this cycle..!!", LogPrefix))
             return true, false
         end
 
-        if PathStarted and not PathIsRunning() and not PathfindInProgress() then
+        if PathIdle() then
             PathStarted = false
-        end
-        if not PathStarted and IPC.vnavmesh.IsReady() then
-            if PathIsRunning() or PathfindInProgress() then
-                LogInfo(string.format("%s Another path started. Skipping buffs this cycle..!!", LogPrefix))
-                return true, false
+            if VnavmeshIsReady() then
+                PathStarted = PathfindAndMoveTo(Crystal.x, Crystal.y, Crystal.z, false)
+                Wait(ActionDelay)
             end
-            PathStarted = true
-            PathfindAndMoveTo(Crystal.x, Crystal.y, Crystal.z, false)
-            Wait(ActionDelay)
-        end
-        Wait(PollSeconds)
-    end
-    StopCrystalPath()
-
-    local dismountDeadline = os.time() + StartTimeout
-    while IsMounted() do
-        if os.time() >= dismountDeadline or not IsInZone(SouthHorn) or NeedsRecovery() then
-            Echo(string.format("Could not dismount at the Knowledge Crystal. Skipping buffs this cycle..!!"), LogPrefix)
-            LogInfo(string.format("%s Could not dismount at the Knowledge Crystal. Skipping buffs this cycle..!!", LogPrefix))
+        elseif not PathStarted then
+            LogInfo(string.format("%s Another path started. Skipping buffs this cycle..!!", LogPrefix))
             return true, false
         end
-        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-        Wait(ActionDelay)
+
+        Wait(PollSeconds)
+    end
+
+    if not StopCrystalPath() then
+        return false
+    end
+
+    if not IsInZone(SouthHorn) or NeedsRecovery() then
+        LogInfo(string.format("%s Crystal approach interrupted. Skipping buffs this cycle..!!", LogPrefix))
+        return true, false
+    end
+
+    if IsMounted() and (not SouthHornReady() or not CombatPluginsIdle() or not Dismount(StartTimeout)) then
+        Echo(string.format("Could not dismount at the Knowledge Crystal. Skipping buffs this cycle..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not dismount at the Knowledge Crystal. Skipping buffs this cycle..!!", LogPrefix))
+        return true, false
     end
     return true, true
 end
@@ -423,10 +523,7 @@ function ReadPhantomJob()
 end
 
 function UseBuffs()
-    if not RunBuffs then
-        return true
-    end
-    if not IsInZone(SouthHorn) or NeedsRecovery() then
+    if not RunBuffs or not IsInZone(SouthHorn) or NeedsRecovery() then
         return true
     end
     local canContinue, arrived = MoveToCrystal()
@@ -440,7 +537,7 @@ function UseBuffs()
         return false
     end
 
-    if not IsInZone(SouthHorn) or not AtCrystal() then
+    if not IsInZone(SouthHorn) or IsMounted() ~= false or not AtCrystal() then
         LogInfo(string.format("%s No longer at the Knowledge Crystal. Skipping buffs this cycle..!!", LogPrefix))
         return true
     end
@@ -458,13 +555,10 @@ function UseBuffs()
 
     CurrentMacro = BuffMacro
     local success, outcome = RunMacroAndWait(BuffMacro, { runTimeout = RunTimeout > 0 and RunTimeout or nil })
-    CurrentMacro = nil
+    CurrentMacro           = nil
     LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, BuffMacro, outcome or "Unknown"))
 
-    if IsMacroRunning(BuffMacro) then
-        WaitForExistingMacro(BuffMacro, { runTimeout = StopTimeout, pollInterval = PollSeconds }, LogPrefix)
-    end
-    if GetMacroRunState(BuffMacro) == "Unavailable" or IsMacroRunning(BuffMacro) then
+    if not WaitUntil(BuffMacroIdle, StopTimeout, PollSeconds) then
         Echo(string.format("Could not confirm that %s stopped. Check it at the Knowledge Crystal..!!", BuffMacro), LogPrefix)
         LogInfo(string.format("%s Could not confirm that %s stopped. Check it at the Knowledge Crystal..!!", LogPrefix, BuffMacro))
         return false
@@ -474,7 +568,7 @@ function UseBuffs()
         return false
     end
     local deadline = os.time() + LoadTimeout
-    while (not IsPlayerAvailable() or ReadPhantomJob() ~= original) and os.time() < deadline do
+    while (not IsInZone(SouthHorn) or NeedsRecovery() or not IsPlayerAvailable() or ReadPhantomJob() ~= original) and os.time() < deadline do
         if NeedsRecovery() or not IsInZone(SouthHorn) then
             if not WaitForRecovery() or not MoveToOC() then
                 return false
@@ -482,7 +576,8 @@ function UseBuffs()
         end
         Wait(PollSeconds)
     end
-    if not IsInZone(SouthHorn) or IsDead() or not IsPlayerAvailable() or ReadPhantomJob() ~= original then
+
+    if not IsInZone(SouthHorn) or not PlayerReady() or ReadPhantomJob() ~= original then
         Echo(string.format("Check that the original phantom job was restored before farming..!!"), LogPrefix)
         LogInfo(string.format("%s Check that the original phantom job was restored before farming..!!", LogPrefix))
         return false
@@ -510,13 +605,6 @@ end
 --    Farming    --
 -------------------
 
-function StanceOff()
-    if IsPlayerAvailable() and HasStatusId(91) then
-        ExecuteAction(CharacterAction.Actions.defiance)
-        Wait(ActionDelay)
-    end
-end
-
 function StartFarm()
     if not CanStartActivity() then
         return false
@@ -525,7 +613,7 @@ function StartFarm()
         return true, false
     end
 
-    StanceOff()
+    ExecuteStanceAction(ActionDelay, "defiance")
     if not UseBuffs() or not CanStartActivity() then
         return false
     end
@@ -533,13 +621,33 @@ function StartFarm()
         return true, false
     end
 
-    RotationStarted = true
-    Execute("/rotation auto LowHP")
-    AiStarted = true
-    Execute("/bmrai on")
+    if not RotationSolverSetModeWithState(CombatState, "auto LowHP", PollSeconds) then
+        Echo(string.format("Could not confirm RotationSolver settings..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm RotationSolver settings..!!", LogPrefix))
+        return false
+    end
+
+    if not SouthHornReady() or RotationSolverIsActive() ~= true then
+        Echo(string.format("Cannot continue CE setup after starting RotationSolver..!!"), LogPrefix)
+        LogInfo(string.format("%s Cannot continue CE setup after starting RotationSolver..!!", LogPrefix))
+        return false
+    end
+
+    if not BossModRebornSetAIWithState(CombatState, true, PollSeconds) then
+        Echo(string.format("Could not enable BossModReborn AI..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not enable BossModReborn AI..!!", LogPrefix))
+        return false
+    end
+
+    if not SouthHornReady() or RotationSolverIsActive() ~= true or BossModRebornIsAIEnabled() ~= true then
+        Echo(string.format("Player or combat plugin state changed before CE farming..!!"), LogPrefix)
+        LogInfo(string.format("%s Player or combat plugin state changed before CE farming..!!", LogPrefix))
+        return false
+    end
+
     FarmStarted = true
     Execute("/ochillegal on")
-    LogInfo(string.format("%s Started CE farming in South Horn..!!", LogPrefix))
+    LogInfo(string.format("%s Requested CE farming in South Horn..!!", LogPrefix))
 
     local deadline = os.time() + FarmTimeout
     while IsInZone(SouthHorn) and os.time() < deadline do
@@ -550,11 +658,20 @@ function StartFarm()
         if not IsInZone(SouthHorn) or os.time() >= deadline then
             break
         end
-        StanceOff()
+
+        if not IsBetweenAreas() and not IsDead() then
+            ExecuteStanceAction(ActionDelay, "defiance")
+        end
+
         Wait(FarmInterval)
     end
 
-    StopFarm()
+    if not StopFarm() and not StopFarm() then
+        Echo(string.format("Could not stop combat assistance after CE farming..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not stop combat assistance after CE farming..!!", LogPrefix))
+        return false
+    end
+
     Wait(FarmInterval)
     return true, IsInZone(SouthHorn)
 end
@@ -563,23 +680,12 @@ end
 --    Chests    --
 ------------------
 
-function SkipChestRoute()
-    VislandRouteStop()
-    local deadline = os.time() + StopTimeout
-    while IsVislandRouteRunning() or IsVislandRoutePaused() do
-        if os.time() >= deadline then
-            Echo(string.format("Visland did not stop the chest route. Check it before leaving South Horn..!!"), LogPrefix)
-            LogInfo(string.format("%s Visland did not stop the chest route. Check it before leaving South Horn..!!", LogPrefix))
-            return false
-        end
-        Wait(PollSeconds)
-    end
-    RouteStarted = false
-    return true
+function ReadyAfterFarm()
+    return SouthHornReady() and CombatPluginsIdle()
 end
 
-function ReadyAfterFarm()
-    return PlayerReady() and MovementIdle() and CombatPluginsIdle() and (not RunBuffs or not IsMacroRunning(BuffMacro))
+function ChestRouteSafe()
+    return IsInZone(SouthHorn) and not IsBetweenAreas() and not IsDead() and not IsInCombat() and DutyReady() and LifestreamIsBusy() == false and BuffMacroIdle() and CombatPluginsIdle()
 end
 
 function RunVislandRoute()
@@ -587,31 +693,32 @@ function RunVislandRoute()
         return true
     end
 
-    if not IsInZone(SouthHorn) or not ReadyAfterFarm() then
+    if not ReadyAfterFarm() then
         Echo(string.format("Not ready for the chest route. Skipping chests this cycle..!!"), LogPrefix)
         LogInfo(string.format("%s Not ready for the chest route. Skipping chests this cycle..!!", LogPrefix))
         return true
     end
 
     RouteStarted = true
-    VislandRouteStart(VislandChestRoute)
+    VislandRouteStart(VislandChestRoute, false)
+
     local deadline = os.time() + StartTimeout
     while not IsVislandRouteRunning() do
-        if os.time() >= deadline or not IsInZone(SouthHorn) then
+        if os.time() >= deadline or not ChestRouteSafe() then
             Echo(string.format("Visland did not start the route. Skipping chests this cycle..!!"), LogPrefix)
             LogInfo(string.format("%s Visland did not start the route. Skipping chests this cycle..!!", LogPrefix))
-            return SkipChestRoute()
+            return StopChestRoute()
         end
         Wait(PollSeconds)
     end
 
     LogInfo(string.format("%s Started the Visland chest route..!!", LogPrefix))
     deadline = os.time() + RouteTimeout
-    while IsVislandRouteRunning() or IsVislandRoutePaused() do
-        if os.time() >= deadline or not IsInZone(SouthHorn) then
+    while not RouteIdle() do
+        if os.time() >= deadline or not ChestRouteSafe() then
             Echo(string.format("Visland did not finish the route. Skipping remaining chests this cycle..!!"), LogPrefix)
             LogInfo(string.format("%s Visland did not finish the route. Skipping remaining chests this cycle..!!", LogPrefix))
-            return SkipChestRoute()
+            return StopChestRoute()
         end
         Wait(RouteInterval)
     end
@@ -627,18 +734,22 @@ function FinishInstance()
         return true
     end
 
+    if not ReadyAfterFarm() then
+        Echo(string.format("Check player, movement and plugin state before Occult Return..!!"), LogPrefix)
+        LogInfo(string.format("%s Check player, movement and plugin state before Occult Return..!!", LogPrefix))
+        return false
+    end
+
     ExecuteAction(CharacterAction.Actions.occultReturn)
     Wait(ActionDelay)
     local deadline = os.time() + LoadTimeout
-    while IsPlayerCasting() or IsBetweenAreas() or not IsPlayerAvailable() do
-        if NeedsRecovery() then
-            if not WaitForRecovery() then
-                return false
-            end
-            deadline = os.time() + LoadTimeout
+    while IsInZone(SouthHorn) and (IsPlayerCasting() or NeedsRecovery() or not IsPlayerAvailable()) do
+        if NeedsRecovery() and not WaitForRecovery() then
+            return false
         end
-        if not IsInZone(SouthHorn) then
-            return true
+
+        if not IsInZone(SouthHorn) or PlayerReady() then
+            break
         end
         if os.time() >= deadline then
             Echo(string.format("Timed out waiting for Occult Return..!!"), LogPrefix)
@@ -656,13 +767,16 @@ function FinishInstance()
     end
 
     deadline = os.time() + LoadTimeout
-    while IsInZone(SouthHorn) and (not ReadyAfterFarm() or not CanLeaveInstance()) do
-        if NeedsRecovery() then
-            if not WaitForRecovery() then
-                return false
-            end
-            deadline = os.time() + LoadTimeout
-        elseif os.time() >= deadline then
+    while IsInZone(SouthHorn) do
+        if NeedsRecovery() and not WaitForRecovery() then
+            return false
+        end
+
+        if not IsInZone(SouthHorn) or (ReadyAfterFarm() and CanLeaveInstance()) then
+            break
+        end
+
+        if os.time() >= deadline then
             Echo(string.format("Timed out waiting to leave South Horn safely..!!"), LogPrefix)
             LogInfo(string.format("%s Timed out waiting to leave South Horn safely..!!", LogPrefix))
             return false
@@ -673,7 +787,8 @@ function FinishInstance()
     if not IsInZone(SouthHorn) then
         return true
     end
-    if not LeaveInstance() then
+
+    if not ReadyAfterFarm() or not LeaveInstance() then
         Echo(string.format("Could not leave South Horn..!!"), LogPrefix)
         LogInfo(string.format("%s Could not leave South Horn..!!", LogPrefix))
         return false
@@ -681,12 +796,15 @@ function FinishInstance()
 
     deadline = os.time() + LoadTimeout
     while IsInZone(SouthHorn) or IsBetweenAreas() or not IsPlayerAvailable() do
-        if NeedsRecovery() then
-            if not WaitForRecovery() then
-                return false
-            end
-            deadline = os.time() + LoadTimeout
-        elseif os.time() >= deadline then
+        if NeedsRecovery() and not WaitForRecovery() then
+            return false
+        end
+
+        if not IsInZone(SouthHorn) and not IsBetweenAreas() and IsPlayerAvailable() then
+            break
+        end
+
+        if os.time() >= deadline then
             Echo(string.format("Timed out leaving South Horn..!!"), LogPrefix)
             LogInfo(string.format("%s Timed out leaving South Horn..!!", LogPrefix))
             return false
@@ -706,7 +824,7 @@ function RunOCHelper()
     end
 
     while true do
-        if not IsInZone(SouthHorn) and not MoveToOC() then
+        if not IsInZone(SouthHorn) and not MoveToOC(true) then
             return false
         end
         local success, finish = StartFarm()
