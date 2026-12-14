@@ -1874,6 +1874,39 @@ end
 
 --------------------------------------------------------------------
 
+--- Waits for a predicate to become true
+--- @param predicate function    returns true when ready
+--- @param timeout number?       [optional] seconds to wait (default 30), nonpositive values check once
+--- @param interval number?      [optional] seconds between checks (default 0.2)
+--- @return boolean success      true when ready, false on timeout
+--- @overload fun(predicate: function): boolean
+--- @overload fun(predicate: function, timeout: number): boolean
+function WaitUntil(predicate, timeout, interval)
+    local deadline = os.time() + (timeout or 30)
+    local delay    = interval and interval > 0 and interval or 0.2
+    local ready    = predicate()
+    while not ready do
+        local remaining = deadline - os.time()
+        if remaining <= 0 then
+            LogDebug("[MoLib] WaitUntil: timed out")
+            return false
+        end
+
+        Wait(math.min(delay, remaining))
+        if os.time() > deadline then
+            LogDebug("[MoLib] WaitUntil: deadline passed during the wait")
+            return false
+        end
+
+        ready = predicate()
+    end
+
+    LogDebug("[MoLib] WaitUntil: condition met")
+    return true
+end
+
+--------------------------------------------------------------------
+
 --- Waits for the requested state and uses IsBoundByDuty for BoundByDuty so either duty flag counts
 --- @param name string              the name of the condition to wait for (case-insensitive)
 --- @param expectedState boolean    if true waits for the condition to become true; if false waits for it to clear
