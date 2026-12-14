@@ -1200,6 +1200,48 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads or writes a boolean AI setting using the configuration gate shared by both BossMod versions
+--- @param field string            AIConfig field name
+--- @param value boolean?          [optional] value to write, nil reads the current setting
+--- @return boolean|nil current    value read from the plugin or nil when unavailable
+--- @overload fun(field: string): boolean|nil
+function BossModAIConfig(field, value)
+    if type(field) ~= "string" or not field:match("^%a+$") or (value ~= nil and type(value) ~= "boolean") then
+        LogDebug("[MoLib] BossModAIConfig: invalid setting")
+        return nil
+    end
+
+    local listType = Type.GetType("System.Collections.Generic.List`1[System.String]")
+    if not listType then
+        LogDebug("[MoLib] BossModAIConfig: string list type unavailable")
+        return nil
+    end
+
+    local args  = Activator.CreateInstance(listType)
+    local types = { "System.Object", "bool", "System.Object" }
+    args:Add("AIConfig")
+    args:Add(field)
+    if value ~= nil then
+        args:Add(tostring(value))
+        CallIpc("BossMod.Configuration", types, args, true)
+        args:RemoveAt(2)
+    end
+
+    local result = CallIpc("BossMod.Configuration", types, args, false)
+    if result and result.Count == 1 then
+        local text = tostring(result[0]):lower():match("(%a+)%s*$")
+        if text == "true" or text == "false" then
+            LogDebug(string.format("[MoLib] BossModAIConfig: %s -> %s", field, text))
+            return text == "true"
+        end
+    end
+
+    LogDebug(string.format("[MoLib] BossModAIConfig: %s unavailable", field))
+    return nil
+end
+
+--------------------------------------------------------------------
+
 --============--
 --    CaZo    --
 --============--
