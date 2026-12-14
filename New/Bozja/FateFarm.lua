@@ -2,7 +2,7 @@
 [[SND Metadata]]
 author: Mo
 version: 2.1.2
-description: Bozja/Zadnor - Automates FATE farming in Save the Queen areas
+description: Bozja and Zadnor - Farms skirmishes in selected areas and alerts you to critical engagement triggers
 plugin_dependencies:
 - BossModReborn
 - Lifestream
@@ -15,31 +15,31 @@ dependencies:
   type: unknown
 configs:
   ZoneToFarm:
-    description: Choose the zone to farm FATEs in (Bozja or Zadnor).
+    description: Choose the battlefield to farm. Travel goes through Gangos.
     default: "Bozja"
     is_choice: true
     choices:
-        - "Bozja"
-        - "Zadnor"
+      - "Bozja"
+      - "Zadnor"
   Zone1:
-    description: Enable or disable farming in Zone 1.
+    description: Farm Southern Entrenchment in Bozja or Southern Plateau in Zadnor.
     default: true
   Zone2:
-    description: Enable or disable farming in Zone 2.
+    description: Farm Old Bozja or the Central Plateau in Zadnor.
     default: true
   Zone3:
-    description: Enable or disable farming in Zone 3.
+    description: Farm the Alermuc Climb in Bozja or Northern Plateau in Zadnor.
     default: true
   UseBlacklist:
-    description: Enable or disable the FATE blacklist.
+    description: Skip the FATEs listed below. Critical engagement alerts still apply.
     default: true
   FateBlacklist:
-    description: Comma-separated FATE names or IDs to skip (e.g. "A Relic Unleashed, 1638").
+    description: Enter FATE names or IDs to skip, one per line or separated by commas.
     default:
-        - "Seeq and You Will Find"
-        - "Breaking the Ice"
-        - "When Mages Rage"
-        - "Challenge Accepted"
+      - "Seeq and You Will Find"
+      - "Breaking the Ice"
+      - "When Mages Rage"
+      - "Challenge Accepted"
 
 [[End Metadata]]
 --]=====]
@@ -50,13 +50,17 @@ configs:
 --    General    --
 -------------------
 
-ZoneToFarm      = Config.Get("ZoneToFarm")
-UseBlacklist    = Config.Get("UseBlacklist")
-DisabledFates   = Config.Get("FateBlacklist")
-Zone1Fates      = Config.Get("Zone1")
-Zone2Fates      = Config.Get("Zone2")
-Zone3Fates      = Config.Get("Zone3")
-LogPrefix       = "[FateFarm]"
+ZoneToFarm    = Config.Get("ZoneToFarm")
+UseBlacklist  = Config.Get("UseBlacklist")
+DisabledFates = Config.Get("FateBlacklist")
+Zone1Fates    = Config.Get("Zone1")
+Zone2Fates    = Config.Get("Zone2")
+Zone3Fates    = Config.Get("Zone3")
+LogPrefix     = "[FateFarm]"
+
+----------------------------
+--    State Management    --
+----------------------------
 
 TargetZone   = nil
 FarmDeadline = nil
@@ -74,7 +78,12 @@ AllowedFates   = {}
 BlacklistIds   = {}
 BlacklistNames = {}
 AnnouncedFates = {}
+
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
 
 FastPollDelay = 0.1
 PollDelay     = 0.2
@@ -100,12 +109,20 @@ SwitchInterval = 5
 AdjustInterval = 60
 LogInterval    = 30
 
+--------------------
+--    Movement    --
+--------------------
+
 CenterRange     = 3
 ReapproachRange = 50
 AdjustRange     = 20
 AdjustMargin    = 1
 DistanceTie     = 10
 RetargetGain    = 100
+
+------------------
+--    Travel    --
+------------------
 
 TravelAttempts = 3
 
@@ -115,14 +132,12 @@ Zones = {
     Zadnor = { Id = 975, Name = "Zadnor",               Teleport = "EnterZadnor" },
 }
 
+----------------------
+--    Skirmishes    --
+----------------------
+
 RunningState     = 4
 CompleteProgress = 100
-
---========================================================
--- SKIRMISH LISTS
---   Notes:
---     * Some skirmishes can lead into CEs/duels (tagged).
---========================================================
 
 BozjaFates = {
     [1] = { -- Southern Entrenchment
@@ -204,14 +219,32 @@ ZadnorFates = {
     },
 }
 
+------------------
+--    Alerts    --
+------------------
+
 CriticalEngagements = {
-    ["All Pets Are Off"] = 1, ["More Machine Now than Man"] = 1, ["Red (Chocobo) Alert"] = 2,
-    ["Unicorn Flakes"] = 2, ["For Absent Friends"] = 3, ["I'm a Mechanical Man"] = 3,
-    ["Of Steel and Flame"] = 3, ["An Immoral Dilemma"] = 1, ["Another Pilot Episode"] = 1,
-    ["An End to Atrocities"] = 2, ["Tanking Up"] = 2, ["Hypertuned Havoc"] = 3,
-    ["Attack of the Supersoldiers"] = 3, ["The Beasts Are Back"] = 3,
+    ["All Pets Are Off"]            = 1,
+    ["More Machine Now than Man"]   = 1,
+    ["Red (Chocobo) Alert"]         = 2,
+    ["Unicorn Flakes"]              = 2,
+    ["For Absent Friends"]          = 3,
+    ["I'm a Mechanical Man"]        = 3,
+    ["Of Steel and Flame"]          = 3,
+    ["An Immoral Dilemma"]          = 1,
+    ["Another Pilot Episode"]       = 1,
+    ["An End to Atrocities"]        = 2,
+    ["Tanking Up"]                  = 2,
+    ["Hypertuned Havoc"]            = 3,
+    ["Attack of the Supersoldiers"] = 3,
+    ["The Beasts Are Back"]         = 3,
 }
+
 --=========================== FUNCTIONS ==========================--
+
+-------------------
+--    Cleanup    --
+-------------------
 
 function StopApproach()
     if PathStarted then
@@ -242,6 +275,10 @@ function OnCleanup()
         LogInfo(string.format("%s Check rotation and AI after cleanup..!!", LogPrefix))
     end
 end
+
+-------------------
+--    Prepare    --
+-------------------
 
 function NormalizeFateName(name)
     local value = tostring(name or ""):lower():match("^%s*(.-)%s*$")
@@ -312,6 +349,10 @@ function PrepareSettings()
     return true
 end
 
+------------------
+--    Travel    --
+------------------
+
 function CanTravelToFarm()
     local free = IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsPlayerCasting()
     return free and IsOutsideDuty() and not LifestreamIsBusy() and not PathIsRunning() and not PathfindInProgress()
@@ -362,6 +403,10 @@ function ConfirmFarmExit(zoneId)
         return not IsBetweenAreas() and not IsInZone(zoneId) and not IsBoundByDuty() and IsPlayerAvailable()
     end, ExitTimeout, CheckDelay)
 end
+
+---------------------
+--    Selection    --
+---------------------
 
 function IsActiveState(state)
     if state == nil then
@@ -433,7 +478,7 @@ function CheckForSpecialFateAlerts(list)
 end
 
 function PickBestFate()
-    local list  = Fates.GetActiveFates()
+    local list = Fates.GetActiveFates()
     if not list or not list.Count then
         return nil, false
     end
@@ -464,6 +509,10 @@ function PickBestFate()
 
     return best, active
 end
+
+--------------------
+--    Recovery    --
+--------------------
 
 function RetryActivity(action)
     if RetryNotice ~= action then
@@ -502,6 +551,10 @@ function CurrentFate(id, deadline)
         return fate
     end
 end
+
+------------------
+--    Combat    --
+------------------
 
 function ReportCombatFailure()
     if not StopFlag then
@@ -563,6 +616,10 @@ function HandleAggroWhileIdle()
     RetryNotice = nil
     return WaitForCombat(CombatTimeout)
 end
+
+--------------------
+--    Movement    --
+--------------------
 
 function MoveToStart(point)
     if PathIsRunning() or PathfindInProgress() then
@@ -687,6 +744,10 @@ function ApproachFate(fateId)
     return true
 end
 
+----------------------
+--    Skirmishes    --
+----------------------
+
 function FightFate(fateId)
     if not Dismount(math.min(DismountTimeout, FarmDeadline - os.time())) then
         return RetryActivity("dismount at the FATE")
@@ -776,6 +837,10 @@ function RunToAndWaitFate(fate)
 
     return FightFate(selected)
 end
+
+--------------------
+--    Instance    --
+--------------------
 
 function WaitForFates(filtered)
     local status = filtered and "filtered" or "waiting"
@@ -937,6 +1002,7 @@ function RunFateFarm()
             Wait(TravelDelay)
         end
     end
+
     return false
 end
 
