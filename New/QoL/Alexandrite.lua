@@ -34,13 +34,13 @@ LogPrefix    = "[Alexandrite]"
 --    State Management    --
 ----------------------------
 
-Moving          = false
-RotationState   = { rotation = "off" }
-StopReported    = false
-MenuOwner       = nil
-MapOpened       = false
-OwnedTarget     = nil
-TargetId        = nil
+Moving        = false
+RotationState = { rotation = "off" }
+StopReported  = false
+MenuOwner     = nil
+MapOpened     = false
+OwnedTarget   = nil
+TargetId      = nil
 
 --============================ CONSTANT ==========================--
 
@@ -72,16 +72,16 @@ MapPrice      = 75
 --    Map    --
 ---------------
 
-TravelAttempts = 3
-MorDhona       = 156
-MapVendor      = "Auriana"
-VendorDestination     = "Revenant's Toll"
-VendorRange    = 1
-Auriana        = { X = 63.3, Y = 31.15, Z = -736.3 }
-Coffer         = "Treasure Coffer"
-InteractRange  = 3
-DigRange       = 4
-ChestRange     = 15
+TravelAttempts    = 3
+MorDhona          = 156
+MapVendor         = "Auriana"
+VendorDestination = "Revenant's Toll"
+VendorRange       = 1
+Auriana           = { X = 63.3, Y = 31.15, Z = -736.3 }
+Coffer            = "Treasure Coffer"
+InteractRange     = 3
+DigRange          = 4
+ChestRange        = 15
 
 --=========================== FUNCTIONS ==========================--
 
@@ -92,6 +92,7 @@ ChestRange     = 15
 function StopMoving()
     if Moving then
         Moving = false
+
         if PathfindInProgress() or PathIsRunning() then
             PathStop()
         end
@@ -139,6 +140,7 @@ function CloseMapMenus()
     end
 
     MenuOwner = nil
+
     CloseMap()
 end
 
@@ -154,6 +156,7 @@ end
 function OnCleanup()
     StopRotation(true)
     StopMoving()
+
     if MenuOwner or MapOpened then
         CloseMapMenus()
     end
@@ -306,8 +309,10 @@ function OpenTarget(name, zone, expectedId)
     end
 
     TargetId = id
+
     if not HasTarget(name, false, id) then
         OwnedTarget = name
+
         if not Target(name, nil, nil, false) then
             Echo(string.format("Could not target %s..!!", name), LogPrefix)
             LogInfo(string.format("%s Could not target %s..!!", LogPrefix, name))
@@ -372,6 +377,7 @@ function BuyMap()
     while AtDestination(MorDhona) and os.time() < deadline do
         if GetItemCount(MysteriousMap) > 0 and GetItemCount(Poetics) == balance - MapPrice and Ready() then
             MenuOwner = nil
+
             ReleaseTarget()
             return true
         end
@@ -434,7 +440,9 @@ function SelectMapEntry()
     end
 
     MenuOwner = "Decipher"
+
     ExecuteGeneralAction(CharacterAction.GeneralActions.decipher)
+
     if not WaitForAddon("SelectIconString", MenuTimeout) then
         Echo(string.format("The Decipher menu did not open..!!"), LogPrefix)
         LogInfo(string.format("%s The Decipher menu did not open..!!", LogPrefix))
@@ -485,12 +493,16 @@ function DecipherMap()
     end
 
     MapOpened = true
+
     Execute("/callback SelectYesno true 0")
+
     local deadline = os.time() + MenuTimeout
     repeat
         Wait(PollSeconds)
+
         if GetItemCount(ActiveMap) > 0 and GetItemCount(MysteriousMap) == 0 and Ready() then
             MenuOwner = nil
+
             return true
         end
     until os.time() >= deadline or not CanTravel()
@@ -527,12 +539,14 @@ function LocateMap(previous)
 
     if not IsAddonReady("AreaMap") or not current or SameFlag(previous, current) then
         MapOpened = true
+
         Execute("/tmap")
     end
 
     local deadline = os.time() + MenuTimeout
     repeat
         Wait(PollSeconds)
+
         local flag = ReadFlag()
         if CanTravel() and IsAddonReady("AreaMap") and flag and not SameFlag(previous, flag) and GetItemCount(ActiveMap) > 0 then
             CloseMap()
@@ -574,10 +588,13 @@ function DigAtFlag(flag)
 
     local existing   = Entity.GetEntityByName(Coffer)
     local previousId = existing and existing.EntityId
+
     ExecuteGeneralAction(CharacterAction.GeneralActions.dig)
+
     local deadline = os.time() + MenuTimeout
     repeat
         Wait(PollSeconds)
+
         local chest = Entity.GetEntityByName(Coffer)
         if AtDestination(flag.zone) and chest and chest.EntityId and chest.EntityId ~= previousId and chest.Name == Coffer and chest.IsTargetable and NearPoint(chest.Position, ChestRange) and Ready() then
             return true, chest.EntityId
@@ -661,6 +678,7 @@ function OpenCoffer(zone, id)
     end
 
     MenuOwner = Coffer
+
     if not WaitForAddon("SelectYesno", MenuTimeout) or not HasTarget(Coffer, false, id) or not AtDestination(zone) or not CofferPrompt() or RotationSolverIsActive() ~= false or GetInventoryFreeSlotCount() < 1 then
         Echo(string.format("Could not confirm the Treasure Coffer prompt..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm the Treasure Coffer prompt..!!", LogPrefix))
@@ -670,7 +688,9 @@ function OpenCoffer(zone, id)
     local before = GetItemCount(AlexandriteId)
 
     Execute("/callback SelectYesno true 0")
+
     MenuOwner = nil
+
     return CollectReward(zone, id, before)
 end
 
