@@ -2,7 +2,7 @@
 [[SND Metadata]]
 author: Mo
 version: 2.1.0
-description: Cosmic Exploration - Hybrid Fishing and Crafting
+description: Cosmic Exploration - Fish and craft for missions in Sinus Ardorum
 plugin_dependencies:
 - Artisan
 - AutoHook
@@ -19,9 +19,9 @@ configs:
     default: "All"
     is_choice: true
     choices:
-        - "All"
-        - "Normal"
-        - "Moon"
+      - "All"
+      - "Normal"
+      - "Moon"
   RepairThreshold:
     description: Repair gear below this durability percentage. Set to 0 to disable repairs.
     default: 20
@@ -40,10 +40,14 @@ configs:
 --    General    --
 -------------------
 
-WeatherSelection          = Config.Get("WeatherSelection")
-RepairThreshold           = Config.Get("RepairThreshold")
-ExtractMateria            = Config.Get("ExtractMateria")
-LogPrefix                 = "[HybridFishing]"
+WeatherSelection = Config.Get("WeatherSelection")
+RepairThreshold  = Config.Get("RepairThreshold")
+ExtractMateria   = Config.Get("ExtractMateria")
+LogPrefix        = "[HybridFishing]"
+
+----------------------------
+--    State Management    --
+----------------------------
 
 IceState        = { started = false, reported = false }
 HookStarted     = false
@@ -52,13 +56,18 @@ CraftStarted    = false
 NotebookOpened  = false
 NotebookClosing = false
 PresetChanged   = false
-SuccessCount        = 0
+SuccessCount    = 0
 FisherName      = nil
 Preset          = nil
 PreviousPreset  = nil
 StartingWeather = nil
 Mission         = nil
+
 --============================ CONSTANT ==========================--
+
+-------------------
+--    Timings    --
+-------------------
 
 LoadTimeout    = 90
 IceTimeout     = 10
@@ -70,6 +79,10 @@ QuitTimeout    = 15
 StartDelay     = 5
 PollDelay      = 0.5
 
+---------------
+--    Run    --
+---------------
+
 SectorId        = 1237
 FisherId        = 18
 TravelAttempts  = 3
@@ -78,8 +91,16 @@ SecondSpotAt    = 5
 ThirdSpotAt     = 10
 CycleLength     = 15
 
+-------------------
+--    Weather    --
+-------------------
+
 MoonWeather   = 148
 UmbralWeather = 49
+
+---------------------
+--    Waypoints    --
+---------------------
 
 Waypoints = {
     Start  = { x =  -89.203, y = -3.337, z =  -27.259 },
@@ -89,11 +110,20 @@ Waypoints = {
     Third  = { x = -277.559, y = 26.449, z = -134.192 }
 }
 
+--------------------
+--    Missions    --
+--------------------
+
 Missions = {
     Normal = { name = "A-2: Refined Moon Gel", preset = "A-2: Refined Moon Gel", item = 45922, amount = 2 },
     Moon   = { name = "A-3: Eel Rations",      preset = "",                      item = 45934, amount = 2 }
 }
+
 --=========================== FUNCTIONS ==========================--
+
+-------------------
+--    Cleanup    --
+-------------------
 
 function StopFishing()
     if HookStarted then
@@ -184,6 +214,10 @@ function OnCleanup()
     end
 end
 
+-------------------
+--    Prepare    --
+-------------------
+
 function CanContinue()
     return not IsBetweenAreas() and IsInZone(SectorId) and not IsDead() and not IsInCombat() and not IsOccupiedInCutScene()
 end
@@ -248,8 +282,13 @@ function PrepareSettings()
         LogInfo(string.format("%s Could not read the Fisher job name..!!", LogPrefix))
         return false
     end
+
     return true
 end
+
+-------------------
+--    Weather    --
+-------------------
 
 function GetWeatherType()
     if WeatherSelection ~= "All" then
@@ -275,6 +314,10 @@ function WeatherChanged()
     local weather = GetWeatherType()
     return CanContinue() and weather ~= nil and weather ~= StartingWeather
 end
+
+------------------
+--    Travel    --
+------------------
 
 function CanTravelToSector()
     return IsBetweenAreas() or (not IsBoundByDuty() and CanEnterSector() and PluginsReady() and IceIsRunning() == false)
@@ -336,6 +379,10 @@ function MoveToSpot()
 
     return true
 end
+
+-------------------
+--    Mission    --
+-------------------
 
 function ReadHookPreset()
     local directory = Svc and Svc.PluginInterface and Svc.PluginInterface.ConfigDirectory
@@ -442,6 +489,10 @@ function WaitForMission()
     return false
 end
 
+-------------------
+--    Fishing    --
+-------------------
+
 function CatchFish()
     if not CanContinue() or not MissionActive() or not ReadyToFish() or not PluginsReady() or not MissionWindowsClear() then
         Echo(string.format("Check Fisher, the active mission and plugins before fishing..!!"), LogPrefix)
@@ -508,6 +559,10 @@ function CatchFish()
 
     return true
 end
+
+--------------------
+--    Crafting    --
+--------------------
 
 function OpenMission()
     local requested = false
@@ -588,6 +643,10 @@ function CraftMission()
     return true
 end
 
+------------------
+--    Report    --
+------------------
+
 function ReadyToReport()
     return CanContinue() and PlayerReady() and MissionActive() and PluginsReady() and MissionWindowsClear()
 end
@@ -624,6 +683,10 @@ function SubmitReport()
 
     return true
 end
+
+----------------
+--    Main    --
+----------------
 
 function RunHybridFishing()
     local missingIce     = type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function"
