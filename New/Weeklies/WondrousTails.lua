@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.4.1
+version: 2.4.2
 description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -60,10 +60,13 @@ LogPrefix        = "[WondrousTails]"
 
 Started         = false
 WaitingForEntry = false
-Moving          = false
-PreviousMode    = nil
-PreviousSync    = nil
-RotationStarted = false
+CollectionStarted = false
+PreviousSettings  = {}
+RotationState     = { rotation = "off" }
+KhloeSession      = nil
+TrialTargetId     = nil
+StartDeadline     = nil
+CleanupReported   = false
 ApproachTarget  = nil
 FailedDuties    = {}
 EntryTimeouts   = {}
@@ -76,6 +79,9 @@ BlacklistWeek   = nil
 --    Timings    --
 -------------------
 
+CleanupTimeout   = 10
+StartTimeout     = 5
+SecondsPerMinute = 60
 LoadTimeout     = 90
 JobTimeout      = 10
 TalkTimeout     = 60
@@ -94,7 +100,16 @@ PollSeconds     = 1
 --    Run    --
 ---------------
 
-RotationStatus = "RotationSolverReborn.AutorotationActive"
+TravelAttempts  = 3
+KhloeRange      = 3
+InvalidEntityId = 0xE0000000
+SupportLevelGap = 20
+TrialTypes      = { [0] = true, [7] = true }
+RaidTypes       = { [4] = true, [9] = true }
+ApproachLimit   = 25
+EngageLimits    = { min = 20, max = 300 }
+DutyLimits      = { min = 5, max = 90 }
+JournalPlugins  = { "Lifestream", "vnavmesh" }
 WaitPlugins    = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready", "Lifestream", "vnavmesh" }
 Idyllshire     = 478
 Khloe          = { Name = "Khloe Aliapoh", X = -19.97, Y = 211.0, Z = 0.53 }
@@ -211,12 +226,19 @@ Blacklisted = {
 -----------------------
 
 function EnableRunCollection()
+    if RunCollection then
+        Echo(string.format("Finish the active collection run before starting Wondrous Tails..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish the active collection run before starting Wondrous Tails..!!", LogPrefix))
+        return false
+    end
+
+    CollectionStarted = true
+
     local success, reason = StartCollection(EnableCollection, {
-        unload  = "BossMod",
-        waitFor = JournalOnly and { "Lifestream", "vnavmesh" } or WaitPlugins,
+        unload  = not JournalOnly and "BossMod" or nil,
+        waitFor = JournalOnly and JournalPlugins or WaitPlugins,
         timeout = LoadTimeout,
     })
-
     if not success then
         Echo(string.format("Could not switch to %s: %s..!!", EnableCollection, reason), LogPrefix)
         LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, EnableCollection, reason))
@@ -239,52 +261,91 @@ function StopApproach()
     end
 end
 
-function StopRotation()
-    if RotationStarted then
-        Execute("/rotation off")
-        RotationStarted = false
+function ReleaseKhloe()
+    local session = KhloeSession
+    if session and not IsBetweenAreas() and IsInZone(Idyllshire) and HasTarget(Khloe.Name, false, session.id) then
+        if session.interacted and not IsAddonReady("SelectYesno") then
+            if IsAddonReady("SelectString") then
+                Execute("/callback SelectString true -1")
+            elseif IsAddonReady("Talk") then
+                Execute("/callback Talk true 0")
     end
+        end
+
+        if session.owned and HasTarget(Khloe.Name, false, session.id) then
+            ClearTarget()
+        end
+    end
+
+    KhloeSession = nil
+end
+
+function DutyStopped()
+    return not AutoDutyIsRunning() and not AutoDutyIsNavigating() and AutoDutyIsStopped()
 end
 
 function StopDuty()
     StopApproach()
-    StopRotation()
+
+    if TrialTargetId and not IsBetweenAreas() and HasTarget(nil, false, TrialTargetId) then
+        ClearTarget()
+    end
+
+    TrialTargetId = nil
 
     if Started then
-        if AutoDutyIsRunning() or AutoDutyIsNavigating() then
+        local remaining = StartDeadline and StartDeadline - os.time() or 0
+        if not DutyStopped() or (remaining > 0 and WaitUntil(function() return not DutyStopped() end, remaining, ApproachPoll)) then
             AutoDutyStop()
-        end
+            Started = not WaitUntil(DutyStopped, CleanupTimeout, ApproachPoll)
+        else
         Started = false
     end
 
+        StartDeadline = nil
+    end
+
+    local withdrawn = true
     if WaitingForEntry then
-        DFCancelQueue()
         WaitingForEntry = false
+
+        local state = DFGetQueueState()
+        if not IsBoundByDuty() and not IsBetweenAreas() and (state == "Pending" or state == "Queued" or state == "Ready") then
+            withdrawn = DFCancelQueue() and WaitUntil(function() return DFGetQueueState() == "None" end, CleanupTimeout, ApproachPoll)
+    end
     end
 
-    if PreviousMode then
-        AutoDutySetConfig("Meta.DutyModeEnum", PreviousMode)
-        PreviousMode = nil
+    local stopped = true
+    if RotationState.rotationPending or RotationState.rotation ~= "off" then
+        stopped = RotationSolverSetModeWithState(RotationState, "off", ApproachPoll)
     end
 
-    if PreviousSync then
-        AutoDutySetConfig("Meta.Unsynced", PreviousSync)
-        PreviousSync = nil
+    local restored = not next(PreviousSettings) or (DutyStopped() and AutoDutyRestoreSettings(PreviousSettings))
+    if Started or not withdrawn or not stopped or not restored then
+        if not CleanupReported then
+            CleanupReported = true
+            Echo(string.format("Could not confirm cleanup. Check AutoDuty, RotationSolver and the duty queue..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not confirm cleanup. Check AutoDuty, RotationSolver and the duty queue..!!", LogPrefix))
+        end
+
+        return false
     end
+
+    return true
 end
 
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
+    ReleaseKhloe()
     StopDuty()
 
-    if Moving and (PathfindInProgress() or PathIsRunning()) then
-        PathStop()
-    end
-    Moving = false
+    if CollectionStarted then
+        CollectionStarted = not EndCollection()
 
-    if not EndCollection() then
+        if CollectionStarted then
         Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
         LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+        end
     end
 end
 
@@ -292,20 +353,20 @@ end
 --    Prepare    --
 -------------------
 
-function IsOutsideDuty()
-    return not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None"
+function DialogueOpen()
+    return IsAddonReady("Talk") or IsAddonReady("SelectString") or IsAddonReady("SelectYesno")
 end
 
 function CanStartDuty()
-    if IsDead() or not IsOutsideDuty() then
-        Echo(string.format("Be alive and outside any duty or queue before starting Wondrous Tails..!!"), LogPrefix)
-        LogInfo(string.format("%s Be alive and outside any duty or queue before starting Wondrous Tails..!!", LogPrefix))
+    if not CanTravel() or not IsOutsideDuty() or not IsPlayerAvailable() or IsPlayerCasting() or DialogueOpen() or IsAddonReady("ContentsFinderConfirm") or PathfindInProgress() or PathIsRunning() or LifestreamIsBusy() then
+        Echo(string.format("Check player readiness, movement, dialogue and the duty queue..!!"), LogPrefix)
+        LogInfo(string.format("%s Check player readiness, movement, dialogue and the duty queue..!!", LogPrefix))
         return false
     end
 
-    if not JournalOnly and (AutoDutyIsRunning() or AutoDutyIsNavigating()) then
-        Echo(string.format("AutoDuty is already active. Leaving it running..!!"), LogPrefix)
-        LogInfo(string.format("%s AutoDuty is already active. Leaving it running..!!", LogPrefix))
+    if not JournalOnly and (not DutyStopped() or RotationSolverIsActive() ~= false) then
+        Echo(string.format("Check that AutoDuty and RotationSolver are idle..!!"), LogPrefix)
+        LogInfo(string.format("%s Check that AutoDuty and RotationSolver are idle..!!", LogPrefix))
         return false
     end
 
@@ -313,9 +374,34 @@ function CanStartDuty()
 end
 
 function PrepareWondrousTails()
-    if not TravelWithRetry or (not JournalOnly and (not AutoDutyGetConfig or not AutoDutySetConfig or not AutoDutyIsNavigating)) then
+    local missingCommon = type(LifestreamAbort) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForNavMesh) ~= "function" or type(TravelWithRetry) ~= "function" or type(IsOutsideDuty) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" or type(WaitUntil) ~= "function"
+    local missingCombat = type(IsOnJob) ~= "function" or type(SwitchJob) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(PathfindAndMoveTo) ~= "function"
+    local missingDuty   = type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsRunning) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function" or type(DFCancelQueue) ~= "function"
+    if missingCommon or (not JournalOnly and (missingCombat or missingDuty)) then
         Echo(string.format("Refresh the MoLib dependency in SND before starting Wondrous Tails..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting Wondrous Tails..!!", LogPrefix))
+        return false
+    end
+
+    if type(EnableCollection) ~= "string" or not EnableCollection:find("%S") or EnableCollection:find("%c") or type(JournalOnly) ~= "boolean" then
+        Echo(string.format("Check EnableCollection and JournalOnly before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Check EnableCollection and JournalOnly before starting..!!", LogPrefix))
+        return false
+    end
+
+    local function inRange(value, limits)
+        return type(value) == "number" and value >= limits.min and value <= limits.max
+    end
+
+    if not JournalOnly and (type(WeeklyBlacklist) ~= "boolean" or (Job ~= nil and type(Job) ~= "string") or type(ApproachDistance) ~= "number" or not (ApproachDistance >= 0 and ApproachDistance <= ApproachLimit) or not inRange(EngageTimeout, EngageLimits) or not inRange(TimeoutMinutes, DutyLimits)) then
+        Echo(string.format("Check Job, WeeklyBlacklist, ApproachDistance, EngageTimeout and TimeoutMinutes..!!"), LogPrefix)
+        LogInfo(string.format("%s Check Job, WeeklyBlacklist, ApproachDistance, EngageTimeout and TimeoutMinutes..!!", LogPrefix))
+        return false
+    end
+
+    if not IsOutsideDuty() or not CanTravel() or DialogueOpen() or IsAddonReady("ContentsFinderConfirm") then
+        Echo(string.format("Leave any duty or queue and close open dialogue before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Leave any duty or queue and close open dialogue before starting..!!", LogPrefix))
         return false
     end
 
@@ -333,7 +419,7 @@ function PrepareWondrousTails()
         return false
     end
 
-    if JournalOnly then
+    if JournalOnly or not Job or not Job:find("%S") then
         return true
     end
 
@@ -351,7 +437,7 @@ end
 ----------------
 
 function GoToKhloe()
-    if not TravelWithRetry("Idyllshire", Idyllshire, LogPrefix, { attempts = 3, readyTimeout = LoadTimeout }) then
+    if not TravelWithRetry("Idyllshire", Idyllshire, LogPrefix, { attempts = TravelAttempts, readyTimeout = LoadTimeout, canContinue = CanTravel }) then
         Echo(string.format("Could not reach Idyllshire..!!"), LogPrefix)
         LogInfo(string.format("%s Could not reach Idyllshire..!!", LogPrefix))
         return false
@@ -363,13 +449,19 @@ function GoToKhloe()
         return false
     end
 
-    Moving = true
-    if not MoveTo(Khloe.X, Khloe.Y, Khloe.Z) then
+    if not CanStartDuty() then
+        return false
+    end
+
+    if not WaitForNavMesh(LoadTimeout) or not IsInZone(Idyllshire) or not CanTravel() or LifestreamIsBusy() or DialogueOpen() or not MoveTo(Khloe.X, Khloe.Y, Khloe.Z) or not WaitForPlayer(LoadTimeout) or not IsInZone(Idyllshire) then
         Echo(string.format("Could not reach Khloe in Idyllshire..!!"), LogPrefix)
         LogInfo(string.format("%s Could not reach Khloe in Idyllshire..!!", LogPrefix))
         return false
     end
-    Moving = false
+
+    if not CanStartDuty() then
+        return false
+    end
 
     return true
 end
@@ -378,9 +470,22 @@ end
 --    Journal    --
 -------------------
 
+function ReadableJournal(bingo)
+    if not bingo or type(bingo.HasWeeklyBingoJournal) ~= "boolean" then
+        return false
+    end
+
+    if not bingo.HasWeeklyBingoJournal or bingo.IsWeeklyBingoExpired == true then
+        return true
+    end
+
+    local stickers = bingo.WeeklyBingoNumPlacedStickers
+    return bingo.IsWeeklyBingoExpired == false and type(stickers) == "number" and stickers >= 0 and stickers <= MaxStickers and stickers % 1 == 0
+end
+
 function JournalReady()
-    local bingo = Player.Bingo
-    return bingo and bingo.HasWeeklyBingoJournal and not bingo.IsWeeklyBingoExpired and bingo.WeeklyBingoNumPlacedStickers < MaxStickers
+    local bingo = Player and Player.Bingo
+    return ReadableJournal(bingo) and bingo.HasWeeklyBingoJournal and not bingo.IsWeeklyBingoExpired and bingo.WeeklyBingoNumPlacedStickers < MaxStickers
 end
 
 function PrepareJournal()
@@ -388,7 +493,7 @@ function PrepareJournal()
         return true
     end
 
-    if not Player.Bingo or IsAddonReady("SelectString") or IsAddonReady("Talk") then
+    if not ReadableJournal(Player and Player.Bingo) or DialogueOpen() then
         Echo(string.format("Check the journal and close any open dialogue before speaking to Khloe..!!"), LogPrefix)
         LogInfo(string.format("%s Check the journal and close any open dialogue before speaking to Khloe..!!", LogPrefix))
         return false
@@ -398,7 +503,34 @@ function PrepareJournal()
         return false
     end
 
-    if not Interact(Khloe.Name) then
+    if JournalReady() then
+        return true
+    end
+
+    local npc = Entity and Entity.GetEntityByName(Khloe.Name)
+    local id  = npc and npc.EntityId
+    if not npc or npc.Name ~= Khloe.Name or type(id) ~= "number" or id <= 0 or id == InvalidEntityId or not IsInZone(Idyllshire) then
+        Echo(string.format("Could not identify Khloe in Idyllshire..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not identify Khloe in Idyllshire..!!", LogPrefix))
+        return false
+    end
+
+    KhloeSession = { id = id, owned = not HasTarget(Khloe.Name, false, id) }
+
+    if (KhloeSession.owned and not Target(Khloe.Name, nil, nil, false)) or not HasTarget(Khloe.Name, false, id) or not IsInZone(Idyllshire) then
+        Echo(string.format("Could not target Khloe..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not target Khloe..!!", LogPrefix))
+        return false
+    end
+
+    if not CanStartDuty() then
+        return false
+    end
+
+    KhloeSession.interacted = true
+
+    if not InteractTarget(Khloe.Name, id, KhloeRange) then
+        KhloeSession.interacted = false
         Echo(string.format("Could not interact with Khloe..!!"), LogPrefix)
         LogInfo(string.format("%s Could not interact with Khloe..!!", LogPrefix))
         return false
@@ -408,25 +540,31 @@ function PrepareJournal()
     local selected  = false
     local handingIn = false
     repeat
-        local bingo = Player.Bingo
-        if not IsOccupiedInQuestEvent() and not IsAddonReady("Talk") and not IsAddonReady("SelectString") then
+        local bingo = Player and Player.Bingo
+        if not CanTravel() or IsBetweenAreas() or not IsInZone(Idyllshire) or IsAddonReady("SelectYesno") or (DialogueOpen() and not HasTarget(Khloe.Name, false, id)) then
+            break
+        end
+
+        if not IsOccupiedInQuestEvent() and not DialogueOpen() and IsPlayerAvailable() then
             if JournalReady() then
+                ReleaseKhloe()
                 return true
             end
 
             if handingIn and bingo and bingo.HasWeeklyBingoJournal == false then
+                ReleaseKhloe()
                 LogInfo(string.format("%s Handed the completed journal to Khloe..!!", LogPrefix))
                 return true, true
             end
         end
 
-        if not selected and bingo and IsAddonReady("SelectString") then
+        if not selected and ReadableJournal(bingo) and IsAddonReady("SelectString") then
             local expired = bingo.HasWeeklyBingoJournal and bingo.IsWeeklyBingoExpired
             handingIn = bingo.HasWeeklyBingoJournal and not expired and bingo.WeeklyBingoNumPlacedStickers >= MaxStickers
             Execute(string.format("/callback SelectString true %d", expired and 1 or 0))
             selected = true
         elseif IsAddonReady("Talk") then
-            Execute("/click Talk Click")
+            Execute("/callback Talk true 0")
         end
         Wait(PollSeconds)
     until os.time() >= deadline
@@ -479,9 +617,9 @@ function LoadFailedDuties()
         return
     end
 
-    local directory = Svc.PluginInterface and Svc.PluginInterface.ConfigDirectory
-    local character = Svc.PlayerState and Svc.PlayerState.ContentId
-    if not directory or not character or character == 0 or not io or not io.open then
+    local directory = Svc and Svc.PluginInterface and Svc.PluginInterface.ConfigDirectory
+    local character = Svc and Svc.PlayerState and Svc.PlayerState.ContentId
+    if not directory or not directory.FullName or not tostring(directory.FullName):find("%S") or not character or not tostring(character):match("^%d+$") or tostring(character) == "0" or not io or not io.open then
         Echo(string.format("Weekly blacklist unavailable. Skipping failed duties for this run only..!!"), LogPrefix)
         LogInfo(string.format("%s Weekly blacklist unavailable. Skipping failed duties for this run only..!!", LogPrefix))
         return
@@ -507,7 +645,7 @@ function LoadFailedDuties()
 end
 
 function SaveFailedDuties()
-    if not BlacklistPath then
+    if not BlacklistPath or math.floor((os.time() - ResetOffsetUtc) / SecondsPerWeek) ~= BlacklistWeek then
         return
     end
 
@@ -540,8 +678,8 @@ end
 -----------------
 
 function HasCredit(index)
-    local bingo = Player.Bingo
-    if bingo and bingo.HasWeeklyBingoJournal and not bingo.IsWeeklyBingoExpired then
+    local bingo = Player and Player.Bingo
+    if ReadableJournal(bingo) and bingo.HasWeeklyBingoJournal and not bingo.IsWeeklyBingoExpired then
         local status = bingo:GetWeeklyBingoTaskStatus(index)
         return status == WeeklyBingoTaskStatus.Claimable or status == WeeklyBingoTaskStatus.Claimed
     end
@@ -550,7 +688,7 @@ function HasCredit(index)
 end
 
 function IsTrialTarget(target)
-    return target and target.IsHostile and target.IsTargetable and (target.CurrentHp or 0) > 0
+    return target and target.EntityId and target.EntityId ~= 0 and target.EntityId ~= InvalidEntityId and target.IsHostile and target.IsTargetable and (target.CurrentHp or 0) > 0
 end
 
 function GetApproachPoint(position, goal, ratio)
@@ -561,13 +699,13 @@ function GetApproachPoint(position, goal, ratio)
 end
 
 function ApproachTrialTarget(target)
-    if ApproachDistance == 0 or ApproachTarget or Player.IsMoving or PathfindInProgress() or PathIsRunning() then
+    if ApproachDistance == 0 or ApproachTarget or not Player or Player.IsMoving or PathfindInProgress() or PathIsRunning() then
         return
     end
 
     local position = GetPlayerPosition()
     local goal     = target.Position
-    if not position or not goal or not target.EntityId or target.EntityId == 0 then
+    if not position or not goal or not goal.X or not goal.Y or not goal.Z or not target.EntityId or target.EntityId == 0 then
         return
     end
 
@@ -578,13 +716,14 @@ function ApproachTrialTarget(target)
     end
 
     local x, y, z = GetApproachPoint(position, goal, reach / distance)
+    if PathfindAndMoveTo(x, y, z, false) then
     ApproachTarget = target.EntityId
-    PathfindAndMoveTo(x, y, z, false)
+    end
 end
 
 function CheckApproach()
-    local target = Entity.Target
-    if not IsTrialTarget(target) or target.EntityId ~= ApproachTarget or not target.Position or GetPartyCount() > 1 then
+    local target = Entity and Entity.Target
+    if not IsTrialTarget(target) or target.EntityId ~= ApproachTarget or not target.Position or not target.Position.X or not target.Position.Y or not target.Position.Z or GetPartyCount() > 1 then
         StopApproach()
         return
     end
@@ -598,20 +737,29 @@ function CheckApproach()
 end
 
 function TryEngage()
-    local target = Entity.Target
+    local target = Entity and Entity.Target
     if not IsTrialTarget(target) then
         Execute("/targetenemy")
-        target = Entity.Target
+        target = Entity and Entity.Target
+
+        if IsTrialTarget(target) then
+            TrialTargetId = target.EntityId
+    end
     end
 
-    if not IsTrialTarget(target) or IsInCombat() then
+    if not IsTrialTarget(target) or IsInCombat() or GetPartyCount() > 1 then
         return
     end
 
-    ApproachTrialTarget(target)
-    if not RotationStarted and CallIpc(RotationStatus, { "bool" }) == false then
-        RotationStarted = true
-        Execute("/rotation auto")
+    local targetId = target.EntityId
+
+    if RotationState.rotation == "off" and not RotationSolverSetModeWithState(RotationState, "auto", ApproachPoll) then
+        return "Could not start RotationSolver"
+    end
+
+    local current = Entity and Entity.Target
+    if IsTrialTarget(current) and current.EntityId == targetId and IsBoundByDuty() and not IsBetweenAreas() and not IsInCombat() and GetPartyCount() <= 1 then
+        ApproachTrialTarget(current)
     end
 end
 
@@ -622,7 +770,7 @@ function CheckTrial(trial, index)
         return
     end
 
-    if trial.engaged or IsDead() or IsOccupiedInCutScene() or not IsPlayerAvailable() or not Svc.DutyState or not Svc.DutyState.IsDutyStarted or HasCredit(index) then
+    if trial.engaged or IsDead() or IsOccupiedInCutScene() or not IsPlayerAvailable() or not Svc or not Svc.DutyState or not Svc.DutyState.IsDutyStarted or HasCredit(index) then
         StopApproach()
         trial.readyAt = nil
         return
@@ -643,7 +791,7 @@ function CheckTrial(trial, index)
 
     if now - trial.readyAt >= PullDelay and now >= trial.nextPull and GetPartyCount() <= 1 then
         trial.nextPull = now + PullInterval
-        TryEngage()
+        return TryEngage()
     end
 end
 
@@ -660,11 +808,14 @@ function RecoverDuty(index, duty, reason)
         BlacklistDuty(duty, reason)
     end
 
-    StopDuty()
+    if not StopDuty() then
+        return false
+    end
+
     local deadline = os.time() + RecoveryTimeout
     local leaving  = false
     repeat
-        if not AutoDutyIsRunning() and not AutoDutyIsNavigating() then
+        if DutyStopped() then
             if IsOutsideDuty() and not IsInZone(duty.dutyId) then
                 return true
             end
@@ -686,11 +837,11 @@ end
 ----------------
 
 function GetDutyMode(taskType, duty)
-    if taskType == 0 or taskType == 7 then
+    if TrialTypes[taskType] then
         return "Trial"
-    elseif taskType == 4 or taskType == 9 then
+    elseif RaidTypes[taskType] then
         return "Raid"
-    elseif Player.Job.Level - duty.minLevel < 20 then
+    elseif Player.Job.Level - duty.minLevel < SupportLevelGap then
         return "Support"
     end
 
@@ -701,24 +852,29 @@ function ConfigureDuty(duty, dutyMode)
     local unsynced = tostring(dutyMode ~= "Support")
     local mode = AutoDutyGetConfig("Meta.DutyModeEnum")
     local sync = AutoDutyGetConfig("Meta.Unsynced")
-    if not mode or mode == "" or not sync or (sync:lower() ~= "true" and sync:lower() ~= "false") then
+    if type(mode) ~= "string" or not mode:find("%S") or type(sync) ~= "string" or (sync:lower() ~= "true" and sync:lower() ~= "false") then
         Echo(string.format("Could not read AutoDuty settings for %s..!!", duty.dutyName), LogPrefix)
         LogInfo(string.format("%s Could not read AutoDuty settings for %s..!!", LogPrefix, duty.dutyName))
         return false
     end
 
-    if sync:lower() ~= unsynced then
-        PreviousSync = sync
-        AutoDutySetConfig("Meta.Unsynced", unsynced)
+    if not CanStartDuty() then
+        return false
     end
 
-    if mode ~= dutyMode then
-        PreviousMode = mode
-        AutoDutySetConfig("Meta.DutyModeEnum", dutyMode)
+    if not AutoDutyApplySetting(PreviousSettings, "Meta.Unsynced", unsynced) then
+        Echo(string.format("Could not apply the AutoDuty sync setting for %s..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Could not apply the AutoDuty sync setting for %s..!!", LogPrefix, duty.dutyName))
+        return false
     end
 
+    if not CanStartDuty() then
+        return false
+    end
+
+    local applied     = AutoDutyApplySetting(PreviousSettings, "Meta.DutyModeEnum", dutyMode)
     local appliedSync = AutoDutyGetConfig("Meta.Unsynced")
-    if not appliedSync or appliedSync:lower() ~= unsynced or AutoDutyGetConfig("Meta.DutyModeEnum") ~= dutyMode then
+    if not applied or type(appliedSync) ~= "string" or appliedSync:lower() ~= unsynced then
         Echo(string.format("Could not apply AutoDuty settings for %s..!!", duty.dutyName), LogPrefix)
         LogInfo(string.format("%s Could not apply AutoDuty settings for %s..!!", LogPrefix, duty.dutyName))
         return false
@@ -728,18 +884,20 @@ function ConfigureDuty(duty, dutyMode)
 end
 
 function WaitForEntry(duty)
-    local deadline = os.time() + EntryTimeout
     local sawDuty  = false
-    repeat
-        sawDuty = sawDuty or IsBoundByDuty()
-        if IsBoundByDuty() and not IsBetweenAreas() and IsInZone(duty.dutyId) then
+    local entered = WaitUntil(function()
+        local bound = IsBoundByDuty()
+        sawDuty     = sawDuty or bound
+        return bound and not IsBetweenAreas() and IsInZone(duty.dutyId)
+    end, EntryTimeout, PollSeconds)
+    if entered then
             WaitingForEntry = false
+        StartDeadline   = nil
             return true, true
         end
-        Wait(PollSeconds)
-    until os.time() >= deadline
 
     if sawDuty or IsBoundByDuty() or IsBetweenAreas() then
+        WaitingForEntry = false
         Echo(string.format("Could not confirm entry into %s. Check the current duty..!!", duty.dutyName), LogPrefix)
         LogInfo(string.format("%s Could not confirm entry into %s. Check the current duty..!!", LogPrefix, duty.dutyName))
         return false
@@ -749,11 +907,11 @@ function WaitForEntry(duty)
 end
 
 function WaitForExit(index, duty, dutyMode)
-    local deadline = os.time() + TimeoutMinutes * 60
+    local deadline = os.time() + TimeoutMinutes * SecondsPerMinute
     local trial    = { engaged = false, nextPull = 0 }
     local exitDeadline
     repeat
-        local active = AutoDutyIsRunning() or AutoDutyIsNavigating()
+        local active = not DutyStopped()
         if not active and IsOutsideDuty() and not IsInZone(duty.dutyId) then
             Started = false
             return true
@@ -771,7 +929,7 @@ function WaitForExit(index, duty, dutyMode)
                 end
             end
 
-            if not active and AutoDutyIsStopped() then
+            if not active then
                 exitDeadline = exitDeadline or os.time() + ExitTimeout
                 if os.time() >= exitDeadline then
                     return RecoverDuty(index, duty, "AutoDuty stopped inside the duty")
@@ -821,12 +979,31 @@ function RunDuty(index, taskType, duty)
         return false
     end
 
+    if not Player or not Player.Job or type(Player.Job.Level) ~= "number" or Player.Job.Level < duty.minLevel or not IsOnJob(Job) then
+        Echo(string.format("Check the current job and level before %s..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Check the current job and level before %s..!!", LogPrefix, duty.dutyName))
+        return false
+    end
+
     local dutyMode = GetDutyMode(taskType, duty)
     if not ConfigureDuty(duty, dutyMode) then
         return false
     end
 
+    if not CanStartDuty() then
+        return false
+    end
+
+    local bingo = Player and Player.Bingo
+    local row   = JournalReady() and bingo:GetWeeklyBingoOrderDataRow(index)
+    if not IsOnJob(Job) or not row or row.Type ~= taskType or FindDuty(row) ~= duty or bingo:GetWeeklyBingoTaskStatus(index) ~= WeeklyBingoTaskStatus.Open then
+        Echo(string.format("Check the job and journal before starting %s..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Check the job and journal before starting %s..!!", LogPrefix, duty.dutyName))
+        return false
+    end
+
     LogInfo(string.format("%s Starting entry %d for %s in %s mode..!!", LogPrefix, index + 1, duty.dutyName, dutyMode))
+    StartDeadline   = os.time() + StartTimeout
     Started         = true
     WaitingForEntry = true
     AutoDutyRun(duty.dutyId, 1, true)
@@ -844,7 +1021,10 @@ function RunDuty(index, taskType, duty)
         return false
     end
 
-    StopDuty()
+    if not StopDuty() then
+        return false
+    end
+
     if not WaitForPlayer(LoadTimeout) or IsDead() or not IsOutsideDuty() then
         Echo(string.format("Could not confirm player readiness after %s..!!", duty.dutyName), LogPrefix)
         LogInfo(string.format("%s Could not confirm player readiness after %s..!!", LogPrefix, duty.dutyName))
@@ -872,8 +1052,8 @@ function RunEntries()
 
     -- Entries 14 to 16 cover raids and PvP outside the solo list.
     for index = 0, LastEntry do
-        local bingo = Player.Bingo
-        if not bingo or not bingo.HasWeeklyBingoJournal or bingo.IsWeeklyBingoExpired then
+        local bingo = Player and Player.Bingo
+        if not ReadableJournal(bingo) or not bingo.HasWeeklyBingoJournal or bingo.IsWeeklyBingoExpired then
             Echo(string.format("The Wondrous Tails journal is missing or expired..!!"), LogPrefix)
             LogInfo(string.format("%s The Wondrous Tails journal is missing or expired..!!", LogPrefix))
             return false
@@ -884,7 +1064,7 @@ function RunEntries()
         end
 
         local status = bingo:GetWeeklyBingoTaskStatus(index)
-        if status == nil then
+        if status ~= WeeklyBingoTaskStatus.Open and status ~= WeeklyBingoTaskStatus.Claimed and status ~= WeeklyBingoTaskStatus.Claimable then
             Echo(string.format("Could not read journal entry %d..!!", index + 1), LogPrefix)
             LogInfo(string.format("%s Could not read journal entry %d..!!", LogPrefix, index + 1))
             return false
@@ -902,7 +1082,7 @@ function RunEntries()
             elseif not duty then
                 unsupported = unsupported + 1
                 LogInfo(string.format("%s Unsupported entry %d, type %s, data %s, text %s..!!", LogPrefix, index + 1, tostring(row and row.Type), tostring(row and row.Data), tostring(row and row.Text and row.Text.Description)))
-            elseif Player.Job.Level < duty.minLevel then
+            elseif Player.Job and type(Player.Job.Level) == "number" and Player.Job.Level < duty.minLevel then
                 lowLevel = lowLevel + 1
                 LogInfo(string.format("%s Skipping %s, requires level %d..!!", LogPrefix, duty.dutyName, duty.minLevel))
             else
@@ -924,14 +1104,13 @@ function RunEntries()
         return false
     end
 
-    if confirmed == 0 and unresolved > 0 then
+    if unresolved > 0 then
         Echo(string.format("Could not resolve %d journal entries. Unsupported %d, blacklisted %d, below level %d..!!", unresolved, unsupported, blocked, lowLevel), LogPrefix)
         LogInfo(string.format("%s Could not resolve %d journal entries. Unsupported %d, blacklisted %d, below level %d..!!", LogPrefix, unresolved, unsupported, blocked, lowLevel))
         return false
     end
 
     if confirmed == 0 then
-        Echo(string.format("Nothing to do. Unsupported %d, blacklisted %d, below level %d..!!", unsupported, blocked, lowLevel), LogPrefix)
         LogInfo(string.format("%s Nothing to do. Unsupported %d, blacklisted %d, below level %d..!!", LogPrefix, unsupported, blocked, lowLevel))
         return true
     end
@@ -958,7 +1137,7 @@ function RunWondrousTails()
         return true
     end
 
-    if not WaitForPlayer(LoadTimeout) or not Player.Job or not Player.Job.Level then
+    if not WaitForPlayer(LoadTimeout) or not Player or not Player.Job or type(Player.Job.Level) ~= "number" or Player.Job.Level <= 0 then
         Echo(string.format("Could not confirm the current job level..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm the current job level..!!", LogPrefix))
         return false
@@ -973,8 +1152,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("Wondrous Tails script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s Wondrous Tails script completed successfully..!!", LogPrefix))
+    Echo(string.format("WondrousTails script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s WondrousTails script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
