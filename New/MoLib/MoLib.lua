@@ -4122,6 +4122,35 @@ function HasPartySize(requiredSize)
     return hasRequiredSize
 end
 
+--------------------------------------------------------------------
+
+--- Waits for the exact party size and reports changes with the caller prefix
+--- @param required number    required party size
+--- @param prefix string      caller log prefix
+--- @param interval number    seconds between checks
+--- @param timeout number?    [optional] seconds to wait (default 300), nonpositive values check once
+--- @return boolean ready     true when the party matches, false on timeout
+--- @overload fun(required: number, prefix: string, interval: number): boolean
+function WaitForRequiredParty(required, prefix, interval, timeout)
+    local lastCount
+    local ready = WaitUntil(function()
+        local count = GetPartyCount()
+        if count == required then
+            return true
+        end
+
+        if count ~= lastCount then
+            LogInfo(string.format("%s Waiting for party: %d/%d..!!", prefix, count, required))
+            lastCount = count
+        end
+
+        return false
+    end, timeout or 300, interval)
+
+    LogDebug(string.format("[MoLib] WaitForRequiredParty: size %d -> %s", required, tostring(ready)))
+    return ready
+end
+
 --=========================== UTILITIES ==========================--
 
 --=================--
