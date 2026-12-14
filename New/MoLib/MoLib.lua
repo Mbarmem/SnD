@@ -2119,6 +2119,42 @@ end
 
 --------------------------------------------------------------------
 
+--- Tracks confirmed rotation changes and pending cleanup in caller state
+--- @param state table         caller state with rotation and rotationPending fields
+--- @param mode string         off, auto, manual, auto LowHP or auto HighHP
+--- @param delay number        settling delay in seconds after a change
+--- @param timeout number?     [optional] seconds to confirm (default 3), nonpositive values only check activity
+--- @return boolean success    true if confirmed or no change is needed
+--- @overload fun(state: table, mode: string, delay: number): boolean
+function RotationSolverSetModeWithState(state, mode, delay, timeout)
+    if mode ~= "off" and mode ~= "auto" and mode ~= "manual" and mode ~= "auto LowHP" and mode ~= "auto HighHP" then
+        LogDebug(string.format("[MoLib] RotationSolverSetModeWithState: invalid mode %s", tostring(mode)))
+        return false
+    end
+
+    if state.rotation == mode and not state.rotationPending then
+        return true
+    end
+
+    if mode ~= "off" and (state.rotation == "off" or not state.rotation) and not state.rotationPending and RotationSolverIsActive() ~= false then
+        LogDebug("[MoLib] RotationSolverSetModeWithState: rotation unavailable or already active")
+        return false
+    end
+
+    state.rotationPending = true
+    if not RotationSolverChangeMode(mode, timeout) then
+        LogDebug(string.format("[MoLib] RotationSolverSetModeWithState: unconfirmed mode %s", tostring(mode)))
+        return false
+    end
+
+    state.rotation        = mode
+    state.rotationPending = false
+    Wait(delay)
+    return true
+end
+
+--------------------------------------------------------------------
+
 --===============--
 --    Visland    --
 --===============--
