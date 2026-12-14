@@ -149,7 +149,6 @@ TravelRetryDelay = 15
 --    Run    --
 ---------------
 
-HookStatus   = "AutoHook.GetPluginState"
 ArrivalRange = 1.0
 
 -----------------
@@ -1051,7 +1050,7 @@ function CanPrepareFishing()
 end
 
 function PrepareBigFish()
-    if not TravelWithRetry or not LifestreamAbort or not CallIpc then
+    if type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function" or type(AutoHookIsEnabled) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -1063,7 +1062,7 @@ function PrepareBigFish()
         return false
     end
 
-    if CallIpc(HookStatus, { "bool" }) ~= false then
+    if AutoHookIsEnabled() ~= false then
         Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that AutoHook is available and switched off..!!", LogPrefix))
         return false
@@ -1765,7 +1764,7 @@ function SelectAutoHookPreset(fish)
 end
 
 function StartFishing()
-    if not AtFishingZone() or not CanPrepareFishing() or IsMounted() or CallIpc(HookStatus, { "bool" }) ~= false then
+    if not AtFishingZone() or not CanPrepareFishing() or IsMounted() or AutoHookIsEnabled() ~= false then
         return false
     end
 
@@ -1776,7 +1775,7 @@ function StartFishing()
     HookStarted = true
     SetAutoHookState(true)
     Wait(ActionDelay)
-    if CallIpc(HookStatus, { "bool" }) ~= true then
+    if AutoHookIsEnabled() ~= true then
         return false
     end
 
