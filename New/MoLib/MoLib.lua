@@ -1128,6 +1128,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads whether AutoHook is enabled
+--- @return boolean|nil enabled    true when enabled, false when disabled or nil if the state is unavailable
+function AutoHookIsEnabled()
+    local enabled = CallIpc("AutoHook.GetPluginState", { "bool" })
+    LogDebug(string.format("[MoLib] AutoHookIsEnabled: %s", tostring(enabled)))
+    return enabled
+end
+
+--------------------------------------------------------------------
+
 --- Requests fishing through the AutoHook action gate
 --- @return boolean sent    true when sent, the caller must confirm fishing
 function AutoHookStartFishing()
