@@ -378,7 +378,7 @@ end
 --    Secondary    --
 ---------------------
 
-function PauseYesAlready()
+function DisableYesAlready()
     local enabled = IsYesAlreadyRunning()
     if enabled == false then
         return true
@@ -422,7 +422,7 @@ function MonitorSecondary()
                 warned = false
 
                 if gearFine and RepairThreshold > 0 and IsPlayerAvailable() and NeedsRepair(RepairThreshold) then
-                    if not PauseYesAlready() then
+                    if not DisableYesAlready() then
                         return false
                     end
 
