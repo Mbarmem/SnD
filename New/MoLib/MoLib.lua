@@ -1725,6 +1725,43 @@ end
 
 --------------------------------------------------------------------
 
+--- Starts ICE only from idle and records ownership before invoking the enable action
+--- @param state table        caller state with a started flag
+--- @param timeout number?    [optional] seconds to wait (default 10), nonpositive values refuse to start
+--- @return boolean ready     true when the owned scheduler is running, false otherwise
+--- @overload fun(state: table): boolean
+function IceStart(state, timeout)
+    timeout = timeout or 10
+    if timeout <= 0 then
+        LogDebug("[MoLib] IceStart: no time available")
+        return false
+    end
+
+    local running = IceIsRunning()
+    if running == nil or (running and not state.started) then
+        LogDebug("[MoLib] IceStart: scheduler unavailable or already in use")
+        return false
+    end
+
+    if running then
+        LogDebug("[MoLib] IceStart: owned scheduler already running")
+        return true
+    end
+
+    state.started = true
+    if not CallIpcAction("ICE.Enable", { "object" }) then
+        state.started = false
+        LogDebug("[MoLib] IceStart: enable action unavailable")
+        return false
+    end
+
+    local ready = WaitUntil(function() return IceIsRunning() == true end, timeout)
+    LogDebug(string.format("[MoLib] IceStart: running -> %s", tostring(ready)))
+    return ready
+end
+
+--------------------------------------------------------------------
+
 --==================--
 --    Lifestream    --
 --==================--
