@@ -200,6 +200,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks that the player is outside all duties, transitions and queues
+--- @return boolean outside    true if the player is outside and no duty is queued
+function IsOutsideDuty()
+    local outside = not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None"
+    LogDebug(string.format("[MoLib] IsOutsideDuty: %s", tostring(outside)))
+    return outside
+end
+
+--------------------------------------------------------------------
+
 --- Checks if the player is currently bound by duty
 --- @return boolean isBoundByDuty    true if player is bound by duty, false otherwise
 function IsBoundByDuty()
