@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Materia Infusion - Script for ARR Relic Materia Infusion
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -297,8 +297,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("Materia Infusion script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s Materia Infusion script completed successfully..!!", LogPrefix))
+    Echo(string.format("MateriaInfuse script completed successfully..!!"), LogPrefix)
+    LogInfo(string.format("%s MateriaInfuse script completed successfully..!!", LogPrefix))
 end
 
 --=========================== EXECUTION ==========================--
