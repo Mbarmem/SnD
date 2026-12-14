@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Alexandrite - Farm Mysterious Maps for an ARR relic
 plugin_dependencies:
 - Globetrotter
@@ -35,8 +35,10 @@ LogPrefix    = "[Alexandrite]"
 ----------------------------
 
 Moving          = false
-TravelStarted   = false
-RotationStarted = false
+RotationState   = { rotation = "off" }
+StopReported    = false
+MenuOwner       = nil
+MapOpened       = false
 OwnedTarget     = nil
 TargetId        = nil
 
@@ -70,13 +72,16 @@ MapPrice      = 75
 --    Map    --
 ---------------
 
+TravelAttempts = 3
 MorDhona       = 156
+MapVendor      = "Auriana"
+VendorDestination     = "Revenant's Toll"
+VendorRange    = 1
 Auriana        = { X = 63.3, Y = 31.15, Z = -736.3 }
 Coffer         = "Treasure Coffer"
 InteractRange  = 3
 DigRange       = 4
 ChestRange     = 15
-RotationStatus = "RotationSolverReborn.AutorotationActive"
 
 --=========================== FUNCTIONS ==========================--
 
@@ -93,11 +98,48 @@ function StopMoving()
     end
 end
 
-function StopRotation()
-    if RotationStarted then
-        RotationStarted = false
-        Execute("/rotation off")
+function StopRotation(cleanup)
+    if RotationState.rotationPending or RotationState.rotation ~= "off" then
+        if not RotationSolverSetModeWithState(RotationState, "off", PollSeconds) then
+            if not cleanup or not StopReported then
+                StopReported = true
+                Echo(string.format("Could not turn off RotationSolver. Check its settings..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not turn off RotationSolver. Check its settings..!!", LogPrefix))
+            end
+
+            return false
+        end
     end
+
+    return true
+end
+
+function CloseMap()
+    if MapOpened and IsAddonReady("AreaMap") then
+        Execute("/callback AreaMap true -1")
+    end
+
+    MapOpened = false
+end
+
+function CloseMapMenus()
+    if MenuOwner == MapVendor and HasTarget(MapVendor, false, TargetId) and IsAddonReady("Talk") then
+        Execute("/callback Talk true 0")
+        Wait(PollSeconds)
+    end
+
+    if MenuOwner == "Decipher" or (MenuOwner == MapVendor and HasTarget(MapVendor, false, TargetId)) then
+        if IsAddonReady("SelectYesno") and MapPrompt() then
+            Execute("/callback SelectYesno true 1")
+        elseif IsAddonReady("SelectIconString") then
+            Execute("/callback SelectIconString true -1")
+        end
+    elseif MenuOwner == Coffer and HasTarget(Coffer, false, TargetId) and CofferPrompt() then
+        Execute("/callback SelectYesno true 1")
+    end
+
+    MenuOwner = nil
+    CloseMap()
 end
 
 function ReleaseTarget()
@@ -110,10 +152,10 @@ function ReleaseTarget()
 end
 
 function OnCleanup()
-    StopRotation()
+    StopRotation(true)
     StopMoving()
-    if TravelStarted and LifestreamIsBusy() then
-        LifestreamAbort()
+    if MenuOwner or MapOpened then
+        CloseMapMenus()
     end
 
     ReleaseTarget()
@@ -122,10 +164,6 @@ end
 -------------------
 --    Prepare    --
 -------------------
-
-function CanTravel()
-    return not IsDead() and not IsInCombat() and not IsBoundByDuty() and DFGetQueueState() == "None"
-end
 
 function AtDestination(zone)
     return CanTravel() and not IsBetweenAreas() and IsInZone(zone)
@@ -146,7 +184,7 @@ function PrepareAlexandrite()
         return false
     end
 
-    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState then
+    if type(RotationSolverSetModeWithState) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function" or type(Teleport) ~= "function" or type(Dismount) ~= "function" or type(PathfindAndMoveTo) ~= "function" or type(DFGetQueueState) ~= "function" or type(VnavmeshMoveToFlag) ~= "function" or type(VnavmeshIsReady) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -158,7 +196,7 @@ function PrepareAlexandrite()
         return false
     end
 
-    if GetItemCount(AlexandriteId) < DesiredCount and CallIpc(RotationStatus, { "bool" }) ~= false then
+    if GetItemCount(AlexandriteId) < DesiredCount and RotationSolverIsActive() ~= false then
         Echo(string.format("Check that RotationSolver is loaded and its rotation is off..!!"), LogPrefix)
         LogInfo(string.format("%s Check that RotationSolver is loaded and its rotation is off..!!", LogPrefix))
         return false
@@ -171,21 +209,18 @@ end
 --    Move    --
 ----------------
 
-function TravelToZone(destination)
-    TravelStarted = true
-    local arrived = Teleport(destination, LoadTimeout)
-    TravelStarted = false
-    return arrived
+function TeleportToMapZone(destination)
+    return Ready() and Teleport(destination, LoadTimeout)
 end
 
 function ReachZone(zone, destination)
-    if not destination or destination == "" then
+    if type(destination) ~= "string" or not destination:find("%S") or destination:find("%c") then
         Echo(string.format("No aetheryte found for territory %d..!!", zone), LogPrefix)
         LogInfo(string.format("%s No aetheryte found for territory %d..!!", LogPrefix, zone))
         return false
     end
 
-    if not TravelWithRetry(destination, zone, LogPrefix, { travel = TravelToZone, canContinue = CanTravel }) or not AtDestination(zone) or not WaitForPlayer(LoadTimeout) then
+    if not TravelWithRetry(destination, zone, LogPrefix, { travel = TeleportToMapZone, canContinue = CanTravel, attempts = TravelAttempts, readyTimeout = LoadTimeout }) or not WaitForPlayer(LoadTimeout) or not AtDestination(zone) or not Ready() then
         Echo(string.format("Could not reach %s..!!", destination), LogPrefix)
         LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, destination))
         return false
@@ -196,16 +231,16 @@ end
 
 function NearPoint(point, range)
     local player = GetPlayerPosition()
-    return player and GetDistanceToPoint(point.X, point.Y or player.Y, point.Z) <= range
+    return point and point.X and point.Z and player and GetDistanceToPoint(point.X, point.Y or player.Y, point.Z) <= range
 end
 
 function ReachPoint(zone, point, range, name)
     local deadline = os.time() + MoveTimeout
-    while AtDestination(zone) and not IPC.vnavmesh.IsReady() and os.time() < deadline do
+    while AtDestination(zone) and not VnavmeshIsReady() and os.time() < deadline do
         Wait(PollSeconds)
     end
 
-    if os.time() >= deadline or not AtDestination(zone) or not Ready() or not IPC.vnavmesh.IsReady() then
+    if os.time() >= deadline or not AtDestination(zone) or not Ready() or not VnavmeshIsReady() then
         Echo(string.format("Cannot start navigation to %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Cannot start navigation to %s..!!", LogPrefix, name))
         return false
@@ -219,11 +254,16 @@ function ReachPoint(zone, point, range, name)
 
     if not NearPoint(point, range) then
         local startBy = os.time() + PathStartTimeout
-        Moving = true
         if point.Y then
-            PathfindAndMoveTo(point.X, point.Y, point.Z, IsMounted())
+            Moving = PathfindAndMoveTo(point.X, point.Y, point.Z, IsMounted())
         else
-            Execute("/vnav flyflag")
+            Moving = VnavmeshMoveToFlag(true)
+        end
+
+        if not Moving then
+            Echo(string.format("Could not start a path to %s..!!", name), LogPrefix)
+            LogInfo(string.format("%s Could not start a path to %s..!!", LogPrefix, name))
+            return false
         end
 
         while os.time() < deadline and AtDestination(zone) and not NearPoint(point, range) do
@@ -237,19 +277,13 @@ function ReachPoint(zone, point, range, name)
         StopMoving()
     end
 
-    if not AtDestination(zone) or not NearPoint(point, range) or not WaitForPlayer(LoadTimeout) then
+    if not NearPoint(point, range) or not WaitForPlayer(LoadTimeout) or not AtDestination(zone) or not Ready() then
         Echo(string.format("Could not reach %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, name))
         return false
     end
 
-    local dismountBy = os.time() + DismountTimeout
-    while IsMounted() and AtDestination(zone) and os.time() < dismountBy do
-        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-        Wait(ActionDelay)
-    end
-
-    if IsMounted() or not AtDestination(zone) or not NearPoint(point, range) or not Ready() then
+    if not Dismount(DismountTimeout) or not AtDestination(zone) or not NearPoint(point, range) or not Ready() then
         Echo(string.format("Cannot act at %s. Check movement and dismounting..!!", name), LogPrefix)
         LogInfo(string.format("%s Cannot act at %s. Check movement and dismounting..!!", LogPrefix, name))
         return false
@@ -259,31 +293,45 @@ function ReachPoint(zone, point, range, name)
 end
 
 function OpenTarget(name, zone, expectedId)
-    if not HasTarget(name, false, expectedId) then
+    local target = HasTarget(name, false, expectedId) and Entity.Target or Entity.GetEntityByName(name)
+    local id     = target and target.EntityId
+    if type(id) ~= "number" or id <= 0 or target.Name ~= name or (expectedId and expectedId ~= id) or not AtDestination(zone) or not Ready() then
+        Echo(string.format("Could not identify %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, name))
+        return false
+    end
+
+    if OwnedTarget and (OwnedTarget ~= name or TargetId ~= id) then
+        ReleaseTarget()
+    end
+
+    TargetId = id
+    if not HasTarget(name, false, id) then
+        OwnedTarget = name
         if not Target(name, nil, nil, false) then
             Echo(string.format("Could not target %s..!!", name), LogPrefix)
             LogInfo(string.format("%s Could not target %s..!!", LogPrefix, name))
             return false
         end
-
-        OwnedTarget = name
-        TargetId    = Entity.Target and Entity.Target.EntityId
     end
 
-    local distance = GetDistanceToTarget()
-    if not AtDestination(zone) or not Ready() or not HasTarget(name, false, expectedId) or not distance or distance > InteractRange then
+    if not AtDestination(zone) or not Ready() or (name == Coffer and RotationSolverIsActive() ~= false) or not InteractTarget(name, id, InteractRange) then
         Echo(string.format("Cannot interact with %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Cannot interact with %s..!!", LogPrefix, name))
         return false
     end
 
-    Entity.Target:Interact()
     return true
 end
 
 ----------------
 --    Maps    --
 ----------------
+
+function CofferPrompt()
+    local prompt = GetNodeText("SelectYesno", 1, 2):lower()
+    return prompt:find("coffer", 1, true) ~= nil or prompt:find("treasure chest", 1, true) ~= nil
+end
 
 function MapPrompt()
     local prompt = GetNodeText("SelectYesno", 1, 2):lower()
@@ -297,7 +345,7 @@ function BuyMap()
         return false
     end
 
-    if not ReachZone(MorDhona, "Revenant's Toll") or not ReachPoint(MorDhona, Auriana, 1, "Auriana") then
+    if not ReachZone(MorDhona, VendorDestination) or not ReachPoint(MorDhona, Auriana, VendorRange, MapVendor) then
         return false
     end
 
@@ -312,25 +360,28 @@ function BuyMap()
         return false
     end
 
-    if not OpenTarget("Auriana", MorDhona) then
+    if not OpenTarget(MapVendor, MorDhona) then
         return false
     end
+
+    MenuOwner = MapVendor
 
     local selected  = false
     local confirmed = false
     local deadline  = os.time() + MenuTimeout
     while AtDestination(MorDhona) and os.time() < deadline do
-        if GetItemCount(MysteriousMap) > 0 and GetItemCount(Poetics) == balance - MapPrice and not MenuOpen() and IsPlayerAvailable() then
+        if GetItemCount(MysteriousMap) > 0 and GetItemCount(Poetics) == balance - MapPrice and Ready() then
+            MenuOwner = nil
             ReleaseTarget()
             return true
         end
 
-        if not HasTarget("Auriana") then
+        if not HasTarget(MapVendor, false, TargetId) then
             break
         end
 
         if IsAddonReady("SelectYesno") then
-            if selected and not confirmed and GetItemCount(Poetics) == balance and GetItemCount(MysteriousMap) == 0 and MapPrompt() then
+            if selected and not confirmed and GetItemCount(Poetics) == balance and GetItemCount(MysteriousMap) == 0 and GetItemCount(ActiveMap) == 0 and GetInventoryFreeSlotCount() > 0 and MapPrompt() then
                 confirmed = true
                 Execute("/callback SelectYesno true 0")
             end
@@ -351,18 +402,18 @@ end
 
 function FindMapEntry(menuType)
     local addon = Svc.GameGui:GetAddonByName("SelectIconString", 1)
-    if not addon or addon.IsNull or not addon.Address then
+    if not addon or addon.IsNull or not addon.Address or addon.Address == 0 then
         return nil
     end
 
     local menu = menuType(addon.Address)
-    if not menu or menu.EntryCount < 1 then
+    if not menu or not menu.Entries or not menu.EntryCount or menu.EntryCount < 1 then
         return nil
     end
 
     for entry in luanet.each(menu.Entries) do
-        local text = entry.Text
-        if text and text:lower():find("mysterious map", 1, true) then
+        local text = entry and entry.Text
+        if text and tostring(text):lower():match("^%s*mysterious map%s*$") and type(entry.Index) == "number" and entry.Index >= 0 and entry.Index % 1 == 0 then
             return entry.Index
         end
     end
@@ -371,22 +422,26 @@ function FindMapEntry(menuType)
 end
 
 function SelectMapEntry()
-    luanet.load_assembly("ECommons")
-    local menuType = luanet.import_type("ECommons.UIHelpers.AddonMaster+SelectIconString")
+    if luanet and luanet.load_assembly then
+        luanet.load_assembly("ECommons")
+    end
+
+    local menuType = luanet and luanet.each and luanet.import_type and Svc and Svc.GameGui and luanet.import_type("ECommons.UIHelpers.AddonMaster+SelectIconString")
     if not menuType then
         Echo(string.format("Cannot read the Decipher menu with ECommons..!!"), LogPrefix)
         LogInfo(string.format("%s Cannot read the Decipher menu with ECommons..!!", LogPrefix))
         return false
     end
 
+    MenuOwner = "Decipher"
     ExecuteGeneralAction(CharacterAction.GeneralActions.decipher)
-    local deadline = os.time() + MenuTimeout
     if not WaitForAddon("SelectIconString", MenuTimeout) then
         Echo(string.format("The Decipher menu did not open..!!"), LogPrefix)
         LogInfo(string.format("%s The Decipher menu did not open..!!", LogPrefix))
         return false
     end
 
+    local deadline = os.time() + MenuTimeout
     while CanTravel() and IsAddonReady("SelectIconString") and os.time() < deadline do
         local index = FindMapEntry(menuType)
         if index ~= nil then
@@ -395,10 +450,6 @@ function SelectMapEntry()
         end
 
         Wait(PollSeconds)
-    end
-
-    if IsAddonReady("SelectIconString") then
-        Execute("/callback SelectIconString true -1")
     end
 
     Echo(string.format("Could not find the Mysterious Map in the Decipher menu..!!"), LogPrefix)
@@ -411,7 +462,7 @@ function DecipherMap()
         return true
     end
 
-    if not Ready() or GetItemCount(MysteriousMap) < 1 then
+    if not Ready() or IsAddonReady("AreaMap") or GetItemCount(MysteriousMap) < 1 then
         Echo(string.format("Cannot decipher the Mysterious Map..!!"), LogPrefix)
         LogInfo(string.format("%s Cannot decipher the Mysterious Map..!!", LogPrefix))
         return false
@@ -427,21 +478,19 @@ function DecipherMap()
         return false
     end
 
-    if not MapPrompt() or not CanTravel() then
-        if IsAddonReady("SelectYesno") then
-            Execute("/callback SelectYesno true 1")
-        end
-
+    if not MapPrompt() or not CanTravel() or IsBetweenAreas() or GetItemCount(ActiveMap) > 0 or GetItemCount(MysteriousMap) < 1 then
         Echo(string.format("Check the Decipher prompt. Only a Mysterious Map can be used..!!"), LogPrefix)
         LogInfo(string.format("%s Check the Decipher prompt. Only a Mysterious Map can be used..!!", LogPrefix))
         return false
     end
 
+    MapOpened = true
     Execute("/callback SelectYesno true 0")
     local deadline = os.time() + MenuTimeout
     repeat
         Wait(PollSeconds)
         if GetItemCount(ActiveMap) > 0 and GetItemCount(MysteriousMap) == 0 and Ready() then
+            MenuOwner = nil
             return true
         end
     until os.time() >= deadline or not CanTravel()
@@ -452,7 +501,7 @@ function DecipherMap()
 end
 
 function ReadFlag()
-    if not Instances.Map.IsFlagMarkerSet then
+    if not Instances or not Instances.Map or not Instances.Map.IsFlagMarkerSet then
         return nil
     end
 
@@ -470,7 +519,14 @@ end
 
 function LocateMap(previous)
     local current = ReadFlag()
+    if not CanTravel() or GetItemCount(ActiveMap) < 1 or (not MapOpened and IsAddonReady("AreaMap")) then
+        Echo(string.format("Check the active Alexandrite Map and close any open map window..!!"), LogPrefix)
+        LogInfo(string.format("%s Check the active Alexandrite Map and close any open map window..!!", LogPrefix))
+        return false
+    end
+
     if not IsAddonReady("AreaMap") or not current or SameFlag(previous, current) then
+        MapOpened = true
         Execute("/tmap")
     end
 
@@ -479,6 +535,7 @@ function LocateMap(previous)
         Wait(PollSeconds)
         local flag = ReadFlag()
         if CanTravel() and IsAddonReady("AreaMap") and flag and not SameFlag(previous, flag) and GetItemCount(ActiveMap) > 0 then
+            CloseMap()
             return true, flag
         end
     until os.time() >= deadline or not CanTravel()
@@ -493,19 +550,16 @@ function DigAtFlag(flag)
         return false
     end
 
-    if not Ready() or not SameFlag(flag, ReadFlag()) or GetItemCount(ActiveMap) == 0 then
+    if not AtDestination(flag.zone) or not Ready() or not SameFlag(flag, ReadFlag()) or GetItemCount(ActiveMap) == 0 then
         Echo(string.format("The active map or flag changed before departure..!!"), LogPrefix)
         LogInfo(string.format("%s The active map or flag changed before departure..!!", LogPrefix))
         return false
     end
 
-    if not NearPoint(flag, DigRange) then
-        Mount()
-        if not IsMounted() or not SameFlag(flag, ReadFlag()) then
-            Echo(string.format("Could not mount or confirm the map flag..!!"), LogPrefix)
-            LogInfo(string.format("%s Could not mount or confirm the map flag..!!", LogPrefix))
-            return false
-        end
+    if not NearPoint(flag, DigRange) and (not Mount() or not IsMounted() or not SameFlag(flag, ReadFlag())) then
+        Echo(string.format("Could not mount or confirm the map flag..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not mount or confirm the map flag..!!", LogPrefix))
+        return false
     end
 
     if not ReachPoint(flag.zone, flag, DigRange, "the map flag") then
@@ -518,12 +572,14 @@ function DigAtFlag(flag)
         return false
     end
 
+    local existing   = Entity.GetEntityByName(Coffer)
+    local previousId = existing and existing.EntityId
     ExecuteGeneralAction(CharacterAction.GeneralActions.dig)
     local deadline = os.time() + MenuTimeout
     repeat
         Wait(PollSeconds)
         local chest = Entity.GetEntityByName(Coffer)
-        if chest and chest.Name == Coffer and chest.IsTargetable and NearPoint(chest.Position, ChestRange) and Ready() then
+        if AtDestination(flag.zone) and chest and chest.EntityId and chest.EntityId ~= previousId and chest.Name == Coffer and chest.IsTargetable and NearPoint(chest.Position, ChestRange) and Ready() then
             return true, chest.EntityId
         end
     until os.time() >= deadline or not AtDestination(flag.zone)
@@ -549,12 +605,16 @@ function CollectReward(zone, id, before)
                 fought   = true
             end
 
-            if not RotationStarted and CallIpc(RotationStatus, { "bool" }) == false then
-                RotationStarted = true
-                Execute("/rotation auto")
+            if not RotationSolverSetModeWithState(RotationState, "auto", PollSeconds) or not RotationSolverIsActive() then
+                Echo(string.format("Could not confirm RotationSolver settings..!!"), LogPrefix)
+                LogInfo(string.format("%s Could not confirm RotationSolver settings..!!", LogPrefix))
+                return false
             end
-        elseif RotationStarted then
-            StopRotation()
+        elseif RotationState.rotation ~= "off" then
+            if not StopRotation() then
+                return false
+            end
+
             deadline = os.time() + RewardTimeout
         elseif GetItemCount(AlexandriteId) > before and Ready() then
             ReleaseTarget()
@@ -573,49 +633,63 @@ function CollectReward(zone, id, before)
         Wait(PollSeconds)
     end
 
-    StopRotation()
     Echo(string.format("Could not confirm an Alexandrite gain. Check the fight and coffer before retrying..!!"), LogPrefix)
     LogInfo(string.format("%s Could not confirm an Alexandrite gain. Check the fight and coffer before retrying..!!", LogPrefix))
     return false
 end
 
-function OpenCoffer(zone, id, before)
+function OpenCoffer(zone, id)
     local chest = Entity.GetEntityByName(Coffer)
-    if not id or not chest or chest.EntityId ~= id or not chest.IsTargetable then
+    if not id or not chest or chest.Name ~= Coffer or not chest.Position or chest.EntityId ~= id or not chest.IsTargetable then
         Echo(string.format("The Treasure Coffer changed before opening..!!"), LogPrefix)
         LogInfo(string.format("%s The Treasure Coffer changed before opening..!!", LogPrefix))
         return false
     end
 
-    if not ReachPoint(zone, chest.Position, InteractRange, Coffer) or not OpenTarget(Coffer, zone, id) then
+    if not ReachPoint(zone, chest.Position, InteractRange, Coffer) then
         return false
     end
 
-    if not WaitForAddon("SelectYesno", MenuTimeout) or not HasTarget(Coffer, false, id) or not AtDestination(zone) then
+    if RotationSolverIsActive() ~= false or GetInventoryFreeSlotCount() < 1 then
+        Echo(string.format("Check inventory space and turn off RotationSolver before opening the coffer..!!"), LogPrefix)
+        LogInfo(string.format("%s Check inventory space and turn off RotationSolver before opening the coffer..!!", LogPrefix))
+        return false
+    end
+
+    if not OpenTarget(Coffer, zone, id) then
+        return false
+    end
+
+    MenuOwner = Coffer
+    if not WaitForAddon("SelectYesno", MenuTimeout) or not HasTarget(Coffer, false, id) or not AtDestination(zone) or not CofferPrompt() or RotationSolverIsActive() ~= false or GetInventoryFreeSlotCount() < 1 then
         Echo(string.format("Could not confirm the Treasure Coffer prompt..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm the Treasure Coffer prompt..!!", LogPrefix))
         return false
     end
 
+    local before = GetItemCount(AlexandriteId)
+
     Execute("/callback SelectYesno true 0")
+    MenuOwner = nil
     return CollectReward(zone, id, before)
 end
 
-----------------
---    Main    --
-----------------
+-----------------
+--    Cycle    --
+-----------------
 
 function RunMap()
-    if not Ready() or GetInventoryFreeSlotCount() < 1 or CallIpc(RotationStatus, { "bool" }) ~= false then
+    if not Ready() or IsAddonReady("AreaMap") or GetInventoryFreeSlotCount() < 1 or RotationSolverIsActive() ~= false then
         Echo(string.format("Check inventory space, player availability and RotationSolver before the next map..!!"), LogPrefix)
         LogInfo(string.format("%s Check inventory space, player availability and RotationSolver before the next map..!!", LogPrefix))
         return false
     end
 
-    local previous = ReadFlag()
     if GetItemCount(ActiveMap) == 0 and GetItemCount(MysteriousMap) == 0 and not BuyMap() then
         return false
     end
+
+    local previous = ReadFlag()
 
     if not DecipherMap() then
         return false
@@ -626,14 +700,17 @@ function RunMap()
         return false
     end
 
-    local before    = GetItemCount(AlexandriteId)
     local found, id = DigAtFlag(flag)
     if not found then
         return false
     end
 
-    return OpenCoffer(flag.zone, id, before)
+    return OpenCoffer(flag.zone, id)
 end
+
+----------------
+--    Main    --
+----------------
 
 function RunAlexandrite()
     if not PrepareAlexandrite() then
