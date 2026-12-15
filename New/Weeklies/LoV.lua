@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Lord of Verminion - A barebones script for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -180,10 +180,6 @@ function DutyFinder(modeId)
         local elapsed = os.time() - startTime
         if state == "Accepted" or state == "InContent" or IsBetweenAreas() or IsBoundByDuty() then
             QueueRequested = false
-        elseif QueueRequested and state == "Unavailable" then
-            Echo(string.format("Lost the queue status. Check Duty Finder..!!"), LogPrefix)
-            LogInfo(string.format("%s Lost the queue status. Check Duty Finder..!!", LogPrefix))
-            return false
         elseif QueueRequested and state == "None" and (observed or elapsed >= SubmitTimeout) then
             QueueRequested = false
             Echo(string.format("The Lord of Verminion queue ended before entry..!!"), LogPrefix)
