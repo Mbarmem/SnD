@@ -199,6 +199,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks whether the player is moving
+--- @return boolean isMoving    true if player is moving, false otherwise or if the movement flag is unavailable
+function IsPlayerMoving()
+    local isMoving = Player and Player.IsMoving or false
+    LogDebug(string.format("[MoLib] IsPlayerMoving: %s", tostring(isMoving)))
+    return isMoving
+end
+
+--------------------------------------------------------------------
+
 --- Checks if the player is currently occupied in a quest event (e.g. cutscene or interactive scene)
 --- @return boolean inQuestEvent    true if player is occupied in a quest event, false otherwise
 function IsOccupiedInQuestEvent()
@@ -2976,7 +2986,32 @@ end
 --    Move    --
 --============--
 
---- Moves with vnavmesh under one deadline for pathfinding, movement and one rebuild
+--- Waits for the player to stand still
+--- @param timeout number?     [optional] timeout in seconds (default 2), nonpositive values do not wait
+--- @return boolean stopped    true if the player stands still or the movement flag is unavailable, false if still moving
+--- @overload fun(): boolean
+function WaitForStandstill(timeout)
+    local deadline = os.time() + (timeout or 2)
+    while os.time() < deadline do
+        Wait(0.1)
+        if not IsPlayerMoving() then
+            return true
+        end
+    end
+
+    if not IsPlayerMoving() then
+        return true
+    end
+
+    LogDebug("[MoLib] WaitForStandstill: still moving")
+    return false
+end
+
+--------------------------------------------------------------------
+
+--- Moves with vnavmesh under one deadline for pathfinding, movement, one rebuild and arrival
+--- After movement, polls every 0.1 seconds for up to 2 seconds within the deadline for the player to stand still
+--- Confirmed arrival succeeds even if movement continues or the movement flag is unavailable
 --- Leaves existing paths alone and stops its own path on cancellation only if the script defines OnCleanup
 --- @param x number                X coordinate
 --- @param y number                Y coordinate
@@ -3007,6 +3042,10 @@ function MoveTo(x, y, z, stopDistance, fly, timeout)
     end
 
     if GetDistance(lastPos, destination) <= radius then
+        if IsPlayerMoving() then
+            WaitForStandstill(math.min(2, deadline - os.time()))
+        end
+
         LogDebug("[MoLib] MoveTo: already at destination")
         return true
     end
@@ -3039,6 +3078,10 @@ function MoveTo(x, y, z, stopDistance, fly, timeout)
         end
 
         stopPath()
+        if success then
+            WaitForStandstill(math.min(2, deadline - os.time()))
+        end
+
         LogDebug(string.format("[MoLib] MoveTo: %s", detail))
         return success
     end
