@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.0
+version: 2.2.1
 description: Jumbo Cactpot - Claim prizes and buy weekly tickets with Saucy
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -110,6 +110,10 @@ function OnCleanup()
     if not EndCollection() then
         LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
     end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -161,7 +165,7 @@ function PrepareCactpot()
         return false
     end
 
-    if not CanStart() then
+    if not CanTravel() or DialogueOpen() or not WaitForPlayer(LoadTimeout) or not CanStart() then
         Echo(string.format("Finish any duty, queue, movement or dialogue before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Finish any duty, queue, movement or dialogue before starting..!!", LogPrefix))
         return false
