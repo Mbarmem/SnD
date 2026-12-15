@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 0.4.3
+version: 0.4.4
 description: Blue Leveling - Follow a solo Blue Mage and help after an enemy targets them
 plugin_dependencies:
 - RotationSolver
@@ -243,7 +243,7 @@ function CanAssist()
 end
 
 function PrepareBlueLeveling()
-    if type(RotationSolverSetModeWithState) ~= "function" or type(DFGetQueueState) ~= "function" or type(Dismount) ~= "function" or type(VnavmeshIsReady) ~= "function" or type(WaitUntil) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetAoE) ~= "function" or type(RotationSolverGetAoE) ~= "function" then
+    if type(IsPlayerMoving) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(DFGetQueueState) ~= "function" or type(Dismount) ~= "function" or type(VnavmeshIsReady) ~= "function" or type(WaitUntil) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetAoE) ~= "function" or type(RotationSolverGetAoE) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -466,7 +466,8 @@ end
 ------------------
 
 function AssistBlueMage()
-    if IsDead() or IsBetweenAreas() or not IsPlayerAvailable() or not GetPlayerPosition() then
+    local following = LastPathGoal and Player and Player.Available and IsPlayerMoving() and PathIsRunning()
+    if IsDead() or IsBetweenAreas() or (not following and not IsPlayerAvailable()) or not GetPlayerPosition() then
         if not Disengage() then
             return false
         end
