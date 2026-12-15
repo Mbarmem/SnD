@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Gear Synchronizer
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -119,7 +119,7 @@ function ConfirmGearPrompt()
 end
 
 function UpdateJobGear(job, gearset)
-    if not CanUpdateGear() or not EquipGearset(gearset, JobTimeout, ConfirmGearPrompt) then
+    if not WaitForPlayer(LoadTimeout) or not CanUpdateGear() or not EquipGearset(gearset, JobTimeout, ConfirmGearPrompt) then
         Echo(string.format("Could not equip the gearset for %s..!!", job.name), LogPrefix)
         LogInfo(string.format("%s Could not equip the gearset for %s..!!", LogPrefix, job.name))
         return false
@@ -136,7 +136,7 @@ function UpdateJobGear(job, gearset)
     Execute("/equiprecommended")
     Wait(RecommendDelay)
 
-    if not CanUpdateGear() or not SaveGearset(gearset) then
+    if not WaitForPlayer(LoadTimeout) or not CanUpdateGear() or not SaveGearset(gearset) then
         Echo(string.format("Could not save the gearset for %s..!!", job.name), LogPrefix)
         LogInfo(string.format("%s Could not save the gearset for %s..!!", LogPrefix, job.name))
         return false
@@ -144,7 +144,7 @@ function UpdateJobGear(job, gearset)
 
     Wait(SaveDelay)
 
-    if not CanUpdateGear() or not IsGearsetActive(gearset) then
+    if not WaitForPlayer(LoadTimeout) or not CanUpdateGear() or not IsGearsetActive(gearset) then
         Echo(string.format("Check the active gearset after saving %s..!!", job.name), LogPrefix)
         LogInfo(string.format("%s Check the active gearset after saving %s..!!", LogPrefix, job.name))
         return false
@@ -164,12 +164,17 @@ function RunGearSync()
     end
 
     local skipped = {}
+    local failed  = {}
     for _, job in ipairs(Jobs) do
         local gearset = FindJobGearset(job.name)
         if not gearset then
             table.insert(skipped, job.name)
         elseif not UpdateJobGear(job, gearset) then
-            return false
+            if not WaitForPlayer(LoadTimeout) or not CanUpdateGear() then
+                return false
+            end
+
+            table.insert(failed, job.name)
         end
     end
 
@@ -183,6 +188,13 @@ function RunGearSync()
         local names = table.concat(skipped, ", ")
         Echo(string.format("Skipped jobs with missing or ambiguous gearsets: %s..!!", names), LogPrefix)
         LogInfo(string.format("%s Skipped jobs with missing or ambiguous gearsets: %s..!!", LogPrefix, names))
+    end
+
+    if #failed > 0 then
+        local names = table.concat(failed, ", ")
+        Echo(string.format("Could not update gear for: %s..!!", names), LogPrefix)
+        LogInfo(string.format("%s Could not update gear for: %s..!!", LogPrefix, names))
+        return false
     end
 
     return true

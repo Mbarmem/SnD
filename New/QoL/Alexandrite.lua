@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Alexandrite - Farm Mysterious Maps for an ARR relic
 plugin_dependencies:
 - Globetrotter
@@ -78,6 +78,7 @@ MorDhona          = 156
 MapVendor         = "Auriana"
 VendorDestination = "Revenant's Toll"
 VendorRange       = 1
+VendorReach       = 5
 Auriana           = { X = 63.3, Y = 31.15, Z = -736.3 }
 Coffer            = "Treasure Coffer"
 InteractRange     = 3
@@ -323,7 +324,8 @@ function OpenTarget(name, zone, expectedId, expectedPos)
         end
     end
 
-    if not AtDestination(zone) or not Ready() or (name == Coffer and RotationSolverIsActive() ~= false) or not InteractTarget(name, id, InteractRange, TargetPos) then
+    local range = name == MapVendor and VendorReach or InteractRange
+    if not AtDestination(zone) or not Ready() or (name == Coffer and RotationSolverIsActive() ~= false) or not InteractTarget(name, id, range, TargetPos) then
         Echo(string.format("Cannot interact with %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Cannot interact with %s..!!", LogPrefix, name))
         return false
@@ -533,6 +535,15 @@ function ReadFlag()
     return { zone = FlagZoneID(), X = flag.XFloat, Z = flag.YFloat }
 end
 
+function ResetFlag()
+    if ReadFlag() then
+        Instances.Map.Flag:SetFlagMapMarker(MorDhona, 0, 0)
+        Wait(PollSeconds)
+    end
+
+    return ReadFlag()
+end
+
 function SameFlag(first, second)
     return first and second and first.zone == second.zone and first.X == second.X and first.Z == second.Z
 end
@@ -726,7 +737,7 @@ function RunMap()
         return false
     end
 
-    local previous = ReadFlag()
+    local previous = ResetFlag()
 
     if not DecipherMap() then
         return false
