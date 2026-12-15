@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Cosmic Exploration - Fish and craft for missions in Sinus Ardorum
 plugin_dependencies:
 - Artisan
@@ -60,6 +60,7 @@ PresetChanged   = false
 SuccessCount    = 0
 FailedCatches   = 0
 FisherName      = nil
+FisherGearset   = nil
 Preset          = nil
 PreviousPreset  = nil
 StartingWeather = nil
@@ -301,7 +302,8 @@ function PrepareSettings()
         return false
     end
 
-    FisherName = tostring(Player.Job.Name or ""):match("^%s*(.-)%s*$")
+    FisherGearset = tostring(Player.Gearset and Player.Gearset.Name or ""):match("^%s*(.-)%s*$")
+    FisherName    = tostring(Player.Job.Name or ""):match("^%s*(.-)%s*$")
     if FisherName == "" then
         Echo(string.format("Could not read the Fisher job name..!!"), LogPrefix)
         LogInfo(string.format("%s Could not read the Fisher job name..!!", LogPrefix))
@@ -486,7 +488,7 @@ function CatchFish()
         return true
     end
 
-    if Preset ~= "" and PreviousPreset ~= Preset then
+    if Preset ~= "" and AutoHookGetSelectedPreset() ~= Preset then
         PresetChanged = true
         SetAutoHookPreset(Preset)
     end
@@ -645,7 +647,8 @@ function ReadyToReport()
 end
 
 function SubmitReport()
-    if not WaitForPlayer(LoadTimeout) or not ReadyToReport() or not SwitchJob(FisherName, StartTimeout) then
+    local hasGearset = FisherGearset ~= ""
+    if not WaitForPlayer(LoadTimeout) or not ReadyToReport() or not SwitchJob(hasGearset and FisherGearset or FisherName, StartTimeout, hasGearset) then
         Echo(string.format("Could not return to Fisher for %s..!!", Mission.name), LogPrefix)
         LogInfo(string.format("%s Could not return to Fisher for %s..!!", LogPrefix, Mission.name))
         return false

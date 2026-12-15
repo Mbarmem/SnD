@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.6
+version: 2.0.7
 description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
@@ -73,6 +73,7 @@ StartZone       = nil
 ActiveZone      = nil
 BellPosition    = nil
 Positioned      = false
+BellFailures    = 0
 SpotPos         = {}
 LastSpotIndex   = nil
 LastTokenCount  = nil
@@ -453,8 +454,30 @@ function MoveNear(position, range, destination, retrying)
     return true
 end
 
+function AtHub()
+    if not InSector() then
+        return false
+    end
+
+    BellPosition = HubPosition(BellName, BellSearchRange) or BellPosition
+    if not BellPosition then
+        return HubPosition(VendorName, HubSearchRange) ~= nil
+    end
+
+    return GetDistanceToPoint(BellPosition.X, BellPosition.Y, BellPosition.Z) <= ReturnRange
+end
+
+function ReturnToHub()
+    LogDebug(string.format("%s Using Stellar Return..!!", LogPrefix))
+    ExecuteAction(CharacterAction.Actions.stellarReturn)
+    return WaitForTeleport(LoadTimeout, AtHub)
+end
+
 function PrePositionAtBell()
-    BellPosition = HubPosition(BellName, BellSearchRange) or BellPosition or GetPlayerPosition()
+    if not AtHub() and not BellPosition and IceIsRunning() == false then
+        ReturnToHub()
+    end
+
     if not BellPosition then
         Echo(string.format("Could not locate the %s in %s..!!", BellName, ActiveZone.display), LogPrefix)
         LogInfo(string.format("%s Could not locate the %s in %s..!!", LogPrefix, BellName, ActiveZone.display))
@@ -760,23 +783,15 @@ function ReadyForCredit(balance)
 end
 
 function ApproachVendor(retrying)
-    if BellPosition and GetDistanceToPoint(BellPosition.X, BellPosition.Y, BellPosition.Z) > ReturnRange then
-        LogDebug(string.format("%s Using Stellar Return..!!", LogPrefix))
-        ExecuteAction(CharacterAction.Actions.stellarReturn)
-
-        local arrived = WaitForTeleport(LoadTimeout, function()
-            return InSector() and GetDistanceToPoint(BellPosition.X, BellPosition.Y, BellPosition.Z) <= ReturnRange
-        end)
-        if not arrived then
-            if retrying then
-                LogDebug(string.format("%s Could not confirm Stellar Return to the %s hub. Retrying approach (%d/%d)..!!", LogPrefix, ActiveZone.display, VendorFailures + 1, VendorAttempts))
-            else
-                Echo(string.format("Could not confirm Stellar Return to the %s hub..!!", ActiveZone.display), LogPrefix)
-                LogInfo(string.format("%s Could not confirm Stellar Return to the %s hub..!!", LogPrefix, ActiveZone.display))
-            end
-
-            return false
+    if not AtHub() and not ReturnToHub() then
+        if retrying then
+            LogDebug(string.format("%s Could not confirm Stellar Return to the %s hub. Retrying approach (%d/%d)..!!", LogPrefix, ActiveZone.display, VendorFailures + 1, VendorAttempts))
+        else
+            Echo(string.format("Could not confirm Stellar Return to the %s hub..!!", ActiveZone.display), LogPrefix)
+            LogInfo(string.format("%s Could not confirm Stellar Return to the %s hub..!!", LogPrefix, ActiveZone.display))
         end
+
+        return false
     end
 
     local position = HubPosition(VendorName, HubSearchRange)
@@ -990,12 +1005,19 @@ function RunTokenCycle()
 
     if not Positioned then
         if not PrePositionAtBell() then
-            IdleSince = nil
-            Wait(RetryDelay)
-            return true
+            IdleSince    = nil
+            BellFailures = BellFailures + 1
+
+            if BellFailures < VendorAttempts then
+                Wait(RetryDelay)
+                return true
+            end
+
+            LogInfo(string.format("%s Continuing without reaching the %s..!!", LogPrefix, BellName))
         end
 
-        Positioned = true
+        BellFailures = 0
+        Positioned   = true
     end
 
     if LimitConfig > 0 then
