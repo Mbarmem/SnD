@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.4
+version: 2.1.5
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -230,6 +230,10 @@ function OnCleanup()
     end
 
     RestorePreset()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -584,14 +588,15 @@ function CharacterState.StartRoute()
         return
     end
 
-    if not RouteSelected then
-        if IsAddonReady("VVDVoteRoute") then
+    local voting = IsAddonReady("VVDVoteRoute")
+    if not RouteSelected or voting then
+        if voting then
             RouteSelected = true
             Execute("/callback VVDVoteRoute true 1 1")
             Wait(CheckDelay)
         elseif PrimaryPlayer and IsPartnerReady() and IsPlayerAvailable() and Entity.GetEntityByName(BookName) then
             if not UseObject(BookName, Timeouts.Route) or not WaitForAddon("VVDVoteRoute", AddonTimeout) then
-                FailRun("Could not confirm the route book interaction")
+                LogDebug(string.format("%s Waiting for the route book..!!", LogPrefix))
             end
         end
 
@@ -600,7 +605,7 @@ function CharacterState.StartRoute()
 
     if IsPlayerAvailable() and not IsAddonReady("VVDVoteRoute") and Entity.GetEntityByName(FlowName) then
         if not UseObject(FlowName, Timeouts.Route) or not WaitUntil(IsInArena, Timeouts.Flow, PollDelay) then
-            FailRun("Could not confirm Aetherial Flow")
+            LogDebug(string.format("%s Waiting for Aetherial Flow..!!", LogPrefix))
         end
     end
 end
@@ -664,7 +669,7 @@ function CharacterState.KillBoss()
 
     if IsPlayerAvailable() and IsPartnerReady() and MovementIdle() then
         if not Approach(BossName, PullRange, Timeouts.Pull) and InMerchantDuty() and not IsInCombat() then
-            FailRun("Could not reach the boss")
+            LogDebug(string.format("%s Waiting to reach the boss..!!", LogPrefix))
         end
     end
 end
@@ -694,7 +699,6 @@ function CharacterState.LootChest()
         end
 
         if not UseObject(ChestName, Timeouts.Loot) or not WaitUntil(IsLooted, Timeouts.LootConfirm, PollDelay) then
-            FailRun("Could not confirm the chest reward")
             return
         end
     end
