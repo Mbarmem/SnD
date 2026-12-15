@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Cosmic Exploration - Fish and craft for missions in Sinus Ardorum
 plugin_dependencies:
 - Artisan
@@ -15,7 +15,7 @@ dependencies:
   type: unknown
 configs:
   WeatherSelection:
-    description: "All finishes when the weather category changes. Normal uses A-2: Refined Moon Gel. Moon uses your selected AutoHook preset."
+    description: "All finishes when the weather category changes. Normal uses EX: Refined Moon Gel. Moon uses EX+: Eel Rations with your selected AutoHook preset."
     default: "All"
     is_choice: true
     choices:
@@ -115,8 +115,8 @@ Waypoints = {
 --------------------
 
 Missions = {
-    Normal = { name = "A-2: Refined Moon Gel", preset = "A-2: Refined Moon Gel", item = 45922, amount = 2 },
-    Moon   = { name = "A-3: Eel Rations",      preset = "",                      item = 45934, amount = 2 }
+    Normal = { name = "EX: Refined Moon Gel",  preset = "A-2: Refined Moon Gel", item = 45922, amount = 2 },
+    Moon   = { name = "EX+: Eel Rations",      preset = "",                      item = 45934, amount = 2 }
 }
 
 --=========================== FUNCTIONS ==========================--
@@ -418,19 +418,20 @@ end
 
 function MissionTitle()
     if IsAddonReady("WKSMissionInfomation") then
-        return GetNodeText("WKSMissionInfomation", 1, 3)
+        local title = GetNodeText("WKSMissionInfomation", 1, 3)
+        return title and title:gsub("^[^:]+:%s*", "")
     end
 
     return nil
 end
 
 function MissionActive()
-    return MissionTitle() == Mission.name
+    return MissionTitle() == Mission.name:gsub("^[^:]+:%s*", "")
 end
 
 function MissionChanged()
     local title = MissionTitle()
-    return title ~= nil and title ~= "" and title ~= Mission.name
+    return title ~= nil and title ~= "" and title ~= Mission.name:gsub("^[^:]+:%s*", "")
 end
 
 function WaitForMission()
@@ -495,9 +496,19 @@ function CatchFish()
     end
 
     local deadline = os.time() + FishingTimeout
+    local idleBy
     while FishingStarted and CanContinue() and os.time() < deadline and GetItemCount(Mission.item) < Mission.amount do
-        if MissionChanged() or (not IsFishing() and not IsGathering()) then
+        if MissionChanged() then
             break
+        end
+
+        if IsFishing() or IsGathering() then
+            idleBy = nil
+        else
+            idleBy = idleBy or os.time() + StartDelay
+            if os.time() >= idleBy then
+                break
+            end
         end
 
         Wait(PollDelay)
