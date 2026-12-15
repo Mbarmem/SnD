@@ -45,8 +45,7 @@ CombatTimeout = 300
 --    Actions    --
 -------------------
 
-SamuraiStatus   = 4362
-InvalidTargetId = 0xE0000000
+SamuraiStatus = 4362
 
 JobActions     = CharacterAction and CharacterAction.Actions or {}
 PhantomActions = CharacterAction and CharacterAction.GeneralActions or {}
@@ -141,7 +140,7 @@ end
 
 function IsEnemyTarget(target)
     local id = target and target.EntityId
-    return type(id) == "number" and id > 0 and id ~= InvalidTargetId and target.IsHostile and target.IsTargetable and (target.CurrentHp or 0) > 0
+    return type(id) == "number" and id > 0 and target.IsHostile and target.IsTargetable and (target.CurrentHp or 0) > 0
 end
 
 function AcquireEnemy()
