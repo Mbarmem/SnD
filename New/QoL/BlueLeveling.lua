@@ -92,7 +92,6 @@ PathTimeout     = 60
 FollowLimits    = { min = 2,  max = 30 }
 AttackLimits    = { min = 1,  max = 25 }
 EngageLimits    = { min = 10, max = 60 }
-InvalidEntityId = 0xE0000000
 RepathMoveDelta = 2
 RotationStatus  = "RotationSolverReborn.AutorotationActive"
 
@@ -381,7 +380,7 @@ end
 
 -- Keep only SND entity wrappers inside a tick and retain IDs between ticks.
 function IsAliveHostile(mob)
-    return mob and mob.EntityId and mob.EntityId ~= 0 and mob.EntityId ~= InvalidEntityId and mob.Position and (mob.CurrentHp or 0) > 0 and mob.IsHostile and mob.IsTargetable
+    return mob and mob.EntityId and mob.EntityId ~= 0 and mob.Position and (mob.CurrentHp or 0) > 0 and mob.IsHostile and mob.IsTargetable
 end
 
 function FindTaggedMob(blu)
@@ -488,7 +487,7 @@ function AssistBlueMage()
     end
 
     local blu = Entity.GetEntityByName(BluName)
-    if not blu or not blu.Name or tostring(blu.Name):lower() ~= BluName:lower() or not blu.EntityId or blu.EntityId == 0 or blu.EntityId == InvalidEntityId or not blu.Position or (blu.CurrentHp or 0) <= 0 then
+    if not blu or not blu.Name or tostring(blu.Name):lower() ~= BluName:lower() or not blu.EntityId or blu.EntityId == 0 or not blu.Position or (blu.CurrentHp or 0) <= 0 then
         if not Disengage() then
             return false
         end
