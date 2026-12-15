@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Gear Synchronizer
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -27,7 +27,7 @@ LogPrefix = "[GearSync]"
 
 LoadTimeout    = 90
 JobTimeout     = 10
-PromptTimeout  = 1
+PromptTimeout  = 2
 PromptDelay    = 0.5
 GearsetDelay   = 2.5
 RecommendDelay = 1.5
@@ -72,7 +72,7 @@ function CanUpdateGear()
 end
 
 function PrepareGearSync()
-    if not FindJobGearset or not EquipGearset or not IsGearsetActive or not SaveGearset or not DFGetQueueState then
+    if not GetNodeText or not FindJobGearset or not EquipGearset or not IsGearsetActive or not SaveGearset or not DFGetQueueState then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -92,10 +92,30 @@ end
 --------------------
 
 function ConfirmGearPrompt()
-    if WaitForAddon("SelectYesno", PromptTimeout) then
-        Execute("/callback SelectYesno true 0")
-        Wait(PromptDelay)
+    local deadline = os.time() + PromptTimeout
+    if not WaitForAddon("SelectYesno", PromptTimeout) then
+        return
     end
+
+    repeat
+        local text = GetNodeText("SelectYesno", 15) or ""
+        if not text:find("%S") then
+            text = GetNodeText("SelectYesno", 1, 2) or ""
+        end
+
+        if text:find("%S") then
+            if not text:lower():gsub("%s+", " "):find("registered to this gear set", 1, true) then
+                LogInfo(string.format("%s Unrecognized gear prompt %s..!!", LogPrefix, text))
+            elseif not IsBetweenAreas() and not IsBoundByDuty() and DFGetQueueState() == "None" then
+                Execute("/callback SelectYesno true 0")
+                Wait(PromptDelay)
+            end
+
+            return
+        end
+
+        Wait(PromptDelay)
+    until os.time() >= deadline or not IsAddonReady("SelectYesno")
 end
 
 function UpdateJobGear(job, gearset)
