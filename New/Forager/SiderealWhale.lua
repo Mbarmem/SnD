@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.1.3
+version: 1.1.4
 description: Forager - SiderealWhale - Unattended Sidereal Whale campaign (Ultima Thule, Limne 3-b)
 plugin_dependencies:
 - AutoHook
@@ -173,6 +173,12 @@ FishEBE              = "E.B.E.-9318"
 FishSiderealWhale    = "Sidereal Whale"
 
 StatusIntuition      = 568
+
+FishPluralNames = {
+    ["e.b.e.s-9318"]                     = "e.b.e.-9318",
+    ["phallainai"]                       = "phallaina",
+    ["sidereal whales"]                  = "sidereal whale",
+}
 
 TrackedFishItemIds = {
     [FishPhallaina]     = 36521,
@@ -762,6 +768,7 @@ function OnChatMessage()
     landed = landed:gsub("^an? ", ""):gsub("^%d+ ", "")
     landed = landed:gsub(" measuring %d+%.?%d* ilms[!%.]?$", ""):gsub(" %([%d%.]+ ilms%)%.?$", ""):gsub("[%.!]$", "")
     landed = landed:match("^%s*(.-)%s*$")
+    landed = FishPluralNames[landed] or landed
     for name in pairs(TrackedFishItemIds) do
         if landed == name:lower() then
             local count = tonumber(chatText:match("^you %a+ (%d+) ")) or 1
