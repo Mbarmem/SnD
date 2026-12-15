@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.4
+version: 2.1.5
 description: Weekly Hunts - Collect missing weekly bills and keep existing marks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -148,7 +148,7 @@ HuntBoards = {
         boardName = "Hunt Board",
         addon     = "Mobhunt6",
         option    = 3,
-        bills     = { 2003513 },
+        bills     = { 2003512 },
         x         =  25,
         y         = -15,
         z         = 135,
@@ -458,8 +458,8 @@ function RequestBill(board, billIndex)
         end
 
         if MenusOpen() or IsOccupiedInQuestEvent() then
-            retryAt = nil
-        elseif retryAt and os.time() >= retryAt and ReadyToInteract(board) then
+            retryAt = os.time() + RetryDelay
+        elseif not session.selected and os.time() >= retryAt and ReadyToInteract(board) then
             if not InteractTarget(board.boardName, session.id, InteractRange, session.position) then
                 return nil
             end

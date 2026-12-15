@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.5
+version: 2.0.6
 description: Daily Hunts - Collect missing daily bills and keep existing marks
 plugin_dependencies:
 - Lifestream
@@ -133,7 +133,7 @@ HuntBoards = {
         },
         boardName = "Hunt Board",
         addon     = "Mobhunt6",
-        bills     = { 2003510, 2003511, 2003512 },
+        bills     = { 2003509, 2003510, 2003511 },
         x         =  25,
         y         = -15,
         z         = 135,
@@ -405,8 +405,8 @@ function RequestBill(board, billIndex)
         end
 
         if MenusOpen() or IsOccupiedInQuestEvent() then
-            retryAt = nil
-        elseif retryAt and os.time() >= retryAt and ReadyToInteract(board) then
+            retryAt = os.time() + RetryDelay
+        elseif not session.selected and os.time() >= retryAt and ReadyToInteract(board) then
             if not InteractTarget(board.boardName, session.id, InteractRange, session.position) then
                 return nil
             end
