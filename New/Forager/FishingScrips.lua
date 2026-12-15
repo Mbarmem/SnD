@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.4
+version: 2.1.5
 description: Forager - Script for Fishing Gatherer Scrips
 plugin_dependencies:
 - AutoHook
@@ -153,6 +153,7 @@ ScripOvercapLimit     = 3800
 --    Fishing    --
 -------------------
 
+BellRange    = 3
 BaitId       = 29717
 DarkMatterId = 33916
 AmissText    = "The fish sense something amiss. Perhaps it is time to try another location."
@@ -358,6 +359,10 @@ function OnCleanup()
     StopFishing()
     CloseShop()
     CloseBell()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -407,7 +412,7 @@ function PrepareSettings()
 
     local missingAutoHook  = type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookCountPresets) ~= "function"
     local missingRetainers = (DoAutoRetainers or GrandCompanyTurnIn) and type(ARIsBusy) ~= "function"
-    if type(TravelWithRetry) ~= "function" or missingAutoHook or missingRetainers then
+    if type(TravelWithRetry) ~= "function" or (DoAutoRetainers and type(InteractTarget) ~= "function") or missingAutoHook or missingRetainers then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -773,6 +778,7 @@ function CollectableAppraiser()
 
     local count = GetItemCount(SelectedFish.fishId)
     while count > 0 and GetItemCount(GathererScripId) < ScripOvercapLimit do
+        local balance = GetItemCount(GathererScripId)
         Execute(string.format("/callback CollectablesShop true 12 %d", SelectedFish.collectiblesTurnInListIndex))
         Wait(PollSeconds)
         Execute("/callback CollectablesShop true 15 0")
@@ -782,7 +788,7 @@ function CollectableAppraiser()
         repeat
             Wait(PollSeconds)
             remaining = GetItemCount(SelectedFish.fishId)
-        until remaining < count or IsAddonReady("SelectYesno") or os.time() >= deadline
+        until (remaining < count and GetItemCount(GathererScripId) > balance) or IsAddonReady("SelectYesno") or os.time() >= deadline
 
         if remaining >= count then
             if IsAddonReady("SelectYesno") and GetItemCount(GathererScripId) >= ScripExchangeItem.price then
@@ -881,9 +887,9 @@ function ProcessRetainers()
         return false
     end
 
-    if ARIsBusy() ~= false or IsOccupiedSummoningBell() or IsAddonReady("RetainerList") then
-        Echo(string.format("Another retainer session is active..!!"), LogPrefix)
-        LogInfo(string.format("%s Another retainer session is active..!!", LogPrefix))
+    if not WaitForPlayer(LoadTimeout) or ARIsBusy() ~= false or IsOccupiedSummoningBell() or IsAddonReady("RetainerList") then
+        Echo(string.format("The summoning bell is unavailable..!!"), LogPrefix)
+        LogInfo(string.format("%s The summoning bell is unavailable..!!", LogPrefix))
         return false
     end
 
@@ -896,7 +902,11 @@ function ProcessRetainers()
         return false
     end
 
+    local bell     = Entity.Target
+    local id       = bell and bell.EntityId
+    local position = bell and bell.Position
     local deadline = os.time() + RetainerTimeout
+    local retryAt  = os.time() + ActionDelay
     local started  = false
     repeat
         Wait(PollSeconds)
@@ -920,6 +930,9 @@ function ProcessRetainers()
         elseif not started and IsAddonReady("RetainerList") then
             started = true
             Execute("/ays e")
+        elseif not started and position and os.time() >= retryAt and os.time() < deadline and not IsOccupiedSummoningBell() and IsPlayerAvailable() and not IsAddonReady("SelectYesno") then
+            InteractTarget("Summoning Bell", id, BellRange, position)
+            retryAt = os.time() + ActionDelay
         end
     until os.time() >= deadline
 
