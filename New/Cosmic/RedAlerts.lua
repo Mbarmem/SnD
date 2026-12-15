@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Cosmic Exploration - Repeat the selected critical mission and report to the Collection Point
 plugin_dependencies:
 - Artisan
@@ -60,7 +60,7 @@ LogPrefix   = "[RedAlerts]"
 
 StartZone      = nil
 EnduranceOwned = false
-OwnedTargetId  = nil
+OwnedTarget    = nil
 StopReported   = false
 ListOwned      = false
 NotebookOwned  = false
@@ -157,11 +157,11 @@ function StopEndurance()
 end
 
 function ReleaseTarget()
-    if OwnedTargetId and IsInZone(StartZone) and HasTarget(ReportTarget, false, OwnedTargetId) then
+    if OwnedTarget and IsInZone(StartZone) and HasTarget(ReportTarget, false, OwnedTarget.id, OwnedTarget.position) then
         ClearTarget()
     end
 
-    OwnedTargetId = nil
+    OwnedTarget = nil
 end
 
 function CloseMissionWindows()
@@ -378,10 +378,13 @@ function ReportMission()
         return false
     end
 
-    local previous = Entity.Target and Entity.Target.EntityId
+    local previous = Entity.Target
+    local oldName  = previous and previous.Name
+    local oldId    = previous and previous.EntityId
+    local oldPos   = previous and previous.Position
     local point    = Entity.GetEntityByName(ReportTarget)
-    if point and point.EntityId and point.Name == ReportTarget and point.EntityId ~= previous and point.EntityId ~= 0 and point.EntityId ~= 0xE0000000 then
-        OwnedTargetId = point.EntityId
+    if point and point.EntityId and point.Name == ReportTarget and point.EntityId ~= 0 and point.Position and not HasTarget(ReportTarget, false, point.EntityId, point.Position) then
+        OwnedTarget = { id = point.EntityId, position = point.Position }
     end
 
     if not Target(ReportTarget, TargetAttempts, PollDelay, false) then
@@ -393,13 +396,13 @@ function ReportMission()
     local target   = Entity.Target
     local targetId = target and target.EntityId
     local position = target and target.Position
-    if not targetId or targetId == 0 or targetId == 0xE0000000 or not HasTarget(ReportTarget, false, targetId) then
+    if not targetId or targetId == 0 or not HasTarget(ReportTarget, false, targetId) then
         Echo(string.format("Could not identify the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Could not identify the Collection Point..!!", LogPrefix))
         return false
     end
 
-    OwnedTargetId = previous ~= targetId and targetId or nil
+    OwnedTarget = (not oldId or not HasTarget(oldName, false, oldId, oldPos)) and { id = targetId, position = position } or nil
 
     local validPosition = position and type(position.X) == "number" and type(position.Y) == "number" and type(position.Z) == "number"
     if not validPosition or not ReadyToReport() or not MoveTo(position.X, position.Y, position.Z, ReportRange, false) then
@@ -411,7 +414,7 @@ function ReportMission()
     local stopped = WaitUntil(function()
         return not PathIsRunning() and not PathfindInProgress()
     end, MovementTimeout, PollDelay)
-    if not stopped or not ReadyToReport() or not InteractTarget(ReportTarget, targetId, ReportRange) then
+    if not stopped or not ReadyToReport() or not InteractTarget(ReportTarget, targetId, ReportRange, position) then
         Echo(string.format("Cannot interact with the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Cannot interact with the Collection Point..!!", LogPrefix))
         return false
