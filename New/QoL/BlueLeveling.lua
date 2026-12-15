@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 0.4.4
+version: 0.4.5
 description: Blue Leveling - Follow a solo Blue Mage and help after an enemy targets them
 plugin_dependencies:
 - RotationSolver
@@ -81,7 +81,7 @@ LoadTimeout     = 30
 PollSeconds     = 0.2
 RepathSeconds   = 1
 StatusSeconds   = 10
-DismountTimeout = 6
+DismountTimeout = 10
 StopTimeout     = 3
 PathTimeout     = 60
 

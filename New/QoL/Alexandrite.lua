@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.4
+version: 2.1.5
 description: Alexandrite - Farm Mysterious Maps for an ARR relic
 plugin_dependencies:
 - Globetrotter
@@ -644,7 +644,7 @@ function CollectReward(zone, id, position, before)
     local looted   = false
     while not IsDead() and not IsBetweenAreas() and IsInZone(zone) and not IsBoundByDuty() and DFGetQueueState() == "None" and os.time() < deadline and os.time() < limit do
         if IsInCombat() then
-            if not fought then
+            if not fought or RotationState.rotation == "off" then
                 deadline = os.time() + CombatTimeout
                 fought   = true
                 looted   = false
