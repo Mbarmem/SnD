@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Weekly Hunts - Collect missing weekly bills and keep existing marks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -37,6 +37,7 @@ BillTimeout  = 30
 CloseTimeout = 5
 MoveTimeout  = 5
 PollDelay    = 0.1
+RetryDelay   = 4
 
 ---------------
 --    Run    --
@@ -200,7 +201,7 @@ function ReadyBoard(board)
 end
 
 function DeclineReplacement()
-    if BoardSession.selected and not BoardSession.declined and GetNodeText("SelectYesno", 15) == ReplacePrompt then
+    if BoardSession.interacted and not BoardSession.declined and GetNodeText("SelectYesno", 15) == ReplacePrompt then
         BoardSession.declined = true
         Execute("/callback SelectYesno true 1")
     end
@@ -217,9 +218,9 @@ function CloseBoard()
             return true
         end
 
-        local addon = session.selected and ReadyBoard(session.board)
+        local addon = ReadyBoard(session.board)
         if IsAddonReady("SelectYesno") then
-            if GetNodeText("SelectYesno", 15) ~= ReplacePrompt or not session.selected then
+            if GetNodeText("SelectYesno", 15) ~= ReplacePrompt then
                 return true
             end
 
@@ -267,6 +268,10 @@ function OnCleanup()
             Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
             LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
         end
+    end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
     end
 end
 
@@ -437,6 +442,7 @@ end
 function RequestBill(board, billIndex)
     local session  = BoardSession
     local deadline = os.time() + BillTimeout
+    local retryAt  = os.time() + RetryDelay
     while os.time() < deadline and CanTravel() and not IsInDutyQueue() and AtBoard(board) and BoardSelected() do
         local count = GetItemCount(board.bills[billIndex])
         if type(count) ~= "number" or count < 0 or count % 1 ~= 0 then
@@ -449,6 +455,16 @@ function RequestBill(board, billIndex)
 
         if not session.interacted or LifestreamIsBusy() or PathIsRunning() or PathfindInProgress() then
             return nil
+        end
+
+        if MenusOpen() or IsOccupiedInQuestEvent() then
+            retryAt = nil
+        elseif retryAt and os.time() >= retryAt and ReadyToInteract(board) then
+            if not InteractTarget(board.boardName, session.id, InteractRange, session.position) then
+                return nil
+            end
+
+            retryAt = os.time() + RetryDelay
         end
 
         if IsAddonReady("SelectYesno") then
