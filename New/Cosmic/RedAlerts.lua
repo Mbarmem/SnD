@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Cosmic Exploration - Repeat the selected critical mission and report to the Collection Point
 plugin_dependencies:
 - Artisan
@@ -73,7 +73,7 @@ PromptDeadline = nil
 -------------------
 
 LoadTimeout     = 90
-MenuTimeout     = 15
+MenuTimeout     = 60
 NotebookTimeout = 30
 PromptTimeout   = 5
 StartTimeout    = 20
@@ -207,6 +207,10 @@ function OnCleanup()
     StopEndurance()
     ReleaseTarget()
     CloseMissionWindows()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
