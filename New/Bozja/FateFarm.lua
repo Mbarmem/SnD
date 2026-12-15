@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Bozja and Zadnor - Farms skirmishes in selected areas and alerts you to critical engagement triggers
 plugin_dependencies:
 - BossModReborn
@@ -822,11 +822,11 @@ function RunToAndWaitFate(fate)
         return false
     end
 
-    if not selected or not CanAct() then
+    if not selected then
         return true
     end
 
-    if not WaitUntil(function() return not PathIsRunning() and not PathfindInProgress() end, PathTimeout, PollDelay) then
+    if not WaitUntil(function() return not PathIsRunning() and not PathfindInProgress() and CanAct() end, math.min(PathTimeout, FarmDeadline - os.time()), PollDelay) then
         return RetryActivity("confirm movement stopped at the FATE")
     end
 
