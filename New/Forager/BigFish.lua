@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.7
+version: 1.3.8
 description: BigFish - Fish Dawntrail and Endwalker windows using AutoHook presets.
 plugin_dependencies:
 - AutoHook
@@ -170,6 +170,41 @@ BaitItemIds = {
 --    Big Fish    --
 --------------------
 
+FishPluralNames = {
+    ["autarch's suppers"]                = "autarch's supper",
+    ["azure divers"]                     = "azure diver",
+    ["bitterbark caimans"]               = "bitterbark caiman",
+    ["cabinkeep permits"]                = "cabinkeep permit",
+    ["cazuela crabs"]                    = "cazuela crab",
+    ["deep canopies"]                    = "deep canopy",
+    ["gigagiant snakeheads"]             = "gigagiant snakehead",
+    ["gondola louvars"]                  = "gondola louvar",
+    ["great balls of lightning"]         = "great ball of lightning",
+    ["harlequin queens"]                 = "harlequin queen",
+    ["heirloom goldgroupers"]            = "heirloom goldgrouper",
+    ["hwittayoanaan cichlids"]           = "hwittayoanaan cichlid",
+    ["icuvlo's barters"]                 = "icuvlo's barter",
+    ["ilyon asoh cichlids"]              = "ilyon asoh cichlid",
+    ["iron shadowtongues"]               = "iron shadowtongue",
+    ["lotls-in-waiting"]                 = "lotl-in-waiting",
+    ["moongrippers"]                     = "moongripper",
+    ["moonmarking saucers"]              = "moonmarking saucer",
+    ["moxutural greatgars"]              = "moxutural greatgar",
+    ["ole ole oles"]                     = "ole ole ole",
+    ["pixel loaches"]                    = "pixel loach",
+    ["prime adjudicators"]               = "prime adjudicator",
+    ["punutiy pains"]                    = "punutiy pain",
+    ["purses of riches"]                 = "purse of riches",
+    ["riverlong candirus"]               = "riverlong candiru",
+    ["rroneek bichirs"]                  = "rroneek bichir",
+    ["shin snufflers"]                   = "shin snuffler",
+    ["shined copper sharks"]             = "shined copper shark",
+    ["skyfronds"]                        = "skyfrond",
+    ["stardust sleepers"]                = "stardust sleeper",
+    ["triple threats"]                   = "triple threat",
+    ["vagrant keepers"]                  = "vagrant keeper",
+}
+
 FishData = {
     {
         name            = "Autarch's Supper",
@@ -278,7 +313,7 @@ FishData = {
         expansion       = "Dawntrail",
         zone            = "Kozama'uka",
         zoneId          = 1188,
-        aetheryte       = "Ok'Hanu",
+        aetheryte       = "Ok'hanu",
         spotName        = "The Dewspun Bank",
         time            = "6:00-8:00",
         weather         = "Rain",
@@ -683,7 +718,7 @@ FishData = {
         expansion       = "Dawntrail",
         zone            = "Kozama'uka",
         zoneId          = 1188,
-        aetheryte       = "Ok'Hanu",
+        aetheryte       = "Ok'hanu",
         spotName        = "Peaks Poga",
         time            = "8:00-12:00",
         weather         = "Rain",
@@ -1683,7 +1718,7 @@ function MoveToFishingSpot(fish)
         Wait(PollSeconds)
     end
 
-    if not CanPrepareFishing() then
+    if not WaitForPlayer(LoadTimeout) or not CanPrepareFishing() or not IsFishReady(fish) then
         return false
     end
 
@@ -1753,7 +1788,8 @@ function OnChatMessage()
     landed = landed:gsub("^an? ", ""):gsub("^%d+ ", "")
     landed = landed:gsub(" measuring %d+%.?%d* ilms[!%.]?$", ""):gsub(" %([%d%.]+ ilms%)%.?$", ""):gsub("[%.!]$", "")
 
-    CatchDetected = landed:match("^%s*(.-)%s*$") == SelectedFish.name:lower()
+    landed        = landed:match("^%s*(.-)%s*$")
+    CatchDetected = (FishPluralNames[landed] or landed) == SelectedFish.name:lower()
 end
 
 function SelectAutoHookPreset(fish)
@@ -1768,7 +1804,7 @@ function SelectAutoHookPreset(fish)
 end
 
 function StartFishing()
-    if not AtFishingZone() or not CanPrepareFishing() or IsMounted() or AutoHookIsEnabled() ~= false then
+    if not WaitForPlayer(StartTimeout) or not AtFishingZone() or not CanPrepareFishing() or IsMounted() or not IsFishReady(SelectedFish) or AutoHookIsEnabled() ~= false then
         return false
     end
 
@@ -1787,7 +1823,7 @@ function StartFishing()
     local deadline = os.time() + StartTimeout
     local nextCast = os.time()
     while not IsFishing() and not CatchDetected do
-        if os.time() >= deadline or not AtFishingZone() then
+        if os.time() >= deadline or not AtFishingZone() or not IsFishReady(SelectedFish) then
             return false
         end
 
