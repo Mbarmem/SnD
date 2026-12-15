@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.6
+version: 2.1.7
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Artisan
@@ -1189,6 +1189,8 @@ function ManualPickup(entry, before)
     end
 
     local selected = false
+    local opened   = false
+    local retried  = false
     local menuBy   = os.time() + MenuTimeout
     local deadline = os.time() + PickupTimeout
     while os.time() < deadline and not IsBetweenAreas() and IsInZone(entry.society.zoneId) and QuestionableIsRunning() == false do
@@ -1202,6 +1204,8 @@ function ManualPickup(entry, before)
         if (not selected and not GiverSelected()) or IsAddonReady("SelectYesno") then
             break
         end
+
+        opened = opened or DialogueOpen()
 
         if GiverSelected() and IsAddonReady("Talk") and (selected or os.time() < menuBy) then
             Execute("/callback Talk true 0")
@@ -1217,7 +1221,14 @@ function ManualPickup(entry, before)
                 option = 0
             end
 
-            if option then
+            if option == false and not opened and not retried and os.time() >= menuBy and IdleForTravel() and IsPlayerAvailable() then
+                retried = true
+                menuBy  = os.time() + MenuTimeout
+
+                if not InteractTarget(entry.giver, id, InteractRange) then
+                    break
+                end
+            elseif option then
                 selected = true
                 Execute(string.format("/callback SelectIconString true %d", option))
             elseif option == false and os.time() >= menuBy and (DialogueOpen() or (IdleForTravel() and IsPlayerAvailable())) then
