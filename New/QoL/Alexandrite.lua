@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Alexandrite - Farm Mysterious Maps for an ARR relic
 plugin_dependencies:
 - Globetrotter
@@ -41,6 +41,7 @@ MenuOwner     = nil
 MapOpened     = false
 OwnedTarget   = nil
 TargetId      = nil
+TargetPos     = nil
 
 --============================ CONSTANT ==========================--
 
@@ -124,18 +125,18 @@ function CloseMap()
 end
 
 function CloseMapMenus()
-    if MenuOwner == MapVendor and HasTarget(MapVendor, false, TargetId) and IsAddonReady("Talk") then
+    if MenuOwner == MapVendor and HasTarget(MapVendor, false, TargetId, TargetPos) and IsAddonReady("Talk") then
         Execute("/callback Talk true 0")
         Wait(PollSeconds)
     end
 
-    if MenuOwner == "Decipher" or (MenuOwner == MapVendor and HasTarget(MapVendor, false, TargetId)) then
+    if MenuOwner == "Decipher" or (MenuOwner == MapVendor and HasTarget(MapVendor, false, TargetId, TargetPos)) then
         if IsAddonReady("SelectYesno") and MapPrompt() then
             Execute("/callback SelectYesno true 1")
         elseif IsAddonReady("SelectIconString") then
             Execute("/callback SelectIconString true -1")
         end
-    elseif MenuOwner == Coffer and HasTarget(Coffer, false, TargetId) and CofferPrompt() then
+    elseif MenuOwner == Coffer and HasTarget(Coffer, false, TargetId, TargetPos) and CofferPrompt() then
         Execute("/callback SelectYesno true 1")
     end
 
@@ -145,12 +146,13 @@ function CloseMapMenus()
 end
 
 function ReleaseTarget()
-    if OwnedTarget and not IsBetweenAreas() and HasTarget(OwnedTarget, false, TargetId) then
+    if OwnedTarget and not IsBetweenAreas() and HasTarget(OwnedTarget, false, TargetId, TargetPos) then
         ClearTarget()
     end
 
     OwnedTarget = nil
     TargetId    = nil
+    TargetPos   = nil
 end
 
 function OnCleanup()
@@ -187,7 +189,7 @@ function PrepareAlexandrite()
         return false
     end
 
-    if type(RotationSolverSetModeWithState) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function" or type(Teleport) ~= "function" or type(Dismount) ~= "function" or type(PathfindAndMoveTo) ~= "function" or type(DFGetQueueState) ~= "function" or type(VnavmeshMoveToFlag) ~= "function" or type(VnavmeshIsReady) ~= "function" then
+    if type(RotationSolverSetModeWithState) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(MatchesEntity) ~= "function" or type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function" or type(Teleport) ~= "function" or type(Dismount) ~= "function" or type(PathfindAndMoveTo) ~= "function" or type(DFGetQueueState) ~= "function" or type(VnavmeshMoveToFlag) ~= "function" or type(VnavmeshIsReady) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -295,22 +297,23 @@ function ReachPoint(zone, point, range, name)
     return true
 end
 
-function OpenTarget(name, zone, expectedId)
-    local target = HasTarget(name, false, expectedId) and Entity.Target or Entity.GetEntityByName(name)
+function OpenTarget(name, zone, expectedId, expectedPos)
+    local target = HasTarget(name, false, expectedId, expectedPos) and Entity.Target or Entity.GetEntityByName(name)
     local id     = target and target.EntityId
-    if type(id) ~= "number" or id <= 0 or target.Name ~= name or (expectedId and expectedId ~= id) or not AtDestination(zone) or not Ready() then
+    if type(id) ~= "number" or id <= 0 or target.Name ~= name or (expectedId and not MatchesEntity(target, name, expectedId, expectedPos)) or not AtDestination(zone) or not Ready() then
         Echo(string.format("Could not identify %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, name))
         return false
     end
 
-    if OwnedTarget and (OwnedTarget ~= name or TargetId ~= id) then
+    if OwnedTarget and not MatchesEntity(target, OwnedTarget, TargetId, TargetPos) then
         ReleaseTarget()
     end
 
-    TargetId = id
+    TargetId  = id
+    TargetPos = target.Position
 
-    if not HasTarget(name, false, id) then
+    if not HasTarget(name, false, id, TargetPos) then
         OwnedTarget = name
 
         if not Target(name, nil, nil, false) then
@@ -320,7 +323,7 @@ function OpenTarget(name, zone, expectedId)
         end
     end
 
-    if not AtDestination(zone) or not Ready() or (name == Coffer and RotationSolverIsActive() ~= false) or not InteractTarget(name, id, InteractRange) then
+    if not AtDestination(zone) or not Ready() or (name == Coffer and RotationSolverIsActive() ~= false) or not InteractTarget(name, id, InteractRange, TargetPos) then
         Echo(string.format("Cannot interact with %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Cannot interact with %s..!!", LogPrefix, name))
         return false
@@ -382,7 +385,7 @@ function BuyMap()
             return true
         end
 
-        if not HasTarget(MapVendor, false, TargetId) then
+        if not HasTarget(MapVendor, false, TargetId, TargetPos) then
             break
         end
 
@@ -586,8 +589,9 @@ function DigAtFlag(flag)
         return false
     end
 
-    local existing   = Entity.GetEntityByName(Coffer)
-    local previousId = existing and existing.EntityId
+    local existing    = Entity.GetEntityByName(Coffer)
+    local previousId  = existing and existing.Name == Coffer and existing.EntityId
+    local previousPos = existing and existing.Position
 
     ExecuteGeneralAction(CharacterAction.GeneralActions.dig)
 
@@ -596,8 +600,8 @@ function DigAtFlag(flag)
         Wait(PollSeconds)
 
         local chest = Entity.GetEntityByName(Coffer)
-        if AtDestination(flag.zone) and chest and chest.EntityId and chest.EntityId ~= previousId and chest.Name == Coffer and chest.IsTargetable and NearPoint(chest.Position, ChestRange) and Ready() then
-            return true, chest.EntityId
+        if AtDestination(flag.zone) and chest and chest.EntityId and chest.EntityId ~= 0 and chest.Name == Coffer and not MatchesEntity(chest, Coffer, previousId, previousPos) and chest.IsTargetable and NearPoint(chest.Position, ChestRange) and Ready() then
+            return true, chest.EntityId, chest.Position
         end
     until os.time() >= deadline or not AtDestination(flag.zone)
 
@@ -610,7 +614,7 @@ end
 --    Coffer    --
 ------------------
 
-function CollectReward(zone, id, before)
+function CollectReward(zone, id, position, before)
     local deadline = os.time() + RewardTimeout
     local limit    = deadline + CombatTimeout + RewardTimeout
     local fought   = false
@@ -638,8 +642,8 @@ function CollectReward(zone, id, before)
             return true
         elseif fought and not looted and Ready() then
             local chest = Entity.GetEntityByName(Coffer)
-            if chest and chest.EntityId == id and chest.IsTargetable and NearPoint(chest.Position, InteractRange) then
-                if not OpenTarget(Coffer, zone, id) then
+            if MatchesEntity(chest, Coffer, id, position) and chest.IsTargetable and NearPoint(chest.Position, InteractRange) then
+                if not OpenTarget(Coffer, zone, id, position) then
                     return false
                 end
 
@@ -655,9 +659,9 @@ function CollectReward(zone, id, before)
     return false
 end
 
-function OpenCoffer(zone, id)
+function OpenCoffer(zone, id, position)
     local chest = Entity.GetEntityByName(Coffer)
-    if not id or not chest or chest.Name ~= Coffer or not chest.Position or chest.EntityId ~= id or not chest.IsTargetable then
+    if not position or not MatchesEntity(chest, Coffer, id, position) or not chest.Position or not chest.IsTargetable then
         Echo(string.format("The Treasure Coffer changed before opening..!!"), LogPrefix)
         LogInfo(string.format("%s The Treasure Coffer changed before opening..!!", LogPrefix))
         return false
@@ -673,13 +677,13 @@ function OpenCoffer(zone, id)
         return false
     end
 
-    if not OpenTarget(Coffer, zone, id) then
+    if not OpenTarget(Coffer, zone, id, position) then
         return false
     end
 
     MenuOwner = Coffer
 
-    if not WaitForAddon("SelectYesno", MenuTimeout) or not HasTarget(Coffer, false, id) or not AtDestination(zone) or not CofferPrompt() or RotationSolverIsActive() ~= false or GetInventoryFreeSlotCount() < 1 then
+    if not WaitForAddon("SelectYesno", MenuTimeout) or not HasTarget(Coffer, false, id, position) or not AtDestination(zone) or not CofferPrompt() or RotationSolverIsActive() ~= false or GetInventoryFreeSlotCount() < 1 then
         Echo(string.format("Could not confirm the Treasure Coffer prompt..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm the Treasure Coffer prompt..!!", LogPrefix))
         return false
@@ -691,7 +695,7 @@ function OpenCoffer(zone, id)
 
     MenuOwner = nil
 
-    return CollectReward(zone, id, before)
+    return CollectReward(zone, id, position, before)
 end
 
 -----------------
@@ -720,12 +724,12 @@ function RunMap()
         return false
     end
 
-    local found, id = DigAtFlag(flag)
+    local found, id, position = DigAtFlag(flag)
     if not found then
         return false
     end
 
-    return OpenCoffer(flag.zone, id)
+    return OpenCoffer(flag.zone, id, position)
 end
 
 ----------------
