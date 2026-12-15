@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Alexandrite - Farm Mysterious Maps for an ARR relic
 plugin_dependencies:
 - Globetrotter
@@ -245,7 +245,7 @@ function ReachPoint(zone, point, range, name)
         Wait(PollSeconds)
     end
 
-    if os.time() >= deadline or not AtDestination(zone) or not Ready() or not VnavmeshIsReady() then
+    if os.time() >= deadline or not WaitForPlayer(math.min(LoadTimeout, deadline - os.time())) or not AtDestination(zone) or not Ready() or not VnavmeshIsReady() then
         Echo(string.format("Cannot start navigation to %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Cannot start navigation to %s..!!", LogPrefix, name))
         return false
@@ -338,12 +338,17 @@ end
 
 function CofferPrompt()
     local prompt = GetNodeText("SelectYesno", 1, 2):lower()
-    return prompt:find("coffer", 1, true) ~= nil or prompt:find("treasure chest", 1, true) ~= nil
+    return prompt:gsub("%s+", " "):find("open the treasure coffer?", 1, true) ~= nil
 end
 
 function MapPrompt()
     local prompt = GetNodeText("SelectYesno", 1, 2):lower()
-    return prompt:find("mysterious map", 1, true) ~= nil
+    prompt = prompt:gsub("%s+", " ")
+    if MenuOwner == "Decipher" then
+        return prompt:match("^decipher .*mysterious map%?$") ~= nil
+    end
+
+    return prompt:match("^exchange " .. MapPrice .. " .+ for a mysterious map%?$") ~= nil
 end
 
 function BuyMap()
@@ -390,11 +395,11 @@ function BuyMap()
         end
 
         if IsAddonReady("SelectYesno") then
-            if selected and not confirmed and GetItemCount(Poetics) == balance and GetItemCount(MysteriousMap) == 0 and GetItemCount(ActiveMap) == 0 and GetInventoryFreeSlotCount() > 0 and MapPrompt() then
+            if not confirmed and MapPrompt() and GetItemCount(Poetics) == balance and GetItemCount(MysteriousMap) == 0 and GetItemCount(ActiveMap) == 0 and GetInventoryFreeSlotCount() > 0 then
                 confirmed = true
                 Execute("/callback SelectYesno true 0")
             end
-        elseif IsAddonReady("SelectIconString") and not selected then
+        elseif IsAddonReady("SelectIconString") and not selected and not confirmed then
             selected = true
             Execute("/callback SelectIconString true 5")
         elseif IsAddonReady("Talk") then
@@ -405,7 +410,7 @@ function BuyMap()
     end
 
     Echo(string.format("Could not confirm the Mysterious Map purchase. Check inventory before retrying..!!"), LogPrefix)
-    LogInfo(string.format("%s Could not confirm the Mysterious Map purchase. Check inventory before retrying..!!", LogPrefix))
+    LogInfo(string.format("%s Could not confirm the Mysterious Map purchase. Check inventory before retrying. Prompt %s..!!", LogPrefix, GetNodeText("SelectYesno", 1, 2)))
     return false
 end
 
@@ -491,7 +496,7 @@ function DecipherMap()
 
     if not MapPrompt() or not CanTravel() or IsBetweenAreas() or GetItemCount(ActiveMap) > 0 or GetItemCount(MysteriousMap) < 1 then
         Echo(string.format("Check the Decipher prompt. Only a Mysterious Map can be used..!!"), LogPrefix)
-        LogInfo(string.format("%s Check the Decipher prompt. Only a Mysterious Map can be used..!!", LogPrefix))
+        LogInfo(string.format("%s Check the Decipher prompt. Only a Mysterious Map can be used. Prompt %s..!!", LogPrefix, GetNodeText("SelectYesno", 1, 2)))
         return false
     end
 
@@ -547,8 +552,14 @@ function LocateMap(previous)
     end
 
     local deadline = os.time() + MenuTimeout
+    local retryAt  = os.time() + ActionDelay
     repeat
         Wait(PollSeconds)
+
+        if os.time() >= retryAt and os.time() < deadline and not IsAddonReady("AreaMap") and GetItemCount(ActiveMap) > 0 and Ready() then
+            Execute("/tmap")
+            retryAt = os.time() + ActionDelay
+        end
 
         local flag = ReadFlag()
         if CanTravel() and IsAddonReady("AreaMap") and flag and not SameFlag(previous, flag) and GetItemCount(ActiveMap) > 0 then
@@ -567,7 +578,7 @@ function DigAtFlag(flag)
         return false
     end
 
-    if not AtDestination(flag.zone) or not Ready() or not SameFlag(flag, ReadFlag()) or GetItemCount(ActiveMap) == 0 then
+    if not WaitForPlayer(LoadTimeout) or not AtDestination(flag.zone) or not Ready() or not SameFlag(flag, ReadFlag()) or GetItemCount(ActiveMap) == 0 then
         Echo(string.format("The active map or flag changed before departure..!!"), LogPrefix)
         LogInfo(string.format("%s The active map or flag changed before departure..!!", LogPrefix))
         return false
@@ -615,7 +626,8 @@ end
 ------------------
 
 function CollectReward(zone, id, position, before)
-    local deadline = os.time() + RewardTimeout
+    local started  = os.time()
+    local deadline = started + RewardTimeout
     local limit    = deadline + CombatTimeout + RewardTimeout
     local fought   = false
     local looted   = false
@@ -624,6 +636,7 @@ function CollectReward(zone, id, position, before)
             if not fought then
                 deadline = os.time() + CombatTimeout
                 fought   = true
+                looted   = false
             end
 
             if not RotationSolverSetModeWithState(RotationState, "auto", PollSeconds) or not RotationSolverIsActive() then
@@ -640,7 +653,7 @@ function CollectReward(zone, id, position, before)
         elseif GetItemCount(AlexandriteId) > before and Ready() then
             ReleaseTarget()
             return true
-        elseif fought and not looted and Ready() then
+        elseif not looted and (fought or os.time() - started >= ActionDelay) and Ready() then
             local chest = Entity.GetEntityByName(Coffer)
             if MatchesEntity(chest, Coffer, id, position) and chest.IsTargetable and NearPoint(chest.Position, InteractRange) then
                 if not OpenTarget(Coffer, zone, id, position) then
@@ -685,7 +698,7 @@ function OpenCoffer(zone, id, position)
 
     if not WaitForAddon("SelectYesno", MenuTimeout) or not HasTarget(Coffer, false, id, position) or not AtDestination(zone) or not CofferPrompt() or RotationSolverIsActive() ~= false or GetInventoryFreeSlotCount() < 1 then
         Echo(string.format("Could not confirm the Treasure Coffer prompt..!!"), LogPrefix)
-        LogInfo(string.format("%s Could not confirm the Treasure Coffer prompt..!!", LogPrefix))
+        LogInfo(string.format("%s Could not confirm the Treasure Coffer prompt. Prompt %s..!!", LogPrefix, GetNodeText("SelectYesno", 1, 2)))
         return false
     end
 
