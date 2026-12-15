@@ -590,18 +590,24 @@ end
 
 --------------------------------------------------------------------
 
---- Checks the current target against an optional name and entity ID
+--- Checks the current target by name and ID, requiring an exact name for an explicit shared ID
 --- @param targetName string?      [optional] exact target name unless prefix matching is enabled
 --- @param allowPrefix boolean?    [optional] accept a case-insensitive prefix (default false)
---- @param entityId number?        [optional] require the selected entity ID to match
+--- @param entityId number?        [optional] require a matching ID, 0xE0000000 also requires an exact name
+--- @param position userdata?      [optional] expected position for a shared static ID
 --- @return boolean hasTarget      true if the target matches all supplied checks, false otherwise
 --- @overload fun(): boolean
 --- @overload fun(targetName: string): boolean
 --- @overload fun(targetName: string, allowPrefix: boolean): boolean
-function HasTarget(targetName, allowPrefix, entityId)
+--- @overload fun(targetName: string, allowPrefix: boolean, entityId: number): boolean
+function HasTarget(targetName, allowPrefix, entityId, position)
     local target = Entity and Entity.Target
-    if not target or (entityId and target.EntityId ~= entityId) then
+    if not target or not target.EntityId or target.EntityId == 0 or (entityId ~= nil and target.EntityId ~= entityId) then
         return false
+    end
+
+    if entityId == 0xE0000000 then
+        return MatchesEntity(target, targetName, entityId, position)
     end
 
     if targetName == nil then
@@ -3296,7 +3302,32 @@ end
 
 --------------------------------------------------------------------
 
---- Acquires a target and verifies its name and available entity ID with HasTarget
+--- Matches an exact name and positive ID, allowing at most 0.5 yalms of 3D drift for a supplied static position
+--- @param entity userdata?    entity to check
+--- @param name string         exact entity name
+--- @param entityId number     expected ID, including 0xE0000000 for static objects
+--- @param position userdata?  expected static position, nil checks name and ID only
+--- @return boolean matches    true if the entity matches
+function MatchesEntity(entity, name, entityId, position)
+    if not entity or type(name) ~= "string" or not name:find("%S") or entity.Name ~= name or type(entityId) ~= "number" or entityId <= 0 or entityId % 1 ~= 0 or entity.EntityId ~= entityId then
+        return false
+    end
+
+    if entityId ~= 0xE0000000 or not position then
+        return true
+    end
+
+    local current = entity.Position
+    if not current or type(current.X) ~= "number" or type(current.Y) ~= "number" or type(current.Z) ~= "number" or type(position.X) ~= "number" or type(position.Y) ~= "number" or type(position.Z) ~= "number" then
+        return false
+    end
+
+    return GetDistance(current, position) <= 0.5
+end
+
+--------------------------------------------------------------------
+
+--- Acquires a target and verifies its name, ID, targetable state and static position
 --- @param name string             target name or prefix
 --- @param maxRetries number?      [optional] maximum retry attempts (default 20)
 --- @param sleepTime number?       [optional] wait time between retries in seconds (default 0.1)
@@ -3340,8 +3371,10 @@ function Target(name, maxRetries, sleepTime, allowPrefix)
     end
 
     local entityId = targetEntity.EntityId
-    if entityId == 0 or entityId == 0xE0000000 then
-        entityId = nil
+    local position = targetEntity.Position
+    if not entityId or entityId == 0 or (entityId == 0xE0000000 and not position) then
+        LogDebug("[MoLib] Target: entity ID or static position unavailable")
+        return false
     end
 
     retries          = 0
@@ -3357,7 +3390,8 @@ function Target(name, maxRetries, sleepTime, allowPrefix)
             didAttempt = false
         end
 
-        if HasTarget(resolvedName, false, entityId) then
+        local selected = Entity and Entity.Target
+        if MatchesEntity(selected, resolvedName, entityId, position) and selected.IsTargetable then
             LogDebug(string.format("[MoLib] Target: acquired -> %s [word: %s]", resolvedName, name))
             return true
         end
@@ -3461,11 +3495,15 @@ end
 
 --- Interacts with the current target without selecting another entity
 --- @param name string        exact target name
---- @param entityId number    positive entity ID excluding the placeholder 0xE0000000
+--- @param entityId number    positive entity ID, including 0xE0000000 for static objects
 --- @param range number       maximum distance in yalms, 0 requires the same position
+--- @param position userdata? [optional] expected static position, defaults to the selected position
 --- @return boolean sent      true if the interaction was sent, the caller must confirm the result
-function InteractTarget(name, entityId, range)
-    if type(name) ~= "string" or not name:find("%S") or type(entityId) ~= "number" or entityId <= 0 or entityId == 0xE0000000 or entityId % 1 ~= 0 or not HasTarget(name, false, entityId) then
+--- @overload fun(name: string, entityId: number, range: number): boolean
+function InteractTarget(name, entityId, range, position)
+    local selected = Entity and Entity.Target
+    position       = position or (selected and selected.Position)
+    if not MatchesEntity(selected, name, entityId, position) or not selected.IsTargetable then
         LogDebug("[MoLib] InteractTarget: invalid or mismatched target name or entity ID")
         return false
     end
@@ -3482,7 +3520,7 @@ function InteractTarget(name, entityId, range)
     end
 
     local target = Entity and Entity.Target
-    if not target or target.Name ~= name or target.EntityId ~= entityId or not target.IsTargetable then
+    if not MatchesEntity(target, name, entityId, position) or not target.IsTargetable then
         LogDebug("[MoLib] InteractTarget: target changed or unavailable")
         return false
     end
@@ -5761,13 +5799,13 @@ function DoAR(doAutoRetainers, timeout)
     local bell     = Entity.Target
     local bellId   = bell and bell.EntityId
     local position = bell and bell.Position
-    if not bellId or bellId == 0 or bellId == 0xE0000000 then
+    if not bellId or bellId == 0 then
         LogDebug("[MoLib] DoAR: summoning bell ID unavailable")
         return false
     end
 
     local function finish(success)
-        if not hadTarget and HasTarget(name, false, bellId) then
+        if not hadTarget and HasTarget(name, false, bellId, position) then
             ClearTarget()
         end
 
@@ -5779,7 +5817,7 @@ function DoAR(doAutoRetainers, timeout)
         return finish(false)
     end
 
-    if os.time() >= deadline or not IsPlayerAvailable() or sessionActive() or not InteractTarget(name, bellId, range) then
+    if os.time() >= deadline or not IsPlayerAvailable() or sessionActive() or not InteractTarget(name, bellId, range, position) then
         LogDebug("[MoLib] DoAR: summoning bell unavailable before interaction")
         return finish(false)
     end
