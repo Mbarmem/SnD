@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.3
+version: 3.2.4
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -209,6 +209,7 @@ RunFailed                      = false
 DidFate                        = false
 GemAnnouncementLock            = false
 DeathAnnouncementLock          = false
+DeathPromptLogged              = false
 MovingAnnouncementLock         = false
 SuccessiveInstanceChanges      = 0
 LastTeleportTimeStamp          = 0
@@ -704,14 +705,14 @@ FatesData = {
         zoneId    = 612,
         fatesList = {
             collectionsFates = {
-                { fateName = "Showing The Recruits What For", npcName = "Storm Commander Bharbennsyn" },
+                { fateName = "Showing the Recruits What For", npcName = "Storm Commander Bharbennsyn" },
                 { fateName = "Get Sharp",                     npcName = "M Tribe Youth" },
             },
             otherNpcFates = {
                 { fateName = "The Mail Must Get Through", npcName = "Storm Herald" },
                 { fateName = "The Antlion's Share",       npcName = "M Tribe Ranger" },
-                { fateName = "Double Dhara",              npcName = "Resistence Fighter" },
-                { fateName = "Keeping the Peace",         npcName = "Resistence Fighter" }
+                { fateName = "Double Dhara",              npcName = "Resistance Fighter" },
+                { fateName = "Keeping the Peace",         npcName = "Resistance Fighter" }
             },
             fatesWithContinuations = {},
             blacklistedFates       = {}
@@ -759,7 +760,7 @@ FatesData = {
                 { fateName = "The Coral High Ground", npcName = "Busy Beachcomber" }
             },
             otherNpcFates = {
-                { fateName = "Another One Bites The Dust", npcName = "Pirate Youth" },
+                { fateName = "Another One Bites the Dust", npcName = "Pirate Youth" },
                 { fateName = "Ray Band",                   npcName = "Wounded Confederate" },
                 { fateName = "Bilge-hold Jin",             npcName = "Green Confederate" }
             },
@@ -866,7 +867,7 @@ FatesData = {
         zoneId    = 817,
         fatesList = {
             collectionsFates = {
-                { fateName = "Picking up the Pieces", npcName = "Night's Blessed Missionary" },
+                { fateName = "Picking Up the Pieces", npcName = "Night's Blessed Missionary" },
                 { fateName = "Pluck of the Draw",     npcName = "Myalna Bowsing" },
                 { fateName = "Monkeying Around",      npcName = "Fanow Warder" }
             },
@@ -887,7 +888,7 @@ FatesData = {
                 { fateName = "Pearls Apart",    npcName = "Ondo Spearfisher" }
             },
             otherNpcFates = {
-                { fateName = "Where has the Dagon",       npcName = "Teushs Ooan" },
+                { fateName = "Where Has the Dagon",       npcName = "Teushs Ooan" },
                 { fateName = "Ondo of Blood",             npcName = "Teushs Ooan" },
                 { fateName = "Lookin' Back on the Track", npcName = "Teushs Ooan" },
             },
@@ -1056,7 +1057,7 @@ FatesData = {
             otherNpcFates = {
                 { fateName = "La Selva se lo Llev\u{F3}",    npcName = "Xbr'aal Hunter" },
                 { fateName = "Stabbing Gutward",             npcName = "Doppro Spearbrother" },
-                { fateName = "Porting is Such Sweet Sorrow", npcName = "Hoobigo Porter" }
+                { fateName = "Porting Is Such Sweet Sorrow", npcName = "Hoobigo Porter" }
             },
             fatesWithContinuations = {
                 "Stabbing Gutward"
@@ -1900,6 +1901,9 @@ function AcceptFatePrompt()
     local text = GetNodeText("SelectYesno", 1, ConfirmationTextNode)
     if text and text:find("The recommended level for this FATE is", 1, true) then
         Execute("/callback SelectYesno true 0")
+    elseif text and text ~= "" and CurrentFate.unknownPrompt ~= text then
+        CurrentFate.unknownPrompt = text
+        LogInfo(string.format("%s Unrecognized FATE prompt %s..!!", LogPrefix, text))
     end
 end
 
@@ -2058,11 +2062,13 @@ function AcceptTeleportOfferLocation(destination)
 
             if IsAddonReady("SelectYesno") then
                 local text    = GetNodeText("SelectYesno", 1, ConfirmationTextNode)
-                local offered = text and text:match("^Accept Teleport to (.+)%?")
-                if offered and offered:lower() == destination:lower() then
+                local offered = text and text:gsub("%s+", " "):match("^Accept Teleport to (.+)%?%s*$")
+                if offered and offered:lower():gsub("^the ", "") == destination:lower():gsub("^the ", "") then
                     Execute("/callback SelectYesno true 0")
                     return true
                 end
+
+                LogInfo(string.format("%s Unmatched teleport prompt %s..!!", LogPrefix, text or ""))
             end
         end
     end
@@ -3326,6 +3332,9 @@ function HandleDeath()
             if IsAddonReady("SelectYesno") and (GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""):find("Return to", 1, true) then
                 Execute("/callback SelectYesno true 0")
                 Wait(TargetDelay)
+            elseif not DeathPromptLogged and IsAddonReady("SelectYesno") then
+                DeathPromptLogged = true
+                LogInfo(string.format("%s Unrecognized return prompt %s..!!", LogPrefix, GetNodeText("SelectYesno", 1, ConfirmationTextNode)))
             end
         else
             if EchoLevel and not DeathAnnouncementLock then
@@ -3341,6 +3350,7 @@ function HandleDeath()
     else
         State                 = CharacterState.ready
         DeathAnnouncementLock = false
+        DeathPromptLogged     = false
         HasFlownUpYet         = false
     end
 end
@@ -3367,7 +3377,7 @@ function VisitFateShop(name, position, addon, item, index, quantity)
             return
         end
 
-        ShopSession = { name = name, id = target.EntityId, addon = addon }
+        ShopSession = { name = name, id = target.EntityId, addon = addon, position = target.Position, retryAt = os.time() + RetryDelay }
 
         if not InteractTarget(name, target.EntityId, InteractionRange) then
             ShopSession = nil
@@ -3383,9 +3393,13 @@ function VisitFateShop(name, position, addon, item, index, quantity)
 
     if IsAddonReady("SelectYesno") then
         local text = GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""
-        if session.requested and not session.confirmed and text:lower():find(item:lower(), 1, true) then
+        local matches = text:lower():find(item:lower(), 1, true) or (item == "Egg of Elpis" and text:lower():find("eggs of elpis", 1, true))
+        if session.requested and not session.confirmed and matches then
             session.confirmed = true
             Execute("/callback SelectYesno true 0")
+        elseif not session.confirmed and text ~= "" and session.unknownPrompt ~= text then
+            session.unknownPrompt = text
+            LogInfo(string.format("%s Unrecognized shop prompt %s..!!", LogPrefix, text))
         end
 
         return
@@ -3406,6 +3420,9 @@ function VisitFateShop(name, position, addon, item, index, quantity)
         else
             Execute(string.format("/callback ShopExchangeCurrency false 0 %d %d", index, quantity))
         end
+    elseif not session.requested and not session.menu and session.position and os.time() >= session.retryAt and not IsAddonReady("SelectIconString") and not Svc.Condition[OccupiedDuringInteraction] and IsPlayerAvailable() then
+        session.retryAt = os.time() + RetryDelay
+        InteractTarget(name, session.id, InteractionRange, session.position)
     end
 end
 
@@ -3465,10 +3482,16 @@ function ProcessRetainers()
             return
         end
 
+        local id, position = target.EntityId, target.Position
         BellOwned = true
-        if not InteractTarget(BellName, target.EntityId, BellRange) then
+        if not InteractTarget(BellName, id, BellRange, position) then
             BellOwned = false
             return
+        end
+
+        local opened = WaitUntil(function() return IsAddonReady("RetainerList") or ARIsBusy() == true end, RetryDelay, PollSeconds)
+        if not opened and position and ARIsBusy() == false and not IsOccupiedSummoningBell() and IsPlayerAvailable() and not IsAddonReady("RetainerList") and not IsAddonReady("SelectYesno") then
+            InteractTarget(BellName, id, BellRange, position)
         end
 
         if EchoLevel == "all" then
