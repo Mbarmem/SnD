@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Occult Crescent - Request Feint on melee jobs and four rounds of Phantom Actions I to III, including Shirahadori without a target
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -137,6 +137,7 @@ function TryFeint()
     ExecuteAction(feint)
     LogInfo(string.format("%s Sent Feint request..!!", LogPrefix))
     Wait(FeintDelay)
+    return IsPlayerAvailable() or WaitForPlayer(ActionDelay)
 end
 
 function RunRound(round)
@@ -172,7 +173,11 @@ function RunPSkillsFT()
         return false
     end
 
-    TryFeint()
+    if TryFeint() == false then
+        Echo(string.format("Still busy after Feint..!!"), LogPrefix)
+        LogInfo(string.format("%s Still busy after Feint..!!", LogPrefix))
+        return false
+    end
 
     local total         = RoundCount * #Action
     local sent          = 0
