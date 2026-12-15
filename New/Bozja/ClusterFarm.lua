@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Zadnor - Automates Bozjan Cluster farming in Zadnor
 plugin_dependencies:
 - BossModReborn
@@ -82,7 +82,7 @@ function OnCleanup()
         LogInfo(string.format("%s Check rotation and AI after cleanup..!!", LogPrefix))
     end
 
-    if OwnedTarget and HasTarget(AetheryteName, false, OwnedTarget) then
+    if OwnedTarget and HasTarget(AetheryteName, false, OwnedTarget.id, OwnedTarget.position) then
         ClearTarget()
     end
 end
@@ -119,19 +119,22 @@ function ReachedOutpost()
 end
 
 function ReachAetheryte()
-    local previous = Entity.Target and Entity.Target.EntityId
+    local previous = Entity.Target
+    local oldName  = previous and previous.Name
+    local oldId    = previous and previous.EntityId
+    local oldPos   = previous and previous.Position
     if not Target(AetheryteName, nil, nil, false) then
         return false
     end
 
     local target = Entity.Target
     local id     = target and target.EntityId
-    if not id or id == 0 or id == 0xE0000000 or target.Name ~= AetheryteName then
+    if not id or id == 0 or target.Name ~= AetheryteName then
         return false
     end
 
-    if id ~= previous then
-        OwnedTarget = id
+    if not oldId or not HasTarget(oldName, false, oldId, oldPos) then
+        OwnedTarget = { id = id, position = target.Position }
     end
 
     local point = target.Position
@@ -141,7 +144,7 @@ function ReachAetheryte()
 
     local position = GetPlayerPosition()
     local toFarm   = GetDistanceToPoint(FarmPoint.x, FarmPoint.y, FarmPoint.z)
-    if not position or not toFarm or toFarm == math.huge or not IsInZone(Zones.Zadnor.Id) or not HasTarget(AetheryteName, false, id) or IsDead() or IsInCombat() or IsBetweenAreas() then
+    if not position or not toFarm or toFarm == math.huge or not IsInZone(Zones.Zadnor.Id) or not HasTarget(AetheryteName, false, id, point) or IsDead() or IsInCombat() or IsBetweenAreas() then
         return false
     end
 
