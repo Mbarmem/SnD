@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.3
+version: 3.1.4
 description: Triple Triad - Play regular or tournament matches in the Battle Hall
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -118,7 +118,6 @@ SaucerZone        = 144
 --    NPCs    --
 ----------------
 
-InvalidEntityId = 0xE0000000
 Recordkeeper    = "Tournament Recordkeeper"
 TournamentNpc   = "Flichoirel the Lordling"
 RegularNpc      = "Nell Half-full"
@@ -374,7 +373,7 @@ function ApproachNpc(name, range)
 
     local npc = HasTarget(name, false) and Entity.Target or Entity.GetEntityByName(name)
     local id  = npc and npc.EntityId
-    if type(id) ~= "number" or id <= 0 or id == InvalidEntityId or npc.Name ~= name or not npc.IsTargetable then
+    if type(id) ~= "number" or id <= 0 or npc.Name ~= name or not npc.IsTargetable then
         return nil
     end
 
