@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.5
+version: 2.1.6
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Artisan
@@ -261,7 +261,7 @@ PollDelay     = 0.2
 FullAllowances  = 12
 SocietyLimit    = 3
 GiverRange      = 2
-InteractRange   = 4
+InteractRange   = 7
 TravelAttempts  = 3
 TargetAttempts  = 20
 QuestRowOffset  = 65536

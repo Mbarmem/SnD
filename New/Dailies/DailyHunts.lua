@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: Daily Hunts - Collect missing daily bills and keep existing marks
 plugin_dependencies:
 - Lifestream
@@ -49,7 +49,7 @@ PageDelay    = 0.5
 TravelAttempts = 3
 TargetRetries  = 20
 BoardRange     = 3
-InteractRange  = 4
+InteractRange  = 6
 ShardMargin    = 20
 PageTurns      = 4
 ReplacePrompt  = "Pursuing a new mark will result in the abandonment of your current one. Proceed?"
