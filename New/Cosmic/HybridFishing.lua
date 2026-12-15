@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Cosmic Exploration - Fish and craft for missions in Sinus Ardorum
 plugin_dependencies:
 - Artisan
@@ -51,12 +51,14 @@ LogPrefix        = "[HybridFishing]"
 
 IceState        = { started = false, reported = false }
 HookStarted     = false
+HookWasEnabled  = false
 FishingStarted  = false
 CraftStarted    = false
 NotebookOpened  = false
 NotebookClosing = false
 PresetChanged   = false
 SuccessCount    = 0
+FailedCatches   = 0
 FisherName      = nil
 Preset          = nil
 PreviousPreset  = nil
@@ -87,6 +89,7 @@ SectorId        = 1237
 FisherId        = 18
 TravelAttempts  = 3
 FishingAttempts = 3
+CatchLimit      = 3
 SecondSpotAt    = 5
 ThirdSpotAt     = 10
 CycleLength     = 15
@@ -190,6 +193,13 @@ function ReleaseIce()
     return false
 end
 
+function RestoreAutoHook()
+    if HookWasEnabled then
+        HookWasEnabled = false
+        SetAutoHookState(true)
+    end
+end
+
 function OnCleanup()
     ReleaseIce()
 
@@ -213,6 +223,8 @@ function OnCleanup()
         Echo(string.format("Check AutoHook, fishing and your selected preset..!!"), LogPrefix)
         LogInfo(string.format("%s Check AutoHook, fishing and your selected preset..!!", LogPrefix))
     end
+
+    RestoreAutoHook()
 end
 
 -------------------
@@ -252,6 +264,16 @@ function CanEnterSector()
     return state == "None" or state == "InContent"
 end
 
+function ReleaseAutoHook()
+    if AutoHookIsEnabled() ~= true then
+        return
+    end
+
+    HookWasEnabled = true
+    SetAutoHookState(false)
+    WaitUntil(function() return AutoHookIsEnabled() == false end, StartTimeout, PollDelay)
+end
+
 function PrepareSettings()
     if WeatherSelection ~= "All" and not Missions[WeatherSelection] then
         Echo(string.format("No mission for weather %s..!!", tostring(WeatherSelection)), LogPrefix)
@@ -270,6 +292,8 @@ function PrepareSettings()
         LogInfo(string.format("%s Start outside other duties and queues when the player is ready..!!", LogPrefix))
         return false
     end
+
+    ReleaseAutoHook()
 
     if not ReadyToFish() or not PluginsReady() or IceIsRunning() ~= false then
         Echo(string.format("Start on Fisher with movement, ICE, AutoHook and Artisan idle..!!"), LogPrefix)
@@ -653,6 +677,23 @@ function SubmitReport()
     return true
 end
 
+function RecoverFromCatch()
+    FailedCatches = FailedCatches + 1
+    SuccessCount  = 0
+
+    if FailedCatches >= CatchLimit or not CanContinue() or not WaitForPlayer(LoadTimeout) then
+        return false
+    end
+
+    LogInfo(string.format("%s Catch failed %d / %d. Reporting and starting again..!!", LogPrefix, FailedCatches, CatchLimit))
+
+    if MissionActive() then
+        SubmitReport()
+    end
+
+    return CanContinue() and ReadyToFish() and PluginsReady() and MissionWindowsClear()
+end
+
 ----------------
 --    Main    --
 ----------------
@@ -692,11 +733,16 @@ function RunHybridFishing()
             return false
         end
 
-        if not CatchFish() or not CraftMission() or not SubmitReport() then
+        if not CatchFish() then
+            if not RecoverFromCatch() then
+                return false
+            end
+        elseif not CraftMission() or not SubmitReport() then
             return false
+        else
+            FailedCatches = 0
+            SuccessCount  = (SuccessCount + 1) % CycleLength
         end
-
-        SuccessCount = (SuccessCount + 1) % CycleLength
 
         if (RepairThreshold > 0 and not Repair(RepairThreshold)) or not CanContinue() or not MateriaExtraction(ExtractMateria) then
             Echo(string.format("Could not confirm repairs or extraction..!!"), LogPrefix)

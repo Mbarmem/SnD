@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.5
+version: 2.2.6
 description: Cosmic Exploration - Hunt red alerts with ICE
 plugin_dependencies:
 - Artisan
@@ -99,6 +99,7 @@ TargetRetries        = 20
 MissingTimerChecks   = 3
 InteractRange        = 4
 ArrivalRange         = 3
+MenuRange            = 6
 
 -----------------
 --    Zones    --
@@ -301,7 +302,7 @@ function OpenCruisingwayMenu(target)
     end
 
     TravelMenuOwned = true
-    if not InteractTarget("Cruisingway", npc.EntityId, InteractRange) then
+    if not InteractTarget("Cruisingway", npc.EntityId, MenuRange) then
         TravelMenuOwned = false
         Echo(string.format("Could not interact with Cruisingway for travel to %s..!!", target.display), LogPrefix)
         LogInfo(string.format("%s Could not interact with Cruisingway for travel to %s..!!", LogPrefix, target.display))

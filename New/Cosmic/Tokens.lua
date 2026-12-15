@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.5
+version: 2.0.6
 description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
@@ -82,6 +82,7 @@ JobIndex        = 0
 IdleSince       = nil
 MissionSince    = nil
 NotebookSince   = nil
+ListSince       = nil
 ReportSent      = false
 TimedJob        = nil
 ResumeIce       = false
@@ -101,6 +102,7 @@ CreditTimeout   = 60
 MissionTimeout  = 600
 MovementTimeout = 5
 ReportDelay     = 5
+ListDelay       = 5
 CycleDelay      = 30
 RetryDelay      = 5
 PollDelay       = 0.3
@@ -280,8 +282,25 @@ function InSector()
     return not IsBetweenAreas() and IsInZone(StartZone) and not IsDead() and not IsInCombat()
 end
 
+function MissionActive()
+    return IsAddonReady("WKSMissionInfomation") or IsAddonReady("WKSRecipeNotebook") or IsAddonReady("WKSReward")
+end
+
 function MissionOpen()
-    return IsAddonReady("WKSMission") or IsAddonReady("WKSMissionInfomation") or IsAddonReady("WKSRecipeNotebook") or IsAddonReady("WKSReward")
+    return IsAddonReady("WKSMission") or MissionActive()
+end
+
+function CloseMissionList()
+    if not IsAddonReady("WKSMission") then
+        return true
+    end
+
+    if not InSector() or MissionActive() or IceIsRunning() ~= false then
+        return false
+    end
+
+    Execute("/callback WKSMission true -1")
+    return WaitUntil(function() return not IsAddonReady("WKSMission") end, MenuTimeout, FastPollDelay)
 end
 
 function ReadyForWork()
@@ -509,7 +528,7 @@ function SwitchIceJob(name)
         return false
     end
 
-    if not WaitForPlayer(LoadTimeout) or not ReadyForWork() or IceIsRunning() ~= false then
+    if not WaitForPlayer(LoadTimeout) or not CloseMissionList() or not ReadyForWork() or IceIsRunning() ~= false then
         Echo(string.format("Cannot switch to %s safely..!!", name), LogPrefix)
         LogInfo(string.format("%s Cannot switch to %s safely..!!", LogPrefix, name))
         return false
@@ -590,9 +609,9 @@ end
 
 function MonitorMission()
     IdleSince    = nil
-    MissionSince = MissionSince or os.time()
+    MissionSince = not IceState.started and (MissionSince or os.time()) or nil
 
-    if os.time() >= MissionSince + MissionTimeout then
+    if MissionSince and os.time() >= MissionSince + MissionTimeout then
         Echo(string.format("Timed out waiting for the current mission to close..!!"), LogPrefix)
         LogInfo(string.format("%s Timed out waiting for the current mission to close..!!", LogPrefix))
         return false
@@ -613,6 +632,47 @@ function MonitorMission()
         LogInfo(string.format("%s Requested a failed mission report..!!", LogPrefix))
     end
 
+    return true
+end
+
+function ListWorkDue()
+    if not IceState.started then
+        return true
+    end
+
+    local balance = LimitConfig > 0 and ReadCredits()
+    if balance and balance >= LimitConfig then
+        return true
+    end
+
+    local wanted = CurrentTimedJob() or (TimedJob and Jobs[math.max(1, JobIndex)])
+    return wanted ~= nil and not CurrentJobMatches(wanted)
+end
+
+function MonitorMissionList()
+    IdleSince = nil
+    ListSince = ListSince or os.time()
+
+    if os.time() < ListSince + ListDelay or not IsPlayerAvailable() or not ListWorkDue() then
+        return true
+    end
+
+    ResumeIce = ResumeIce or IceState.started
+    if not StopOwnedIce() then
+        return false
+    end
+
+    if MissionActive() then
+        return IceStart(IceState, IceTimeout)
+    end
+
+    if not CloseMissionList() then
+        Echo(string.format("Could not close the mission list..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not close the mission list..!!", LogPrefix))
+        return false
+    end
+
+    ListSince = nil
     return true
 end
 
@@ -820,7 +880,7 @@ function ExchangeCredits(balance)
         return false
     end
 
-    if not WaitForPlayer(LoadTimeout) or not ReadyForWork() or not ReadyForCredit(balance) then
+    if not WaitForPlayer(LoadTimeout) or not CloseMissionList() or not ReadyForWork() or not ReadyForCredit(balance) then
         Echo(string.format("Could not confirm readiness and balance before credit exchange..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm readiness and balance before credit exchange..!!", LogPrefix))
         return false
@@ -908,13 +968,20 @@ function RunTokenCycle()
 
     TrackZoneTokens()
 
-    if MissionOpen() then
+    if MissionActive() then
+        ListSince = nil
         return MonitorMission()
     end
 
     MissionSince  = nil
     NotebookSince = nil
     ReportSent    = false
+
+    if IsAddonReady("WKSMission") then
+        return MonitorMissionList()
+    end
+
+    ListSince = nil
 
     if not ReadyForWork() then
         IdleSince = nil
