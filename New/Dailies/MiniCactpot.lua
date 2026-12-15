@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Mini Cactpot - Play remaining daily tickets with Saucy
 plugin_dependencies:
 - Lifestream
@@ -86,6 +86,10 @@ function OnCleanup()
     if OwnedTarget and not IsBetweenAreas() and IsInZone(GoldSaucer) and HasTarget(OwnedTarget, false, TargetId) then
         ClearTarget()
     end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -137,7 +141,7 @@ function PrepareCactpot()
         return false
     end
 
-    if not CanStart() then
+    if not CanTravel() or DialogueOpen() or not WaitForPlayer(LoadTimeout) or not CanStart() then
         Echo(string.format("Finish any duty, queue, movement or dialogue before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Finish any duty, queue, movement or dialogue before starting..!!", LogPrefix))
         return false
