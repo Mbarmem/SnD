@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Island Sanctuary - Visit the workshop, granary, pasture, garden, Furball and exporter
 plugin_dependencies:
 - Lifestream
@@ -68,7 +68,7 @@ TravelAttempts  = 3
 TargetAttempts  = 20
 MountRange      = 20
 InteractRange   = 5
-MoveRange       = 1
+MoveRange       = 3
 
 ---------------------
 --    Locations    --
@@ -80,49 +80,49 @@ Locations = {
 
         workshop = {
             name      = "Tactful Taskmaster",
-            x         = -277,
-            y         = 39,
-            z         = 229,
+            x         = -276.26,
+            y         = 39.99,
+            z         = 229.72,
             addonName = "MJICraftSchedule",
         },
 
         granary = {
             name      = "Excitable Explorer",
-            x         = -264,
-            y         = 39,
-            z         = 234,
+            x         = -263.72,
+            y         = 39.99,
+            z         = 234.39,
             addonName = "MJIGatheringHouse",
         },
 
         ranch = {
             name      = "Creature Comforter",
-            x         = -270,
-            y         = 55,
-            z         = 134,
+            x         = -269.83,
+            y         = 55.20,
+            z         = 134.26,
             addonName = "MJIAnimalManagement",
         },
 
         garden = {
             name      = "Produce Producer",
-            x         = -257,
-            y         = 55,
-            z         = 134,
+            x         = -256.24,
+            y         = 55.19,
+            z         = 134.87,
             addonName = "MJIFarmManagement",
         },
 
         furball = {
             name   = "Felicitous Furball",
-            x      = -273,
-            y      = 41,
-            z      = 210,
+            x      = -272.83,
+            y      = 41.05,
+            z      = 210.90,
             option = 2,
         },
 
         export = {
             name      = "Enterprising Exporter",
-            x         = -267,
-            y         = 41,
-            z         = 210,
+            x         = -266.32,
+            y         = 41.01,
+            z         = 207.90,
             addonName = "MJIDisposeShop",
         },
     },

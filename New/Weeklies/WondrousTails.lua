@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.4.4
+version: 2.4.5
 description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -101,7 +101,7 @@ PollSeconds      = 1
 ---------------
 
 TravelAttempts  = 3
-KhloeRange      = 3
+KhloeRange      = 5
 SupportLevelGap = 20
 TrialTypes      = { [0] = true, [7] = true }
 RaidTypes       = { [4] = true, [9] = true }

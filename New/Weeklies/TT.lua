@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.6
+version: 3.1.7
 description: Triple Triad - Play regular or tournament matches in the Battle Hall
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -594,13 +594,14 @@ function PlayMatchesAgainst(name, matches, option)
         Wait(PollDelay)
     end
 
+    local finished = played == matches or (played > 0 and SaucyIsTriadEnabled() == false)
     if not StopSaucy() then
         return false
     end
 
-    if played ~= matches or not WaitForPlayer(LoadTimeout) or not InBattleHall() or IsPlayingMiniGame() or MenuOpen() then
-        Echo(string.format("Could not confirm all matches against %s. Observed %d of %d..!!", name, played, matches), LogPrefix)
-        LogInfo(string.format("%s Could not confirm all matches against %s. Observed %d of %d..!!", LogPrefix, name, played, matches))
+    if not finished or not WaitForPlayer(LoadTimeout) or not InBattleHall() or IsPlayingMiniGame() or MenuOpen() then
+        Echo(string.format("Could not confirm all matches against %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Could not confirm all matches against %s..!!", LogPrefix, name))
         return false
     end
 

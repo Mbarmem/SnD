@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Weekly Hunts - Collect missing weekly bills and keep existing marks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -48,7 +48,7 @@ WaitPlugins     = { "Lifestream", "vnavmesh" }
 TravelAttempts  = 3
 TargetRetries   = 20
 BoardRange      = 3
-InteractRange   = 4
+InteractRange   = 6
 ShardMargin     = 20
 ReplacePrompt   = "Pursuing a new mark will result in the abandonment of your current one. Proceed?"
 
