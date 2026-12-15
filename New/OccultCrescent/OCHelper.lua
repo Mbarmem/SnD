@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Occult Crescent - Automates CE farming in South Horn
 plugin_dependencies:
 - BOCCHI
@@ -234,8 +234,9 @@ function DutyReady()
     return not IsInDutyQueue() and (state == "None" or state == "InContent")
 end
 
-function PlayerReady()
-    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsPlayerCasting() and DutyReady()
+function PlayerReady(approaching)
+    local moving = approaching and PathStarted and Player and Player.Available and IsPlayerMoving()
+    return (IsPlayerAvailable() or moving) and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsPlayerCasting() and DutyReady()
 end
 
 function MovementIdle()
@@ -375,7 +376,7 @@ function PrepareOCHelper()
         "RotationSolverSetModeWithState", "BossModRebornSetAIWithState", "CombatPluginsIdle",
         "RotationSolverChangeMode", "BossModRebornEnableAI", "RotationSolverIsActive", "BossModRebornIsAIEnabled",
         "ExecuteStanceAction", "ExecuteAction", "TravelWithRetry", "Teleport", "LifestreamIsBusy",
-        "WaitForPlayer", "WaitUntil", "IsPlayerAvailable", "IsPlayerCasting", "IsBetweenAreas",
+        "WaitForPlayer", "WaitUntil", "IsPlayerAvailable", "IsPlayerMoving", "IsPlayerCasting", "IsBetweenAreas",
         "IsInCombat", "IsDead", "IsInZone", "IsInDutyQueue", "IsBoundByDuty", "IsOutsideDuty", "DFGetQueueState",
         "CanLeaveInstance", "LeaveInstance", "PathIsRunning", "PathfindInProgress",
         "IsVislandRouteRunning", "IsVislandRoutePaused", "HasStatusId", "Wait", "Execute"
@@ -466,7 +467,7 @@ end
 function MoveToCrystal()
     local deadline = os.time() + MoveTimeout
     while not AtCrystal() do
-        if not IsInZone(SouthHorn) or not PlayerReady() or LifestreamIsBusy() ~= false or not RouteIdle() or not CombatPluginsIdle() or not BuffMacroIdle() then
+        if not IsInZone(SouthHorn) or not PlayerReady(true) or LifestreamIsBusy() ~= false or not RouteIdle() or not CombatPluginsIdle() or not BuffMacroIdle() then
             if not StopCrystalPath() then
                 return false
             end
@@ -508,7 +509,7 @@ function MoveToCrystal()
         return true, false
     end
 
-    if IsMounted() and (not SouthHornReady() or not CombatPluginsIdle() or not Dismount(StartTimeout)) then
+    if IsMounted() and (not WaitForPlayer(StartTimeout) or not SouthHornReady() or not CombatPluginsIdle() or not Dismount(StartTimeout)) then
         Echo(string.format("Could not dismount at the Knowledge Crystal. Skipping buffs this cycle..!!"), LogPrefix)
         LogInfo(string.format("%s Could not dismount at the Knowledge Crystal. Skipping buffs this cycle..!!", LogPrefix))
         return true, false
