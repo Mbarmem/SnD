@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
@@ -97,6 +97,7 @@ LoadTimeout     = 90
 JobTimeout      = 10
 IceTimeout      = 10
 MenuTimeout     = 15
+CreditTimeout   = 60
 MissionTimeout  = 600
 MovementTimeout = 5
 ReportDelay     = 5
@@ -265,6 +266,10 @@ function OnCleanup()
     StopOwnedIce()
     RestoreTextAdvance()
     ReleaseVendor()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -430,7 +435,7 @@ function MoveNear(position, range, destination, retrying)
 end
 
 function PrePositionAtBell()
-    BellPosition = HubPosition(BellName, BellSearchRange) or BellPosition
+    BellPosition = HubPosition(BellName, BellSearchRange) or BellPosition or GetPlayerPosition()
     if not BellPosition then
         Echo(string.format("Could not locate the %s in %s..!!", BellName, ActiveZone.display), LogPrefix)
         LogInfo(string.format("%s Could not locate the %s in %s..!!", LogPrefix, BellName, ActiveZone.display))
@@ -769,11 +774,21 @@ function SelectCreditMenus(balance)
 
     for step = 1, CreditMenuSteps do
         local current
+        local debited
 
         local ready = WaitUntil(function()
             current = ReadCreditMenu()
-            return current ~= nil and current ~= previous
-        end, MenuTimeout, FastPollDelay)
+            if previous and current == nil and InSector() and HasTarget(VendorName, false, VendorId) then
+                local after = ReadCredits()
+                debited = after ~= nil and after < balance
+            end
+
+            return debited or (current ~= nil and current ~= previous)
+        end, CreditTimeout, FastPollDelay)
+        if debited then
+            break
+        end
+
         if not ready or not ReadyForCredit(balance) or not HasTarget(VendorName, false, VendorId) or ReadCreditMenu() ~= current then
             Echo(string.format("Could not verify credit menu %d and the current balance..!!", step), LogPrefix)
             LogInfo(string.format("%s Could not verify credit menu %d and the current balance..!!", LogPrefix, step))
@@ -934,7 +949,7 @@ function RunTokenCycle()
 end
 
 function RunTokens()
-    if type(FindNearestObjectByName) ~= "function" or type(GetNPCName) ~= "function" or type(GetEorzeaTime) ~= "function" or type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function" or type(SwitchJob) ~= "function" or type(WaitUntil) ~= "function" or type(InteractTarget) ~= "function" then
+    if type(GetPlayerPosition) ~= "function" or type(FindNearestObjectByName) ~= "function" or type(GetNPCName) ~= "function" or type(GetEorzeaTime) ~= "function" or type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function" or type(SwitchJob) ~= "function" or type(WaitUntil) ~= "function" or type(InteractTarget) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
