@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.2
+version: 2.2.3
 description: Jumbo Cactpot - Claim prizes and buy weekly tickets with Saucy
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -36,6 +36,8 @@ ActiveNpc     = nil
 NoPrize       = false
 PrizeSeen     = false
 BrokerStarted = false
+StalledWindow = nil
+StalledAt     = nil
 EarlyDrawing  = false
 DrawingClosed = false
 PurchaseSeen  = false
@@ -262,8 +264,17 @@ function MoveToNpc(name)
     end
 
     StopMoving()
-    if name == Broker and BrokerStarted then
-        return true
+
+    -- Saucy can start the broker dialogue as soon as the character is in range.
+    if name == Broker then
+        local readyBy = os.time() + LoadTimeout
+        while InSaucer() and AtNpc(name) and not BrokerStarted and not DialogueOpen() and not IsPlayerAvailable() and os.time() < readyBy do
+            Wait(PollSeconds)
+        end
+
+        if BrokerStarted or (InSaucer() and AtNpc(name) and (DialogueOpen() or IsPlayerAvailable())) then
+            return true
+        end
     end
 
     if not InSaucer() or not AtNpc(name) or not WaitForPlayer(LoadTimeout) or not CanStart() then
@@ -306,6 +317,18 @@ function StartDialogue(name)
     end
 
     return true
+end
+
+-- Saucy leaves the broker menu open when there is no ticket left to buy.
+function CloseStalledDialogue()
+    local window = (IsAddonReady("Talk") and "Talk") or (IsAddonReady("SelectString") and "SelectString") or nil
+    if window ~= StalledWindow then
+        StalledWindow = window
+        StalledAt     = os.time()
+    elseif window and os.time() - StalledAt >= RewardDelay then
+        Execute(string.format("/callback %s true %d", window, window == "Talk" and 0 or -1))
+        StalledAt = os.time()
+    end
 end
 
 -------------------
@@ -396,6 +419,8 @@ function PurchaseTickets()
 
     local deadline = os.time() + TicketTimeout
     while InSaucer() and os.time() < deadline do
+        CloseStalledDialogue()
+
         if not DialogueOpen() and IsPlayerAvailable() then
             if PurchaseSeen and DrawingClosed then
                 return true
