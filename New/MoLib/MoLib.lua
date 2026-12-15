@@ -3672,6 +3672,23 @@ end
 
 --------------------------------------------------------------------
 
+--- Logs the text of a confirmation still open after cleanup
+--- @param logPrefix string    the calling script prefix
+function LogPendingPrompt(logPrefix)
+    if not IsAddonReady("SelectYesno") then
+        return
+    end
+
+    local text = GetNodeText("SelectYesno", 15)
+    if not text:find("%S") then
+        text = GetNodeText("SelectYesno", 1, 2)
+    end
+
+    LogInfo(string.format("%s Unanswered prompt %s..!!", logPrefix, text))
+end
+
+--------------------------------------------------------------------
+
 --- Waits until the specified addon is ready before continuing execution
 --- @param name string         the name of the addon to wait for
 --- @param timeout number?     [optional] timeout in seconds (default 60)
@@ -5583,7 +5600,7 @@ function Repair(repairThreshold, timeout)
     local deadline = os.time() + timeout
 
     if timeout <= 0 or IsAddonReady("Repair") or IsAddonReady("SelectYesno") then
-        LogDebug("[MoLib] Repair: invalid timeout or a repair window or prompt is already open")
+        LogDebug(string.format("[MoLib] Repair: invalid timeout or a repair window or prompt is already open, prompt -> %s", GetNodeText("SelectYesno", 15) or ""))
         return false
     end
 
@@ -5598,13 +5615,20 @@ function Repair(repairThreshold, timeout)
     end
 
     if IsAddonReady("Repair") or IsAddonReady("SelectYesno") then
-        LogDebug("[MoLib] Repair: another window opened while waiting")
+        LogDebug(string.format("[MoLib] Repair: another window opened while waiting, prompt -> %s", GetNodeText("SelectYesno", 15) or ""))
         return false
     end
 
     ExecuteGeneralAction(CharacterAction.GeneralActions.repair)
+    if not WaitForAddon("Repair", math.min(3, deadline - os.time())) and os.time() < deadline then
+        local window = Addons.GetAddon("Repair")
+        if not (window and window.Exists) and not IsAddonReady("SelectYesno") and not IsBetweenAreas() and not IsDead() and not IsOccupied() and IsPlayerAvailable() then
+            ExecuteGeneralAction(CharacterAction.GeneralActions.repair)
+        end
+    end
+
     if not WaitForAddon("Repair", deadline - os.time()) or os.time() >= deadline or IsBetweenAreas() or IsDead() or IsAddonReady("SelectYesno") then
-        LogDebug("[MoLib] Repair: could not open the repair window safely")
+        LogDebug(string.format("[MoLib] Repair: could not open the repair window safely, prompt -> %s", GetNodeText("SelectYesno", 15) or ""))
         return false
     end
 
@@ -5645,7 +5669,7 @@ function Repair(repairThreshold, timeout)
         Execute("/callback Repair true -1")
     end
 
-    LogDebug("[MoLib] Repair: could not confirm repair and player readiness within the time limit")
+    LogDebug(string.format("[MoLib] Repair: could not confirm repair and player readiness within the time limit, prompt -> %s", GetNodeText("SelectYesno", 15) or ""))
     return false
 end
 
@@ -5716,6 +5740,13 @@ function MateriaExtraction(extractMateria, timeout)
     end
 
     ExecuteGeneralAction(CharacterAction.GeneralActions.materiaExtraction)
+    if not WaitForAddon("Materialize", math.min(3, deadline - os.time())) and os.time() < deadline then
+        local window = Addons.GetAddon("Materialize")
+        if not (window and window.Exists) and not IsAddonReady("MaterializeDialog") and not IsAddonReady("SelectYesno") and not IsBetweenAreas() and not IsDead() and not IsOccupied() and IsPlayerAvailable() then
+            ExecuteGeneralAction(CharacterAction.GeneralActions.materiaExtraction)
+        end
+    end
+
     if not WaitForAddon("Materialize", deadline - os.time()) then
         LogDebug("[MoLib] MateriaExtraction: could not open the extraction window")
         return false
@@ -5857,6 +5888,11 @@ function DoAR(doAutoRetainers, timeout)
 
     if not position or not MoveTo(position.X, position.Y, position.Z, range, false, math.min(120, deadline - os.time())) then
         LogDebug("[MoLib] DoAR: could not reach the summoning bell")
+        return finish(false)
+    end
+
+    if not IsPlayerAvailable() and not WaitForPlayer(math.min(2, deadline - os.time())) then
+        LogDebug("[MoLib] DoAR: player unavailable at the summoning bell")
         return finish(false)
     end
 
