@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.1.4
+version: 1.1.5
 description: Forager - SiderealWhale - Unattended Sidereal Whale campaign (Ultima Thule, Limne 3-b)
 plugin_dependencies:
 - AutoHook
@@ -72,6 +72,7 @@ Finished       = false
 Moving         = false
 TravelStarted  = false
 HookStarted    = false
+HookWasEnabled = false
 PresetChanged  = false
 PreviousPreset = nil
 NamedPresets   = {}
@@ -245,6 +246,13 @@ function StopFishing()
     end
 end
 
+function RestoreAutoHook()
+    if HookWasEnabled then
+        HookWasEnabled = false
+        SetAutoHookState(true)
+    end
+end
+
 function OnCleanup()
     StopMoving()
 
@@ -257,6 +265,7 @@ function OnCleanup()
     end
 
     StopFishing()
+    RestoreAutoHook()
 end
 
 -------------------
@@ -289,6 +298,16 @@ function ValidateSpots()
     return true
 end
 
+function ReleaseAutoHook()
+    if AutoHookIsEnabled() ~= true then
+        return
+    end
+
+    HookWasEnabled = true
+    SetAutoHookState(false)
+    WaitUntil(function() return AutoHookIsEnabled() == false end, JobTimeout, PollSeconds)
+end
+
 function PrepareSiderealWhale()
     local missingTravel   = type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function"
     local missingAutoHook = type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookGetPresetNames) ~= "function"
@@ -303,6 +322,8 @@ function PrepareSiderealWhale()
         LogInfo(string.format("%s Finish any duty, queue, gathering or travel before starting SiderealWhale..!!", LogPrefix))
         return false
     end
+
+    ReleaseAutoHook()
 
     if AutoHookIsEnabled() ~= false then
         Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)

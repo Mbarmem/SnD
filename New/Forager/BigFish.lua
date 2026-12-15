@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.8
+version: 1.3.9
 description: BigFish - Fish Dawntrail and Endwalker windows using AutoHook presets.
 plugin_dependencies:
 - AutoHook
@@ -116,6 +116,7 @@ IdleRetryAt          = nil
 Moving               = false
 TravelStarted        = false
 HookStarted          = false
+HookWasEnabled       = false
 FishingStarted       = false
 CatchDetected        = false
 WindowClosedAt       = nil
@@ -1027,6 +1028,13 @@ function StopFishing()
     end
 end
 
+function RestoreAutoHook()
+    if HookWasEnabled then
+        HookWasEnabled = false
+        SetAutoHookState(true)
+    end
+end
+
 function OnCleanup()
     StopMoving()
 
@@ -1039,6 +1047,7 @@ function OnCleanup()
     end
 
     StopFishing()
+    RestoreAutoHook()
 end
 
 -------------------
@@ -1047,6 +1056,16 @@ end
 
 function CanPrepareFishing()
     return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and not IsPlayerCasting() and not IsGathering() and not IsFishing() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning()
+end
+
+function ReleaseAutoHook()
+    if AutoHookIsEnabled() ~= true then
+        return
+    end
+
+    HookWasEnabled = true
+    SetAutoHookState(false)
+    WaitUntil(function() return AutoHookIsEnabled() == false end, JobTimeout, PollSeconds)
 end
 
 function PrepareBigFish()
@@ -1063,6 +1082,8 @@ function PrepareBigFish()
         LogInfo(string.format("%s Finish any duty, queue, gathering or travel before starting BigFish..!!", LogPrefix))
         return false
     end
+
+    ReleaseAutoHook()
 
     if AutoHookIsEnabled() ~= false then
         Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)

@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.5
+version: 2.1.6
 description: Forager - Script for Fishing Gatherer Scrips
 plugin_dependencies:
 - AutoHook
@@ -112,6 +112,7 @@ GathererScripId   = nil ---@type integer
 PreviousPreset    = nil ---@type string?
 PresetChanged     = false
 HookStarted       = false
+HookWasEnabled    = false
 FishingStarted    = false
 Moving            = false
 SpotRetryNotified = false
@@ -153,7 +154,7 @@ ScripOvercapLimit     = 3800
 --    Fishing    --
 -------------------
 
-BellRange    = 3
+BellRange    = 5
 BaitId       = 29717
 DarkMatterId = 33916
 AmissText    = "The fish sense something amiss. Perhaps it is time to try another location."
@@ -354,9 +355,17 @@ function CloseBell()
     end
 end
 
+function RestoreAutoHook()
+    if HookWasEnabled then
+        HookWasEnabled = false
+        SetAutoHookState(true)
+    end
+end
+
 function OnCleanup()
     StopMoving()
     StopFishing()
+    RestoreAutoHook()
     CloseShop()
     CloseBell()
 
@@ -368,6 +377,16 @@ end
 -------------------
 --    Prepare    --
 -------------------
+
+function ReleaseAutoHook()
+    if AutoHookIsEnabled() ~= true then
+        return
+    end
+
+    HookWasEnabled = true
+    SetAutoHookState(false)
+    WaitUntil(function() return AutoHookIsEnabled() == false end, JobTimeout, PollSeconds)
+end
 
 function PrepareSettings()
     for _, fish in ipairs(FishTable) do
@@ -1234,7 +1253,13 @@ function RunCycle()
 end
 
 function RunFishingScrips()
-    if not PrepareSettings() or not CanStartFishing() then
+    if not PrepareSettings() then
+        return false
+    end
+
+    ReleaseAutoHook()
+
+    if not CanStartFishing() then
         return false
     end
 
