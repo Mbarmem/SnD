@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.4.2
+version: 2.4.3
 description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -102,7 +102,6 @@ PollSeconds      = 1
 
 TravelAttempts  = 3
 KhloeRange      = 3
-InvalidEntityId = 0xE0000000
 SupportLevelGap = 20
 TrialTypes      = { [0] = true, [7] = true }
 RaidTypes       = { [4] = true, [9] = true }
@@ -510,7 +509,7 @@ function PrepareJournal()
 
     local npc = Entity and Entity.GetEntityByName(Khloe.Name)
     local id  = npc and npc.EntityId
-    if not npc or npc.Name ~= Khloe.Name or type(id) ~= "number" or id <= 0 or id == InvalidEntityId or not IsInZone(Idyllshire) then
+    if not npc or npc.Name ~= Khloe.Name or type(id) ~= "number" or id <= 0 or not IsInZone(Idyllshire) then
         Echo(string.format("Could not identify Khloe in Idyllshire..!!"), LogPrefix)
         LogInfo(string.format("%s Could not identify Khloe in Idyllshire..!!", LogPrefix))
         return false
@@ -692,7 +691,7 @@ function HasCredit(index)
 end
 
 function IsTrialTarget(target)
-    return target and target.EntityId and target.EntityId ~= 0 and target.EntityId ~= InvalidEntityId and target.IsHostile and target.IsTargetable and (target.CurrentHp or 0) > 0
+    return target and target.EntityId and target.EntityId ~= 0 and target.IsHostile and target.IsTargetable and (target.CurrentHp or 0) > 0
 end
 
 function GetApproachPoint(position, goal, ratio)
