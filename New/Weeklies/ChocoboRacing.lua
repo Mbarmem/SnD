@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Chocobo Racing - A barebones script for weeklies
 plugin_dependencies:
 - SkipCutscene
@@ -186,10 +186,6 @@ function DutyFinder()
         local elapsed = os.time() - startTime
         if state == "Accepted" or state == "InContent" or IsBetweenAreas() or IsBoundByDuty() then
             QueueRequested = false
-        elseif QueueRequested and state == "Unavailable" then
-            Echo(string.format("Lost the queue status. Check Duty Finder..!!"), LogPrefix)
-            LogInfo(string.format("%s Lost the queue status. Check Duty Finder..!!", LogPrefix))
-            return false
         elseif QueueRequested and state == "None" and (observed or elapsed >= SubmitTimeout) then
             QueueRequested = false
             Echo(string.format("The Chocobo Racing queue ended before entry..!!"), LogPrefix)
@@ -254,7 +250,7 @@ function PlayRace()
         HoldingA = true
         Execute("/hold A")
         local holdUntil = os.time() + HoldSeconds
-        while CanSendRaceInput() and os.time() <= holdUntil do
+        while CanSendRaceInput() and os.time() < holdUntil do
             Wait(PollSeconds)
         end
         ReleaseA()
