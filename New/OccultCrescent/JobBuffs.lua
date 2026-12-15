@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Occult Crescent - Apply Inquiring Mind near a Knowledge Crystal and restore the original phantom job.
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -233,18 +233,38 @@ function OpenJobList()
             return false
         end
 
-        JobWindowOpened = true
-        Execute("/callback MKDInfo true 1 0")
-        if not WaitForAddon("MKDSupportJob", MenuTimeout) then
-            return false
+        local deadline = os.time() + MenuTimeout
+        while not IsAddonReady("MKDSupportJob") do
+            if os.time() >= deadline or not CanUseCrystal() or IsMounted() then
+                return false
+            end
+
+            if IsAddonReady("MKDInfo") then
+                JobWindowOpened = true
+                Execute("/callback MKDInfo true 1 0")
+            end
+
+            Wait(ActionDelay)
         end
     elseif not JobWindowOpened then
         return false
     end
 
-    JobListOpened = true
-    Execute("/callback MKDSupportJob true 0 0 0")
-    return WaitForAddon("MKDSupportJobList", MenuTimeout)
+    local deadline = os.time() + MenuTimeout
+    while not IsAddonReady("MKDSupportJobList") do
+        if os.time() >= deadline or not JobWindowOpened or not CanUseCrystal() or IsMounted() then
+            return false
+        end
+
+        if IsAddonReady("MKDSupportJob") then
+            JobListOpened = true
+            Execute("/callback MKDSupportJob true 0 0 0")
+        end
+
+        Wait(ActionDelay)
+    end
+
+    return JobListOpened
 end
 
 function WaitForJob(jobName, deadline)
@@ -278,10 +298,16 @@ function ChangeSupportJob(fromJob, toJob)
         RestorePending = false
     end
 
-    if UseSimpleTweaksCommand then
-        Execute(string.format("%s %d", JobChangeCommand, Jobs[toJob].id))
-    else
-        Execute(string.format("/callback MKDSupportJobList true 0 %d", Jobs[toJob].id))
+    while os.time() < deadline and CanUseCrystal() and not IsMounted() and GetCurrentJobName() == fromJob do
+        if UseSimpleTweaksCommand then
+            Execute(string.format("%s %d", JobChangeCommand, Jobs[toJob].id))
+        elseif JobListOpened and IsAddonReady("MKDSupportJobList") then
+            Execute(string.format("/callback MKDSupportJobList true 0 %d", Jobs[toJob].id))
+        else
+            break
+        end
+
+        Wait(ActionDelay)
     end
 
     if not WaitForJob(toJob, deadline) then
