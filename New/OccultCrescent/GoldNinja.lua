@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: Occult Crescent - Request Dokumori and Phantom Actions I to III on Ninja, then assist until combat ends
 plugin_dependencies:
 - BossModReborn
@@ -89,8 +89,9 @@ end
 --    Prepare    --
 -------------------
 
-function CanAct()
-    return IsPlayerAvailable() and Player.Entity and Player.Job and not IsDead() and not IsBetweenAreas() and IsInZone(StartZone) and not IsOccupiedInCutScene() and IsOnJob("Ninja")
+function CanAct(assisting)
+    local active = assisting and Player and Player.Available
+    return (IsPlayerAvailable() or active) and Player.Entity and Player.Job and not IsDead() and not IsBetweenAreas() and IsInZone(StartZone) and not IsOccupiedInCutScene() and IsOnJob("Ninja")
 end
 
 function PrepareGoldNinja()
@@ -228,7 +229,7 @@ function AssistCombat()
         return false
     end
 
-    if not CanAct() then
+    if not CanAct(true) then
         Echo(string.format("Player unavailable or zone changed while starting combat assistance..!!"), LogPrefix)
         LogInfo(string.format("%s Player unavailable or zone changed while starting combat assistance..!!", LogPrefix))
         return false
@@ -244,8 +245,8 @@ function AssistCombat()
         return false
     end
 
-    local finished = WaitUntil(function() return not CanAct() or not IsInCombat() end, CombatTimeout, PollDelay)
-    if not finished or not CanAct() or IsInCombat() then
+    local finished = WaitUntil(function() return not CanAct(true) or not IsInCombat() end, CombatTimeout, PollDelay)
+    if not finished or not CanAct(true) or IsInCombat() then
         Echo(string.format("Could not confirm the end of combat..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm the end of combat..!!", LogPrefix))
         return false
