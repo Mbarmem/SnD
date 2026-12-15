@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Artisan - Script for Crafting & Turning In
 plugin_dependencies:
 - Artisan
@@ -453,6 +453,10 @@ end
 function OnCleanup()
     StopCrafting()
     CloseShop()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
