@@ -5292,7 +5292,7 @@ function RunMacroAndWait(macroName, opts)
             end
 
             Wait(pollInterval)
-        elseif (tracked and state ~= "Ready") or (changed and terminal) then
+        elseif (tracked and state ~= "Ready") or (changed and terminal and os.time() - startTime >= startTimeout) then
             if state == "Completed" then
                 LogDebug(string.format("[MoLib] RunMacroAndWait: %s completed", macroName))
                 return true, state
