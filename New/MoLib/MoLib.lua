@@ -2980,11 +2980,7 @@ function WaitForZoneChange(timeout)
     return true
 end
 
---============================= MOVE =============================--
-
---============--
---    Move    --
---============--
+--------------------------------------------------------------------
 
 --- Waits for the player to stand still
 --- @param timeout number?     [optional] timeout in seconds (default 2), nonpositive values do not wait
@@ -3007,7 +3003,11 @@ function WaitForStandstill(timeout)
     return false
 end
 
---------------------------------------------------------------------
+--============================= MOVE =============================--
+
+--============--
+--    Move    --
+--============--
 
 --- Moves with vnavmesh under one deadline for pathfinding, movement, one rebuild and arrival
 --- After movement, polls every 0.1 seconds for up to 2 seconds within the deadline for the player to stand still
