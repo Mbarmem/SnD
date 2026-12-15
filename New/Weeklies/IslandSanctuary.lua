@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Island Sanctuary - Visit the workshop, granary, pasture, garden, Furball and exporter
 plugin_dependencies:
 - Lifestream
@@ -65,7 +65,6 @@ WaitPlugins     = { "TextAdvance", "Lifestream", "visland", "vnavmesh" }
 IslandCommand   = "Island"
 TravelAttempts  = 3
 TargetAttempts  = 20
-InvalidEntityId = 0xE0000000
 MountRange      = 20
 InteractRange   = 5
 MoveRange       = 1
@@ -496,7 +495,7 @@ function StartVisit(npc)
         entity = Entity.GetEntityByName(npc.name)
         return entity ~= nil or not OnIsland()
     end, MenuTimeout, PollDelay)
-    if not found or not entity or entity.Name ~= npc.name or not entity.EntityId or entity.EntityId == 0 or entity.EntityId == InvalidEntityId or not ReadyOnIsland() then
+    if not found or not entity or entity.Name ~= npc.name or not entity.EntityId or entity.EntityId == 0 or not ReadyOnIsland() then
         Echo(string.format("Could not identify %s safely..!!", npc.name), LogPrefix)
         LogInfo(string.format("%s Could not identify %s safely..!!", LogPrefix, npc.name))
         return false
