@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Poetics Dump - Buy Unidentifiable Ore and exchange it for Grade 3 Thanalan Topsoil in Idyllshire.
 plugin_dependencies:
 - Lifestream
@@ -127,6 +127,10 @@ function OnCleanup()
     if TextAdvanceStarted then
         TextAdvanceStarted = false
         Execute("/at n")
+    end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
     end
 end
 
@@ -273,7 +277,13 @@ function OpenShop(shop)
     end
 
     local deadline = os.time() + ShopTimeout
+    local retryAt  = os.time() + ActionDelay
     while not IsAddonReady(shop.addon) and not IsAddonReady("SelectIconString") and os.time() < deadline do
+        if os.time() >= retryAt and AtShops() and CanStart() and IsPlayerAvailable() and HasTarget(shop.name, false) then
+            Interact(shop.name)
+            retryAt = os.time() + ActionDelay
+        end
+
         Wait(PollSeconds)
     end
 
