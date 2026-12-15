@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.4
+version: 3.1.5
 description: Triple Triad - Play regular or tournament matches in the Battle Hall
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -427,6 +427,7 @@ function VisitRecordkeeper()
     local talked    = false
     local selected  = false
     local confirmed = false
+    local claimed   = false
     local ranking   = false
     local idleSince = nil
     local deadline  = os.time() + MenuTimeout
@@ -442,6 +443,9 @@ function VisitRecordkeeper()
                 confirmed = true
                 Execute("/callback SelectYesno true 0")
                 DialogueTarget.prompt = false
+            elseif not selected and not claimed and ranking then
+                claimed = true
+                Execute("/callback SelectYesno true 0")
             end
         elseif IsAddonReady("Talk") then
             talked    = true
