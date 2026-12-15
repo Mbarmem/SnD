@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.3
+version: 1.3.4
 description: Crucible - Boards 1 to 5 through CaZo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -168,16 +168,14 @@ end
 ------------------
 
 function ConfigureCaZo()
+    local mode     = (Difficulty == "Leave as it is") and "LeaveAsItIs" or (Difficulty:gsub(" ", ""))
     local settings = {
-        { "Runs",     Runs     },
-        { "Team",     Team     },
-        { "Rotation", Rotation },
-        { "DodgeAi",  DodgeAi  },
+        { "Runs",         Runs     },
+        { "Team",         Team     },
+        { "CrucibleMode", mode     },
+        { "Rotation",     Rotation },
+        { "DodgeAi",      DodgeAi  },
     }
-
-    if Difficulty ~= "Leave as it is" then
-        table.insert(settings, 3, { "CrucibleMode", (Difficulty:gsub(" ", "")) })
-    end
 
     for _, setting in ipairs(settings) do
         if not CaZoConfig(setting[1], setting[2]) then

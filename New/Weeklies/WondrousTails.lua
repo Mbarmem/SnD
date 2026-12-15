@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.4.5
+version: 2.4.6
 description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -796,7 +796,7 @@ function CheckTrial(trial, index)
 
     local now     = os.time()
     trial.readyAt = trial.readyAt or now
-    if now - trial.readyAt >= EngageTimeout then
+    if GetPartyCount() <= 1 and now - trial.readyAt >= EngageTimeout then
         return "Combat did not start"
     end
 

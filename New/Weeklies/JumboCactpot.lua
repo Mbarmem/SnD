@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.1
+version: 2.2.2
 description: Jumbo Cactpot - Claim prizes and buy weekly tickets with Saucy
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -349,9 +349,19 @@ function ClaimPrize()
 
     local deadline = os.time() + TicketTimeout
     local idleAt   = nil
+    local listAt   = nil
     while InSaucer() and os.time() < deadline do
         if BrokerStarted and (PrizeSeen or NoPrize) then
             return true
+        end
+
+        if not IsAddonReady("LotteryWeeklyRewardList") then
+            listAt = nil
+        elseif not listAt then
+            listAt = os.time()
+        elseif os.time() - listAt >= RewardDelay then
+            Execute("/callback LotteryWeeklyRewardList true -1")
+            listAt = nil
         end
 
         if (PrizeSeen or NoPrize) and not DialogueOpen() and IsPlayerAvailable() then
