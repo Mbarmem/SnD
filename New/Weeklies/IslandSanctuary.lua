@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Island Sanctuary - Visit the workshop, granary, pasture, garden, Furball and exporter
 plugin_dependencies:
 - Lifestream
@@ -54,6 +54,7 @@ RouteTimeout      = 120
 RouteStopTimeout  = 10
 MenuTimeout       = 15
 MenuDelay         = 1
+RetryDelay        = 4
 PollDelay         = 0.2
 
 ---------------
@@ -225,7 +226,9 @@ function ReleaseNpc()
             if addon then
                 Execute(string.format("/callback %s true -1", addon))
 
-                if not WaitUntil(function() return not NpcSelected() or not IsAddonReady(addon) end, math.max(0, deadline - os.time()), PollDelay) then
+                if ActiveNpc == Locations.sanctuary.workshop then
+                    Wait(MenuDelay)
+                elseif not WaitUntil(function() return not NpcSelected() or not IsAddonReady(addon) end, math.max(0, deadline - os.time()), PollDelay) then
                     closed = false
                     break
                 end
@@ -315,6 +318,10 @@ function OnCleanup()
     end
 
     RestoreRun()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -526,6 +533,7 @@ end
 function VisitMenu(npc)
     local selected = false
     local deadline = os.time() + MenuTimeout
+    local retryAt  = os.time() + RetryDelay
     while os.time() < deadline and NpcSelected() and not IsAddonReady("SelectYesno") and not IsAddonReady("SelectIconString") do
         if npc.addonName and IsAddonReady(npc.addonName) then
             Wait(MenuDelay)
@@ -535,6 +543,16 @@ function VisitMenu(npc)
             end
 
             break
+        end
+
+        if MenuOpen() then
+            retryAt = nil
+        elseif retryAt and os.time() >= retryAt and ReadyOnIsland() then
+            if not InteractTarget(npc.name, TargetId, InteractRange) then
+                break
+            end
+
+            retryAt = os.time() + RetryDelay
         end
 
         if not selected and IsAddonReady("SelectString") then
