@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: MGP - Play Triple Triad in Fortemps Manor until stopped, optionally pausing for retainer ventures.
 plugin_dependencies:
 - Lifestream
@@ -99,7 +99,6 @@ end
 
 function CloseBell()
     if BellOpened and IsAddonReady("RetainerList") then
-        BellOpened = false
         Execute("/callback RetainerList true -1")
     end
 end
@@ -252,6 +251,12 @@ function Approach(name, range)
             return false
         end
         Wait(PollSeconds)
+    end
+
+    if not WaitForPlayer(StopTimeout) then
+        Echo(string.format("Could not settle near %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Could not settle near %s..!!", LogPrefix, name))
+        return false
     end
 
     return CanStartActivity()
