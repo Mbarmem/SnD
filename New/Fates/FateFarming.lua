@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.5
+version: 3.2.6
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -207,6 +207,10 @@ StepName                       = nil
 StopScript                     = false
 RunFailed                      = false
 DidFate                        = false
+ChocoboFailures                = 0
+ChocoboRetryAt                 = 0
+FoodRetryAt                    = 0
+PotionRetryAt                  = 0
 GemAnnouncementLock            = false
 DeathAnnouncementLock          = false
 DeathPromptLogged              = false
@@ -308,6 +312,9 @@ JobTimeout              = 10
 TeleportCooldown        = 5
 ContinuationTimeout     = 30
 ResummonChocoboTimeLeft = 180
+ChocoboAttempts         = 3
+ChocoboRetrySeconds     = 300
+SupplyRetrySeconds      = 15
 MinWait                 = 3
 MaxWait                 = 10
 PollSeconds             = 0.25
@@ -817,7 +824,7 @@ FatesData = {
                 { fateName = "Economic Peril",    npcName = "Jobb Guard" }
             },
             fatesWithContinuations = {
-                "Behind Anemone Lines"
+                { fateName = "Behind Anemone Lines", continuationIsBoss = false }
             },
             blacklistedFates = {}
         }
@@ -1061,7 +1068,7 @@ FatesData = {
                 { fateName = "Porting Is Such Sweet Sorrow", npcName = "Hoobigo Porter" }
             },
             fatesWithContinuations = {
-                "Stabbing Gutward"
+                { fateName = "Stabbing Gutward", continuationIsBoss = false }
             },
             blacklistedFates = {
                 "The Departed"
@@ -1085,7 +1092,7 @@ FatesData = {
                 { fateName = "That's Me and the Porter", npcName = "Pelupelu Peddler" },
             },
             fatesWithContinuations = {
-                "The Serpentlord Sires"
+                { fateName = "The Serpentlord Sires", continuationIsBoss = false }
             },
             specialFates = {
                 "The Serpentlord Seethes" -- Special boss FATE
@@ -2421,6 +2428,14 @@ function MiddleOfFateDismount()
         end
     else
         AttemptToTargetClosestFateEnemy()
+
+        if Svc.Targets.Target == nil and InActiveFate() and not PathIsRunning() and not PathfindInProgress() then
+            if Svc.Condition[CharacterCondition.mounted] then
+                DismountForFate()
+            else
+                State = CharacterState.doFate
+            end
+        end
     end
 end
 
@@ -2499,7 +2514,11 @@ function MoveToFate()
             end
 
             Wait(ActionDelay)
-            return
+
+            local npcPending = (CurrentFate.isOtherNpcFate or CurrentFate.isCollectionsFate) and not InActiveFate()
+            if Entity.Target or PathIsRunning() or PathfindInProgress() or (npcPending and DistanceToPosition(CurrentFate.position) <= FateArrivalRange) then
+                return
+            end
         end
     end
 
@@ -2679,6 +2698,18 @@ function SummonChocobo()
             Execute("/item Gysahl Greens")
             Wait(RetryDelay)
             Execute('/cac "' .. ChocoboStance .. ' stance"')
+
+            if GetBuddyTimeRemaining() > ResummonChocoboTimeLeft then
+                ChocoboFailures = 0
+            else
+                ChocoboFailures = ChocoboFailures + 1
+            end
+
+            if ChocoboFailures >= ChocoboAttempts then
+                ChocoboFailures = 0
+                ChocoboRetryAt  = os.time() + ChocoboRetrySeconds
+                LogInfo(string.format("%s Could not summon the chocobo. Trying again in %d seconds..!!", LogPrefix, ChocoboRetrySeconds))
+            end
         elseif ShouldAutoBuyGysahlGreens then
             State = CharacterState.autoBuyGysahlGreens
             return
@@ -2756,7 +2787,7 @@ function ApplyFatePreset(preset)
 end
 
 function UpdateFatePreset(progress)
-    if not AoesOn then
+    if not AoesOn and SettingText(RotationSingleTargetPreset) ~= "" then
         ApplyFatePreset(RotationSingleTargetPreset)
     elseif RotationHoldBuffPreset ~= "" and progress and progress >= PercentageToHoldBuff and progress < 100 then
         ApplyFatePreset(RotationHoldBuffPreset)
@@ -2848,6 +2879,7 @@ function TurnOnCombatMods(rotationMode)
         CombatModsOn = true
         AoesOn       = false
 
+        local applyPreset = false
         if RotationPlugin == "RSR" then
             RotationOwned = true
             if rotationMode == "manual" then
@@ -2869,13 +2901,8 @@ function TurnOnCombatMods(rotationMode)
                 LogDebug(string.format("%s Starting automatic rotation..!!", LogPrefix))
             end
         elseif RotationPlugin == "BMR" or RotationPlugin == "VBM" then
-            AoesOn = true
-            if State ~= CharacterState.doFate then
-                ApplyFatePreset(RotationAoePreset)
-                if RunFailed then
-                    return false
-                end
-            end
+            AoesOn      = true
+            applyPreset = State ~= CharacterState.doFate
         elseif RotationPlugin == "Wrath" then
             RotationOwned = true
             if not WrathComboSetRotation(WrathState, true, nil, ScriptName) then
@@ -2910,6 +2937,14 @@ function TurnOnCombatMods(rotationMode)
 
             if not BossModFollowSettings(FollowSettings, DodgingPlugin, true, FollowOutside, RotationPlugin ~= "VBM") then
                 return CombatChangeFailed()
+            end
+        end
+
+        -- Selecting a BossModReborn preset also starts its AI, so it has to come last.
+        if applyPreset then
+            ApplyFatePreset(RotationAoePreset)
+            if RunFailed then
+                return false
             end
         end
     end
@@ -2961,8 +2996,13 @@ function HandleUnexpectedCombat()
     end
 
     local nearestFate = Fates.GetNearestFate()
+    local candidate
     if IsFateActive(nearestFate) and nearestFate.InFate and nearestFate.Progress and nearestFate.Progress < 100 and nearestFate.Location and nearestFate.StartTimeEpoch and nearestFate.Duration then
-        CurrentFate = BuildFateTable(nearestFate)
+        candidate = BuildFateTable(nearestFate)
+    end
+
+    if candidate and not candidate.isBlacklistedFate and (candidate.isBonusFate or not BonusFatesOnly) then
+        CurrentFate = candidate
         State       = CharacterState.doFate
         return
     elseif not Svc.Condition[CharacterCondition.inCombat] then
@@ -3250,7 +3290,7 @@ function Ready()
         return
     end
 
-    if ShouldSummonChocobo and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft and (GetItemCount(GysahlGreensId) > 0 or (not shouldWaitForBonusBuff and ShouldAutoBuyGysahlGreens)) then
+    if ShouldSummonChocobo and os.time() >= ChocoboRetryAt and GetBuddyTimeRemaining() <= ResummonChocoboTimeLeft and (GetItemCount(GysahlGreensId) > 0 or (not shouldWaitForBonusBuff and ShouldAutoBuyGysahlGreens)) then
         State = CharacterState.summonChocobo
         return
     end
@@ -3262,11 +3302,14 @@ function Ready()
 
     if NextFate == nil then
         if EnableChangeInstance and GetZoneInstance() > 0 and not shouldWaitForBonusBuff then
-            State = CharacterState.changingInstances
+            if WaitingForFateRewards == nil then
+                State = CharacterState.changingInstances
+            end
+
             return
         end
 
-        if CompanionScriptMode then
+        if CompanionScriptMode and not shouldWaitForBonusBuff then
             if WaitingForFateRewards == nil then
                 StopScript = true
             else
@@ -3289,7 +3332,7 @@ function Ready()
         return
     end
 
-    if CompanionScriptMode and DidFate then
+    if CompanionScriptMode and DidFate and not shouldWaitForBonusBuff then
         if WaitingForFateRewards == nil then
             StopScript = true
         else
@@ -3581,6 +3624,11 @@ function RepairFateGear()
         end
 
         if not Repair(RemainingDurabilityToRepair, LoadTimeout) then
+            if IsDead() then
+                State = CharacterState.dead
+                return
+            end
+
             Echo(string.format("Could not confirm gear repairs..!!"), LogPrefix)
             LogInfo(string.format("%s Could not confirm gear repairs..!!", LogPrefix))
             RunFailed  = true
@@ -3617,7 +3665,12 @@ function ExtractMateria()
         return
     end
 
-    if not MateriaExtraction(true, LoadTimeout) then
+    if not MateriaExtraction(true, LoadTimeout, 1) then
+        if IsDead() then
+            State = CharacterState.dead
+            return
+        end
+
         Echo(string.format("Could not confirm materia extraction..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm materia extraction..!!", LogPrefix))
         RunFailed  = true
@@ -3634,14 +3687,16 @@ end
 
 function FoodCheck()
     local name = SettingText(Food)
-    if name ~= "" and not HasStatusId(FoodStatusId) then
+    if name ~= "" and os.time() >= FoodRetryAt and not HasStatusId(FoodStatusId) then
+        FoodRetryAt = os.time() + SupplyRetrySeconds
         Execute(string.format("/item %s", name))
     end
 end
 
 function PotionCheck()
     local name = SettingText(Potion)
-    if name ~= "" and not HasStatusId(PotionStatusId) then
+    if name ~= "" and os.time() >= PotionRetryAt and not HasStatusId(PotionStatusId) then
+        PotionRetryAt = os.time() + SupplyRetrySeconds
         Execute(string.format("/item %s", name))
     end
 end
@@ -3846,6 +3901,10 @@ function RunFateFarming()
             local state = WaitingForFateRewards.fateObject and WaitingForFateRewards.fateObject.State or nil
             if not state or state == FateState.None or state == FateState.Ended or state == FateState.Failed then
                 LogDebug(string.format("%s Finished waiting for rewards from FATE %s..!!", LogPrefix, WaitingForFateRewards.fateId))
+                if state == FateState.Ended and not WaitingForFateRewards.hasContinuation then
+                    DidFate = true
+                end
+
                 WaitingForFateRewards = nil
             else
                 LogDebug(string.format("%s Waiting for rewards from FATE %s..!!", LogPrefix, WaitingForFateRewards.fateId))

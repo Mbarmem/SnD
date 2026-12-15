@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Multi Zone Farming - Secondary script for FateFarming
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -162,6 +162,10 @@ end
 --    Move    --
 ----------------
 
+function OutOfCombat()
+    return not IsInCombat()
+end
+
 function WaitForFarmingZone()
     local deadline = os.time() + LoadTimeout
 
@@ -203,7 +207,11 @@ function PrepareFarmingZone(zone)
         return false
     end
 
-    return TravelWithRetry(aetheryteName, zone.zoneId, LogPrefix)
+    if not TravelWithRetry(aetheryteName, zone.zoneId, LogPrefix, { canContinue = OutOfCombat }) then
+        LogInfo(string.format("%s Combat interrupted travel to %s. Running %s to clear it..!!", LogPrefix, zone.zoneName, FateMacro))
+    end
+
+    return true
 end
 
 ----------------------
@@ -269,12 +277,13 @@ function RunMultiZoneFarming()
             return false
         end
 
+        local inZone           = IsInZone(zone.zoneId)
         local success, changed = RunFateMacro(zone)
         if not success then
             return false
         end
 
-        if not changed then
+        if inZone and not changed then
             index = (index % #ZonesToFarm) + 1
         end
     end

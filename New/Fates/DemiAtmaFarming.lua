@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Occult Demiatma Farming - Secondary script for FateFarming
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -173,6 +173,10 @@ end
 --    Move    --
 ----------------
 
+function OutOfCombat()
+    return not IsInCombat()
+end
+
 function WaitForAtmaZone()
     local deadline = os.time() + LoadTimeout
 
@@ -214,7 +218,11 @@ function PrepareAtmaZone(atma)
         return false
     end
 
-    return TravelWithRetry(aetheryteName, atma.zoneId, LogPrefix)
+    if not TravelWithRetry(aetheryteName, atma.zoneId, LogPrefix, { canContinue = OutOfCombat }) then
+        LogInfo(string.format("%s Combat interrupted travel to %s. Running %s to clear it..!!", LogPrefix, atma.zoneName, FateMacro))
+    end
+
+    return true
 end
 
 ----------------------
@@ -290,14 +298,15 @@ function RunDemiAtmaFarming()
             return false
         end
 
+        local inZone          = IsInZone(atma.zoneId)
         local success, gained = RunFateMacro(atma)
         if not success then
             return false
         end
 
         if gained then
-            gainedOnPass = true
-        else
+            gainedOnPass = gainedOnPass or inZone
+        elseif inZone then
             index = index + 1
         end
 

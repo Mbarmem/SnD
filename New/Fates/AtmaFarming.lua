@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Atma Farming - Secondary script for FateFarming
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -168,6 +168,10 @@ end
 --    Move    --
 ----------------
 
+function OutOfCombat()
+    return not IsInCombat()
+end
+
 function WaitForAtmaZone()
     local deadline = os.time() + LoadTimeout
 
@@ -209,7 +213,11 @@ function PrepareAtmaZone(atma)
         return false
     end
 
-    return TravelWithRetry(aetheryteName, atma.zoneId, LogPrefix)
+    if not TravelWithRetry(aetheryteName, atma.zoneId, LogPrefix, { canContinue = OutOfCombat }) then
+        LogInfo(string.format("%s Combat interrupted travel to %s. Running %s to clear it..!!", LogPrefix, atma.zoneName, FateMacro))
+    end
+
+    return true
 end
 
 ----------------------
@@ -224,6 +232,7 @@ function RunFateMacro(atma)
 
     LogInfo(string.format("%s Starting macro -> %s in %s for %s..!!", LogPrefix, FateMacro, atma.zoneName, atma.itemName))
     local startTime = os.time()
+    local inZone    = IsInZone(atma.zoneId)
     CurrentMacro = FateMacro
 
     local success, outcome = RunMacroAndWait(FateMacro, { runTimeout = (RunTimeoutMinutes > 0) and RunTimeoutMinutes * 60 or nil })
@@ -242,7 +251,7 @@ function RunFateMacro(atma)
     end
 
     Wait(RewardSeconds)
-    if elapsed < ShortRunSeconds and GetItemCount(atma.itemId) <= countBefore then
+    if inZone and elapsed < ShortRunSeconds and GetItemCount(atma.itemId) <= countBefore then
         LogDebug(string.format("%s No qualifying FATE or no %s drop in %s. Retrying in %d seconds..!!", LogPrefix, atma.itemName, atma.zoneName, RetrySeconds))
         Wait(RetrySeconds)
     end
