@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.4
+version: 2.2.5
 description: Cosmic Exploration - Hunt red alerts with ICE
 plugin_dependencies:
 - Artisan
@@ -64,6 +64,7 @@ IceState        = { started = false }
 -------------------
 
 MenuTimeout        = 10
+DialogueTimeout    = 20
 WindowTimeout      = 5
 DefaultZoneWait    = 180
 MinimumZoneWait    = 10
@@ -199,6 +200,10 @@ end
 function OnCleanup()
     StopOwnedIce()
     CloseTravelMenu()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -305,8 +310,9 @@ function OpenCruisingwayMenu(target)
 
     Wait(PostInteractDelay)
 
-    local deadline = os.time() + MenuTimeout
+    local deadline = os.time() + DialogueTimeout
     local selected = false
+    local talked   = false
     while os.time() < deadline do
         if IsAddonReady("SelectYesno") then
             break
@@ -316,7 +322,13 @@ function OpenCruisingwayMenu(target)
             selected = true
             Execute(string.format("/callback SelectString true %d", TravelOption))
             Wait(CallbackDelay)
+            deadline = os.time() + WindowTimeout + MenuTimeout
         elseif IsAddonReady("Talk") then
+            if not talked and not selected then
+                talked   = true
+                deadline = os.time() + DialogueTimeout
+            end
+
             Execute("/callback Talk true 0")
             Wait(TalkAdvanceDelay)
         else
