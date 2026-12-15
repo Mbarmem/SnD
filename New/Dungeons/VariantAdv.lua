@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -440,7 +440,7 @@ function Approach(name, range, timeout)
     local target   = Entity.Target
     local id       = target and target.EntityId
     local position = target and target.Position
-    if type(id) ~= "number" or id <= 0 or id == 0xE0000000 or target.Name ~= name or not position or type(position.X) ~= "number" or type(position.Y) ~= "number" or type(position.Z) ~= "number" or not InMerchantDuty() or not MovementIdle() then
+    if type(id) ~= "number" or id <= 0 or target.Name ~= name or not position or type(position.X) ~= "number" or type(position.Y) ~= "number" or type(position.Z) ~= "number" or not InMerchantDuty() or not MovementIdle() then
         return nil
     end
 
@@ -449,21 +449,21 @@ function Approach(name, range, timeout)
         return nil
     end
 
-    if not InMerchantDuty() or not HasTarget(name, false, id) then
+    if not InMerchantDuty() or not HasTarget(name, false, id, position) then
         return nil
     end
 
-    return id
+    return id, position
 end
 
 function UseObject(name, timeout)
-    local id = Approach(name, InteractionRange, timeout)
+    local id, position = Approach(name, InteractionRange, timeout)
     if not id then
         return false
     end
 
     Wait(ActionDelay)
-    return InMerchantDuty() and not StateTimedOut(timeout) and MovementIdle() and IsPlayerAvailable() and InteractTarget(name, id, InteractionRange)
+    return InMerchantDuty() and not StateTimedOut(timeout) and MovementIdle() and IsPlayerAvailable() and InteractTarget(name, id, InteractionRange, position)
 end
 
 ----------------
