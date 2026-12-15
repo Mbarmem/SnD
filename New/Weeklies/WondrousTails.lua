@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.4.3
+version: 2.4.4
 description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -188,8 +188,8 @@ WondrousTailsDuties = {
         { instanceId = 20049, dutyId = 720, dutyName = "Trials (Lv. 70-100)", minLevel = 70 }  -- Emanation
     },
     [9] = { -- normal raids
-        { dutyName = "Normal Raids (Lv. 50-60)", dutyId = 241, minLevel = 50 },
-        { dutyName = "Normal Raids (Lv. 70-80)", dutyId = 693, minLevel = 70 },
+        { dutyName = "Normal Raids (Lv. 50-60)",  dutyId = 241, minLevel = 50 },
+        { dutyName = "Normal Raids (Lv. 70-100)", dutyId = 693, minLevel = 70 },
     },
 }
 
@@ -263,13 +263,17 @@ end
 
 function ReleaseKhloe()
     local session = KhloeSession
+    if session and session.interacted and IsAddonReady("Talk") then
+        local deadline = os.time() + CleanupTimeout
+        while os.time() < deadline and not IsBetweenAreas() and IsInZone(Idyllshire) and HasTarget(Khloe.Name, false, session.id) and IsAddonReady("Talk") and not IsAddonReady("SelectYesno") do
+            Execute("/callback Talk true 0")
+            Wait(PollSeconds)
+        end
+    end
+
     if session and not IsBetweenAreas() and IsInZone(Idyllshire) and HasTarget(Khloe.Name, false, session.id) then
-        if session.interacted and not IsAddonReady("SelectYesno") then
-            if IsAddonReady("SelectString") then
-                Execute("/callback SelectString true -1")
-            elseif IsAddonReady("Talk") then
-                Execute("/callback Talk true 0")
-            end
+        if session.interacted and not IsAddonReady("SelectYesno") and IsAddonReady("SelectString") then
+            Execute("/callback SelectString true -1")
         end
 
         if session.owned and HasTarget(Khloe.Name, false, session.id) then
@@ -346,6 +350,10 @@ function OnCleanup()
             Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
             LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
         end
+    end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
     end
 end
 
