@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.0
+version: 2.2.1
 description: Dailies Macro - Toggle Dailies and start the chainer on enable with 12 allowances
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -43,6 +43,7 @@ PendingCollection = nil
 
 ReadTimeout  = 10
 CloseTimeout = 5
+CloseDelay   = 1
 PollDelay    = 0.2
 LaunchDelay  = 5
 
@@ -91,15 +92,15 @@ function CloseTimers()
         return true
     end
 
-    local requested = false
-    local closed    = WaitUntil(function()
+    local retryAt = 0
+    local closed  = WaitUntil(function()
         local timers = Addons.GetAddon("ContentsInfo")
         if not timers or not timers.Exists then
             return true
         end
 
-        if not requested and IsAddonReady("ContentsInfo") then
-            requested = true
+        if os.time() >= retryAt and IsAddonReady("ContentsInfo") then
+            retryAt = os.time() + CloseDelay
             Execute("/callback ContentsInfo true -1")
         end
 
