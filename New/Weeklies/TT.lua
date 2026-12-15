@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.5
+version: 3.1.6
 description: Triple Triad - Play regular or tournament matches in the Battle Hall
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -70,6 +70,8 @@ LoadTimeout     = 90
 QueueTimeout    = 60
 MenuTimeout     = 30
 StartTimeout    = 30
+ChallengeDelay  = 4
+ChallengeTries  = 3
 IdleTimeout     = 15
 MatchSeconds    = 120
 MinimumTimeout  = 1800
@@ -121,6 +123,7 @@ SaucerZone        = 144
 Recordkeeper    = "Tournament Recordkeeper"
 TournamentNpc   = "Flichoirel the Lordling"
 RegularNpc      = "Nell Half-full"
+PrizePrompt     = "Accept your prize?"
 
 -------------------
 --    Plugins    --
@@ -209,21 +212,30 @@ function HasNpcDialogue()
 end
 
 function ReleaseNpc()
-    if HasNpcDialogue() and IsAddonReady("Talk") then
-        Execute("/callback Talk true 0")
-        Wait(PollDelay)
-    end
+    local deadline = os.time() + MenuTimeout
+    while HasNpcDialogue() and os.time() < deadline do
+        if IsAddonReady("SelectYesno") then
+            if DialogueTarget.prompt or (DialogueTarget.ranking and GetNodeText("SelectYesno", 15) == PrizePrompt) then
+                Execute("/callback SelectYesno true 1")
+            end
 
-    if HasNpcDialogue() then
-        if IsAddonReady("SelectYesno") and DialogueTarget.prompt then
-            Execute("/callback SelectYesno true 1")
+            break
+        elseif IsAddonReady("Talk") then
+            Execute("/callback Talk true 0")
         elseif IsAddonReady("TripleTriadRanking") and DialogueTarget.name == Recordkeeper then
+            DialogueTarget.ranking = true
             Execute("/callback TripleTriadRanking true -1")
         elseif IsAddonReady("SelectIconString") and DialogueTarget.name ~= Recordkeeper then
             Execute("/callback SelectIconString true -1")
+            break
         elseif IsAddonReady("SelectString") then
             Execute("/callback SelectString true -1")
+            break
+        else
+            break
         end
+
+        Wait(MenuDelay)
     end
 
     DialogueTarget = nil
@@ -248,6 +260,10 @@ function OnCleanup()
             Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
             LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
         end
+    end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
     end
 end
 
@@ -444,7 +460,8 @@ function VisitRecordkeeper()
                 Execute("/callback SelectYesno true 0")
                 DialogueTarget.prompt = false
             elseif not selected and not claimed and ranking then
-                claimed = true
+                claimed                = true
+                DialogueTarget.ranking = false
                 Execute("/callback SelectYesno true 0")
             end
         elseif IsAddonReady("Talk") then
@@ -454,7 +471,8 @@ function VisitRecordkeeper()
         elseif IsAddonReady("TripleTriadRanking") then
             idleSince = nil
             Execute(PlayTournament and not ranking and "/callback TripleTriadRanking true -2" or "/callback TripleTriadRanking true -1")
-            ranking = true
+            ranking                = true
+            DialogueTarget.ranking = not claimed
         elseif IsAddonReady("SelectString") then
             idleSince = nil
 
@@ -520,10 +538,22 @@ function PlayMatchesAgainst(name, matches, option)
     local deadline  = os.time() + math.max(MinimumTimeout, matches * MatchSeconds)
     local idleUntil = os.time() + StartTimeout
     local nextClick = 0
+    local retryAt   = os.time() + ChallengeDelay
+    local attempts  = 1
     while InBattleHall() and os.time() < deadline do
         local active = IsPlayingMiniGame()
         if active == nil then
             break
+        end
+
+        local occupied = IsOccupiedInQuestEvent()
+        local menu     = MenuOpen()
+        if active or menu or occupied then
+            retryAt = nil
+        end
+
+        if (occupied or menu) and not IsAddonReady("SelectYesno") and not IsAddonReady("TripleTriadRanking") then
+            idleUntil = math.max(idleUntil, os.time() + IdleTimeout)
         end
 
         if active then
@@ -538,6 +568,13 @@ function PlayMatchesAgainst(name, matches, option)
             end
         elseif SaucyIsTriadEnabled() ~= true or os.time() >= idleUntil then
             break
+        elseif retryAt and attempts < ChallengeTries and os.time() >= retryAt and IsPlayerAvailable() then
+            if not ValidDutyState() or not HasTarget(name, false, id) or not OpenNpc(name, id, ChallengeRange) then
+                break
+            end
+
+            attempts = attempts + 1
+            retryAt  = os.time() + ChallengeDelay
         elseif os.time() >= nextClick then
             if MenuOpen() and not HasTarget(name, false, id) then
                 break
@@ -693,8 +730,8 @@ function RunTT()
     end
 
     local completed = not PlayTournament or PlayMatchesAgainst(TournamentNpc, TournamentMatches, 1)
-    if completed and PlayRegular then
-        completed = PlayMatchesAgainst(RegularNpc, RegularMatches, 0)
+    if PlayRegular and (completed or (InBattleHall() and not SaucyStarted and ReadyForTT() and ValidDutyState())) then
+        completed = PlayMatchesAgainst(RegularNpc, RegularMatches, 0) and completed
     end
 
     if not completed and (not entered or not InBattleHall() or SaucyStarted or not ReadyForTT()) then
