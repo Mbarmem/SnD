@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Cosmic Exploration - Repeat three FATE interactions until stopped
 plugin_dependencies:
 - vnavmesh
@@ -77,7 +77,7 @@ TargetRange   = 2
 -------------------
 
 function OnCleanup()
-    if OwnedTarget and IsInZone(StartZone) and HasTarget(OwnedTarget.name, false, OwnedTarget.id) then
+    if OwnedTarget and IsInZone(StartZone) and HasTarget(OwnedTarget.name, false, OwnedTarget.id, OwnedTarget.position) then
         ClearTarget()
     end
 end
@@ -145,7 +145,10 @@ function ApproachTarget(name, useWaypoint, allowBusy)
         return false
     end
 
-    local previous = Entity.Target and Entity.Target.EntityId
+    local previous = Entity.Target
+    local oldName  = previous and previous.Name
+    local oldId    = previous and previous.EntityId
+    local oldPos   = previous and previous.Position
     if not CanContinue() or not Target(name, TargetAttempts, PollDelay, false) or not HasTarget(name) then
         Echo(string.format("Could not target %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Could not target %s..!!", LogPrefix, name))
@@ -154,14 +157,14 @@ function ApproachTarget(name, useWaypoint, allowBusy)
 
     local target = Entity.Target
     local id     = target and target.EntityId
-    if not id or id == 0 or id == 0xE0000000 then
+    if not id or id == 0 then
         Echo(string.format("Could not identify %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, name))
         return false
     end
 
-    if previous ~= id then
-        OwnedTarget = { name = name, id = id }
+    if not oldId or not HasTarget(oldName, false, oldId, oldPos) then
+        OwnedTarget = { name = name, id = id, position = target.Position }
     end
 
     local position = target.Position
@@ -171,7 +174,7 @@ function ApproachTarget(name, useWaypoint, allowBusy)
         return false
     end
 
-    return true, id
+    return true, id, position
 end
 
 -----------------------
@@ -182,7 +185,7 @@ function UseTarget(name, step, carrying)
     local charging  = step == "Charge"
     local allowBusy = step == "HandIn" and carrying
 
-    local reached, id = ApproachTarget(name, not charging, allowBusy)
+    local reached, id, position = ApproachTarget(name, not charging, allowBusy)
     if not reached then
         return false
     end
@@ -194,7 +197,7 @@ function UseTarget(name, step, carrying)
     end
 
     local wasBusy = not IsPlayerAvailable()
-    if not InteractTarget(name, id, TargetRange) then
+    if not InteractTarget(name, id, TargetRange, position) then
         Echo(string.format("%s is out of reach or unavailable..!!", name), LogPrefix)
         LogInfo(string.format("%s %s is out of reach or unavailable..!!", LogPrefix, name))
         return false
@@ -210,7 +213,7 @@ function UseTarget(name, step, carrying)
             if IsPlayerAvailable() and not IsPlayerCasting() then
                 return true
             end
-        elseif IsPlayerCasting() or not IsPlayerAvailable() or (HasTarget(name, false, id) and not Entity.Target.IsTargetable) then
+        elseif IsPlayerCasting() or not IsPlayerAvailable() or (HasTarget(name, false, id, position) and not Entity.Target.IsTargetable) then
             if charging then
                 Wait(ChargeDelay)
             end
