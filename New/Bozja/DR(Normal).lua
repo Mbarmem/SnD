@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.1
+version: 1.0.2
 description: Delubrum Reginae - Coordinates party entry, boss fights and recovery after wipes
 plugin_dependencies:
 - AntiAfkKick-Dalamud
@@ -877,7 +877,7 @@ function HandleDeath()
     local deadSince = os.time()
     while IsDead() and not StopFlag and not StopScript and IsBoundByDuty() do
         if os.time() - deadSince >= DeathWait + RecoveryTimeout then
-            return AbortRun("Timed out waiting for a raise")
+            return AbandonDuty("Timed out waiting for a raise")
         end
 
         if DetectWipe() then
