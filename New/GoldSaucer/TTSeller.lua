@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.1
+version: 2.0.2
 description: Triple Triad Seller - Sells Triple Triad cards from your inventory
 plugin_dependencies:
 - Lifestream
@@ -44,6 +44,7 @@ LoadTimeout      = 90
 MoveTimeout      = 120
 PathStartTimeout = 5
 ShopTimeout      = 20
+WindowTimeout    = 60
 UpdateTimeout    = 10
 InventoryPoll    = 1
 SettleDelay      = 0.5
@@ -99,6 +100,10 @@ function OnCleanup()
     CloseShop()
     if TargetOwned and not SalePending and not IsBetweenAreas() and IsInZone(GoldSaucer) and HasTarget(Trader.name, false, TraderId) then
         ClearTarget()
+    end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
     end
 end
 
@@ -234,7 +239,7 @@ function OpenShop()
     TraderId    = target.EntityId
     ShopStarted = true
     target:Interact()
-    local deadline = os.time() + ShopTimeout
+    local deadline = os.time() + WindowTimeout
     while not ShopOpen() and AtShop() and os.time() < deadline do
         Wait(PollSeconds)
     end
@@ -242,9 +247,15 @@ function OpenShop()
     Wait(SettleDelay)
     if IsAddonReady("SelectIconString") and not IsAddonReady("TripleTriadCoinExchange") and not IsAddonReady("ShopCardDialog") and not IsAddonReady("SelectYesno") and AtShop() then
         Execute("/callback SelectIconString true 1")
+        deadline = os.time() + WindowTimeout
     end
 
-    if not WaitForAddon("TripleTriadCoinExchange", math.max(0, deadline - os.time())) or not AtShop() or IsAddonReady("ShopCardDialog") then
+    local opened = WaitForAddon("TripleTriadCoinExchange", math.max(0, deadline - os.time()))
+    while opened and IsAddonReady("SelectIconString") and AtShop() and os.time() < deadline do
+        Wait(PollSeconds)
+    end
+
+    if not opened or not ExchangeReady() or IsAddonReady("ShopCardDialog") then
         Echo(string.format("Could not open the Triple Triad Trader shop..!!"), LogPrefix)
         LogInfo(string.format("%s Could not open the Triple Triad Trader shop..!!", LogPrefix))
         return false
@@ -325,7 +336,7 @@ function SellStack(quantity, before)
 
     SalePending = true
     Execute("/callback TripleTriadCoinExchange true 0")
-    local opened = WaitForAddon("ShopCardDialog", ShopTimeout)
+    local opened = WaitForAddon("ShopCardDialog", WindowTimeout)
     if opened then
         Wait(SettleDelay)
     end
