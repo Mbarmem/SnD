@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Zadnor - Automates Bozjan Cluster farming in Zadnor
 plugin_dependencies:
 - BossModReborn
@@ -59,8 +59,10 @@ Zones = {
 
 FarmPoint     = { x = -228.05629, y = 301.59552, z = -226.71388 }
 Outpost       = "Hrmovir Point"
+OutpostPoint  = { x = 114, z = -136 }
 AetheryteName = "Bozjan Aetheryte"
 ShardRange    = 3
+OutpostRange  = 40
 TravelRange   = 30
 FarmRange     = 2
 
@@ -118,6 +120,17 @@ function ReachedOutpost()
     return distance and distance >= TravelRange and toFarm and toFarm < Departure.toFarm
 end
 
+function NearOutpost()
+    local position = GetPlayerPosition()
+    if not position or not position.X or not position.Z then
+        return false
+    end
+
+    local x = position.X - OutpostPoint.x
+    local z = position.Z - OutpostPoint.z
+    return math.sqrt(x * x + z * z) <= OutpostRange
+end
+
 function ReachAetheryte()
     local previous = Entity.Target
     local oldName  = previous and previous.Name
@@ -162,7 +175,7 @@ function ReachFarm()
         return false
     end
 
-    if distance > FarmRange and not AtOutpost and not ReachedOutpost() then
+    if distance > FarmRange and not AtOutpost and not NearOutpost() and not ReachedOutpost() then
         if not WaitForNavMesh(LoadTimeout) or not ReachAetheryte() then
             return false
         end

@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.2
+version: 1.0.3
 description: Delubrum Reginae - Coordinates party entry, boss fights and recovery after wipes
 plugin_dependencies:
 - AntiAfkKick-Dalamud
@@ -100,6 +100,7 @@ CombatState       = { rotation = "off", ai = false }
 RoutePathStarted  = false
 
 Wiped             = false
+SoloRecovery      = false
 WipeLatched       = false
 WipeSeenAt        = nil
 WipeLatchedAt     = nil
@@ -858,6 +859,7 @@ function RecoverFromWipe(reason, allowSolo)
     end
 
     Wiped             = true
+    SoloRecovery      = allowSolo
     StopFlag          = true
     ReplayingRoute    = true
     SoloReturnAllowed = false
@@ -1064,7 +1066,8 @@ function Dist3(ax, ay, az, bx, by, bz)
 end
 
 function TeammateInfo(lname)
-    local obj, dist = FindNearestObjectByName(lname)
+    local pattern   = "^" .. lname:gsub("%W", "%%%0") .. "$"
+    local obj, dist = FindNearestObjectByName(pattern)
     if not obj then
         return nil
     end
@@ -1084,6 +1087,27 @@ function DeadTeammateNearby(range)
     end
 
     return false
+end
+
+-- A dead character cannot see the encounter end, so read it from the living teammates.
+function TeammatesOutOfCombat()
+    local me     = string.lower(GetCharacterName() or "")
+    local living = false
+    for lname in pairs(Whitelist) do
+        if lname ~= me then
+            local hp, obj = TeammateInfo(lname)
+            if hp ~= nil and hp > 0 then
+                local teammate = Entity.GetEntityByName(obj.Name.TextValue)
+                if not teammate or teammate.IsInCombat ~= false then
+                    return false
+                end
+
+                living = true
+            end
+        end
+    end
+
+    return living
 end
 
 -- Compare distances to the next waypoint so the tank ahead does not hold up the group.
@@ -1210,7 +1234,10 @@ function MoveToWaypoint(x, y, z)
         end
 
         -- Keep a party member within raise range in trap passages.
-        if InTrapPassage and not PrimaryPlayer and not heldForRaise and DeadTeammateNearby(RaiseRange) then
+        local teammateDown = InTrapPassage and not PrimaryPlayer and DeadTeammateNearby(RaiseRange)
+        if not teammateDown then
+            heldForRaise = false
+        elseif not heldForRaise then
             heldForRaise = true
             WaitForDownedTeammates(RaiseRange, RaiseHoldTimeout)
             if StopFlag or ArenaJoinBossIndex then
@@ -1365,7 +1392,7 @@ function DoTransition(dir, start, destination)
 
         if IsDead() then
             HandleDeath()
-            break
+            deadline = os.time() + ApproachTimeout
         elseif os.time() >= deadline then
             break
         elseif IsPlayerAvailable() then
@@ -1767,6 +1794,7 @@ function FightBoss(seg)
     local deadline      = os.time() + BossTimeout
     local combatStarted = false
     local endedAt       = nil
+    local groupEndedAt  = nil
     local fightDeadline = os.time() + FightTimeout
     local watchdogCount = 0
     while not StopFlag and IsBoundByDuty() do
@@ -1827,6 +1855,18 @@ function FightBoss(seg)
             return "cleared"
         elseif IsDead() then
             endedAt = nil
+
+            if seg.CombatSettleOnly and combatStarted and TeammatesOutOfCombat() then
+                groupEndedAt = groupEndedAt or os.time()
+                if os.time() - groupEndedAt >= BossSettleTime then
+                    LogInfo(string.format("%s Boss down: %s (the group left combat)..!!", LogPrefix, tostring(name)))
+                    SoloReturnAllowed = true
+                    return "cleared"
+                end
+            else
+                groupEndedAt = nil
+            end
+
             if DetectWipe() and RecoverFromWipe("full party wipe during " .. tostring(name), false) then
                 return "retry"
             end
@@ -1884,6 +1924,7 @@ function LootSpoils(coffers)
         return AbortRun("Could not confirm combat plugin settings")
     end
 
+    local collected = true
     for _, c in ipairs(coffers) do
         if StopFlag then
             return false
@@ -1894,15 +1935,15 @@ function LootSpoils(coffers)
             return false
         end
 
-        if not Interact("Personal Spoils") then
+        if Interact("Personal Spoils") then
+            Wait(MenuDelay)
+        else
+            collected = false
             LogInfo(string.format("%s Could not interact with Personal Spoils, leaving the segment unmarked..!!", LogPrefix))
-            return false
         end
-
-        Wait(MenuDelay)
     end
 
-    return not StopFlag
+    return collected and not StopFlag
 end
 
 function ExitDuty()
@@ -2134,6 +2175,7 @@ function RunInstance()
     while IsBoundByDuty() and IsInZone(ZoneID) and not StopScript do
         StopFlag       = false
         Wiped          = false
+        SoloRecovery   = false
         WaypointsMoved = 0
 
         local routeIndex = 1
@@ -2213,6 +2255,7 @@ function RunInstance()
                         if result == "cleared" then
                             BossKilled[seg.Name] = true
                             LastClearedSegment = seg.Name
+                            ReplayingRoute     = false
                         elseif result == "retry" then
                             break
                         else
@@ -2264,9 +2307,15 @@ function RunInstance()
             end
 
             StopFlag = false
-            LogInfo(string.format("%s Regrouping at the entrance before retry %d..!!", LogPrefix, RetryCount))
-            if not WaitForRetryParty(PartyGatherDist) then
-                return false
+
+            -- After a solo return the group is still at the cleared boss.
+            if SoloRecovery then
+                LogInfo(string.format("%s Returned alone -- catching up with the group..!!", LogPrefix))
+            else
+                LogInfo(string.format("%s Regrouping at the entrance before retry %d..!!", LogPrefix, RetryCount))
+                if not WaitForRetryParty(PartyGatherDist) then
+                    return false
+                end
             end
 
             Wait(RegroupDelay)

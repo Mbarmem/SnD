@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Bozja and Zadnor - Farms skirmishes in selected areas and alerts you to critical engagement triggers
 plugin_dependencies:
 - BossModReborn
@@ -99,7 +99,7 @@ ApproachTimeout = 120
 PathTimeout     = 5
 MountTimeout    = 10
 DismountTimeout = 10
-DespawnTimeout  = 1
+DespawnTimeout  = 2
 FateTimeout     = 1800
 CombatTimeout   = 60
 CombatExitWait  = 120
@@ -775,15 +775,9 @@ function FightFate(fateId)
 
         if CanAct() then
             local current = Fates.GetFateById(fateId)
-            if not IsActiveFate(current) then
-                return true
+            if IsActiveFate(current) and StayNearFateCenter(current, deadline) then
+                RetryNotice = nil
             end
-
-            if not StayNearFateCenter(current, deadline) then
-                return false
-            end
-
-            RetryNotice = nil
         end
 
         Wait(StepDelay)
@@ -936,6 +930,14 @@ function StartFarm(zoneId)
 
         if FarmActive() then
             Wait(math.min(ready and CheckDelay or RetryDelay, FarmDeadline - now))
+        end
+    end
+
+    -- The instance cannot be left during a fight, so finish it first.
+    if IsInCombat() and not StopFlag and IsInZone(zoneId) then
+        FarmDeadline = os.time() + CombatTimeout
+        if not WaitForCombat(CombatTimeout) then
+            return false
         end
     end
 
