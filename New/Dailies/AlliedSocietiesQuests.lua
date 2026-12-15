@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Artisan
@@ -264,7 +264,6 @@ GiverRange      = 2
 InteractRange   = 4
 TravelAttempts  = 3
 TargetAttempts  = 20
-InvalidEntityId = 0xE0000000
 QuestRowOffset  = 65536
 
 if type(GetNPCName) ~= "function" or type(GetPlaceName) ~= "function" then
@@ -1160,7 +1159,7 @@ end
 
 function ManualPickup(entry, before)
     local giver = Entity.GetEntityByName(entry.giver)
-    if not giver or giver.Name ~= entry.giver or not giver.EntityId or giver.EntityId == 0 or giver.EntityId == InvalidEntityId then
+    if not giver or giver.Name ~= entry.giver or not giver.EntityId or giver.EntityId == 0 then
         Echo(string.format("Could not identify %s..!!", entry.giver), LogPrefix)
         LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, entry.giver))
         return false
