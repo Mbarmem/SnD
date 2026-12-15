@@ -1388,7 +1388,7 @@ function BossModAIConfig(field, value)
 
     local result = CallIpc("BossMod.Configuration", types, args, false)
     if result and result.Count == 1 then
-        local text = tostring(result[0]):lower():match("(%a+)%s*$")
+        local text = ToCleanString(result[0]):lower():match("(%a+)%s*$")
         if text == "true" or text == "false" then
             LogDebug(string.format("[MoLib] BossModAIConfig: %s -> %s", field, text))
             return text == "true"
@@ -1666,7 +1666,7 @@ end
 --- @param value any           the configuration value, e.g. 1, Farming, Standard
 --- @return boolean success    true if CaZo accepted the value, false if it was refused or CaZo is running
 function CaZoConfig(key, value)
-    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or tostring(value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
     local success = CallIpc("CaZo.SetConfig", { "string", "string", "bool" }, key, text) == true
     LogDebug(string.format("[MoLib] CaZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
     return success
@@ -1775,7 +1775,7 @@ end
 --- @param value any           the configuration value, e.g. PilgrimsTraverse, 70, AtStart, Once
 --- @return boolean success    true if DeDo accepted the value, false if it was refused or DeDo is running
 function DeDoConfig(key, value)
-    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or tostring(value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
     local success = CallIpc("DeDo.SetConfig", { "string", "string", "bool" }, key, text) == true
     LogDebug(string.format("[MoLib] DeDoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
     return success
@@ -2294,7 +2294,7 @@ function RotationSolverGetAoE()
     local service  = GetLoadedPluginType("RotationSolver", "RotationSolver.Engine.Service")
     local property = service and service:GetProperty("Config")
     local config   = property and property:GetValue(nil)
-    local mode     = config and tostring(config.AoEType)
+    local mode     = config and ToCleanString(config.AoEType)
     if mode ~= "Off" and mode ~= "Cleave" and mode ~= "Full" then
         LogDebug("[MoLib] RotationSolverGetAoE: live mode unavailable")
         return nil
@@ -4050,7 +4050,7 @@ function DFGetQueueState()
         return "Unavailable"
     end
 
-    local state = tostring(queueState)
+    local state = ToCleanString(queueState)
     local names = { [0] = "None", "Pending", "Queued", "Ready", "Accepted", "InContent" }
     return names[tonumber(state)] or state
 end
@@ -4309,6 +4309,19 @@ end
 --=================--
 --    Utilities    --
 --=================--
+
+--- Converts a .NET value to text without the hash code added by NLua
+--- @param value any       .NET userdata or a Lua value
+--- @return string text    result of ToString for userdata or tostring for Lua values including nil
+function ToCleanString(value)
+    if type(value) == "userdata" then
+        return value:ToString()
+    end
+
+    return tostring(value)
+end
+
+--------------------------------------------------------------------
 
 --- Wrapper function to execute content via Engines.Run
 --- @param content string    the name or identifier of the content to execute
@@ -5089,7 +5102,7 @@ function GetMacroRunState(macroName)
     while macros:MoveNext() do
         local macro = macros.Current
         if tostring(macro.Name) == macroName then
-            local state = tostring(macro.State)
+            local state = ToCleanString(macro.State)
             if IsActiveMacroState(state) then
                 return state, macro
             end
@@ -5156,7 +5169,7 @@ function RunMacroAndWait(macroName, opts)
         end
 
         if tracked and not macro then
-            state = tostring(tracked.State)
+            state = ToCleanString(tracked.State)
 
             if IsActiveMacroState(state) then
                 state = "Unknown"
