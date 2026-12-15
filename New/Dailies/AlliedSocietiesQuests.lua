@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.4
+version: 2.1.5
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Artisan
@@ -856,6 +856,10 @@ function OnCleanup()
     end
 
     RestoreTextAdvance()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
