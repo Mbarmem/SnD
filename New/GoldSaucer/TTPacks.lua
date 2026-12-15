@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Triple Triad - Open packs until the target card is in your inventory
 plugin_dependencies:
 - Lifestream
@@ -70,6 +70,7 @@ LoadTimeout      = 90
 MoveTimeout      = 120
 PathStartTimeout = 5
 ShopTimeout      = 20
+RetryDelay       = 4
 UpdateTimeout    = 10
 RewardDelay      = 1
 PollSeconds      = 0.2
@@ -137,6 +138,10 @@ function OnCleanup()
     CloseShop()
     if TargetOwned and HasTarget(Trader.name, false, TraderId) then
         ClearTarget()
+    end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
     end
 end
 
@@ -302,13 +307,27 @@ function OpenShop()
 
     TraderId    = target.EntityId
     ShopStarted = true
+    local position = target.Position
     target:Interact()
     local deadline = os.time() + ShopTimeout
+    local retryAt  = os.time() + RetryDelay
     while not ShopOpen() and AtShop() and os.time() < deadline do
+        if IsOccupiedInQuestEvent() or IsAddonReady("Talk") then
+            retryAt = nil
+        elseif retryAt and os.time() >= retryAt and IsPlayerAvailable() and CanStart() then
+            local selected = Entity.Target
+            if not position or not selected or not selected.IsTargetable or not HasTarget(Trader.name, false, TraderId, position) then
+                break
+            end
+
+            selected:Interact()
+            retryAt = os.time() + RetryDelay
+        end
+
         Wait(PollSeconds)
     end
 
-    if IsAddonReady("SelectIconString") and not IsAddonReady("SelectYesno") and AtShop() then
+    if IsAddonReady("SelectIconString") and not IsAddonReady("ShopExchangeCurrency") and not IsAddonReady("SelectYesno") and AtShop() then
         Execute("/callback SelectIconString true 0")
     end
 
