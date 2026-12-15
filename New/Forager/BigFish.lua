@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.9
+version: 1.3.10
 description: BigFish - Fish Dawntrail and Endwalker windows using AutoHook presets.
 plugin_dependencies:
 - AutoHook
@@ -1618,13 +1618,13 @@ function IsFishAllowed(fish)
     return not DisabledFish[GetFishName(fish)]
 end
 
-function IsFishSelectable(fish)
+function IsFishSelectable(fish, at)
     if not IsFishRuntimeValid(fish) then
         return false
     end
 
     local cooldownUntil = LastAttempt[GetFishStateKey(fish)]
-    return IsFishAllowed(fish) and HasRequiredBait(fish) and FishCanUseAutoHookPreset(fish) and (not cooldownUntil or os.time() >= cooldownUntil)
+    return IsFishAllowed(fish) and HasRequiredBait(fish) and FishCanUseAutoHookPreset(fish) and (not cooldownUntil or (at or os.time()) >= cooldownUntil)
 end
 
 function HasUpcomingSelectableFish(secondsAhead)
@@ -1635,7 +1635,7 @@ function HasUpcomingSelectableFish(secondsAhead)
     local futureTime = os.time() + secondsAhead
 
     for _, fish in ipairs(FishData) do
-        if IsFishSelectable(fish) and IsFishReady(fish, futureTime) then
+        if IsFishSelectable(fish, futureTime) and IsFishReady(fish, futureTime) then
             return true
         end
     end
@@ -1818,7 +1818,7 @@ function SelectAutoHookPreset(fish)
         PresetChanged   = true
         AnonymousPreset = true
         SetAutoHookAnonymousPreset(fish.autoHookPreset)
-    elseif PreviousPreset ~= fish.name then
+    elseif AutoHookGetSelectedPreset() ~= fish.name then
         PresetChanged = true
         SetAutoHookPreset(fish.name)
     end
@@ -1883,7 +1883,7 @@ function FinishAttempt()
         while (IsFishing() or IsGathering()) and os.time() < deadline do
             Wait(ActionDelay)
 
-            if IsFishing() then
+            if IsFishing() or IsGathering() then
                 ExecuteAction(CharacterAction.Actions.quitFishing)
             end
         end

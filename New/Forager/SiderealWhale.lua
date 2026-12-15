@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.1.5
+version: 1.1.6
 description: Forager - SiderealWhale - Unattended Sidereal Whale campaign (Ultima Thule, Limne 3-b)
 plugin_dependencies:
 - AutoHook
@@ -85,6 +85,7 @@ IdleRetryAt    = nil
 WhaleWindowStart     = nil
 PhallainaWindowStart = nil
 NextSpotIndex        = 1
+SpotFailures         = 0
 IdleTeleported       = false
 TestCycleDone        = false
 
@@ -149,6 +150,7 @@ PhallainaWindowLength  = 700
 MinWindowSeconds       = 120
 StartRetrySeconds      = 10
 WaitHeartbeatSeconds   = 300
+SpotAttempts           = 3
 
 ------------------
 --    Target    --
@@ -685,7 +687,7 @@ function StartSession(presetName, label, endsAt)
         return false
     end
 
-    if PreviousPreset ~= presetName then
+    if AutoHookGetSelectedPreset() ~= presetName then
         PresetChanged = true
         SetAutoHookPreset(presetName)
     end
@@ -749,7 +751,7 @@ function StopSession(reason)
 
         Wait(ActionDelay)
 
-        if IsFishing() then
+        if IsFishing() or IsGathering() then
             ExecuteAction(CharacterAction.Actions.quitFishing)
         end
     end
@@ -980,13 +982,16 @@ function CharacterState.moveToPhallainaSpot()
         LogDebug(string.format("%s Could not reach %s. Retrying shortly..!!", LogPrefix, spot.name))
         Wait(RetryDelay)
 
-        if os.time() < PhallainaWindowStart + PhallainaWindowLength then
+        SpotFailures = SpotFailures + 1
+        if SpotFailures < SpotAttempts and os.time() < PhallainaWindowStart + PhallainaWindowLength then
             return
         end
 
+        SpotFailures = 0
+
         if TestModeOneCycle then
-            Echo(string.format("Could not reach %s before the window closed..!!", spot.name), LogPrefix)
-            LogInfo(string.format("%s Could not reach %s before the window closed..!!", LogPrefix, spot.name))
+            Echo(string.format("Could not reach %s..!!", spot.name), LogPrefix)
+            LogInfo(string.format("%s Could not reach %s..!!", LogPrefix, spot.name))
             State = nil
             return
         end
@@ -997,6 +1002,7 @@ function CharacterState.moveToPhallainaSpot()
     end
 
     LogInfo(string.format("%s At %s (spot %d/%d)..!!", LogPrefix, spot.name, NextSpotIndex, #PhallainaSpots))
+    SpotFailures  = 0
     NextSpotIndex = NextSpotIndex + 1
     ChangeState(CharacterState.prefarm, "Prefarm")
 end

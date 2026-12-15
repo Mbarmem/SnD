@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.6
+version: 2.1.7
 description: Forager - Script for Fishing Gatherer Scrips
 plugin_dependencies:
 - AutoHook
@@ -139,6 +139,7 @@ FishingTimeout   = 30
 StopTimeout      = 10
 PollSeconds      = 0.3
 ActionDelay      = 1
+EnableDelay      = 10
 FaceDelay        = 0.5
 SpotRetryDelay   = 15
 
@@ -926,6 +927,7 @@ function ProcessRetainers()
     local position = bell and bell.Position
     local deadline = os.time() + RetainerTimeout
     local retryAt  = os.time() + ActionDelay
+    local enableAt = os.time()
     local started  = false
     repeat
         Wait(PollSeconds)
@@ -946,8 +948,9 @@ function ProcessRetainers()
                 BellOpened = false
                 return true
             end
-        elseif not started and IsAddonReady("RetainerList") then
-            started = true
+        elseif IsAddonReady("RetainerList") and os.time() >= enableAt then
+            started  = true
+            enableAt = os.time() + EnableDelay
             Execute("/ays e")
         elseif not started and position and os.time() >= retryAt and os.time() < deadline and not IsOccupiedSummoningBell() and IsPlayerAvailable() and not IsAddonReady("SelectYesno") then
             InteractTarget("Summoning Bell", id, BellRange, position)

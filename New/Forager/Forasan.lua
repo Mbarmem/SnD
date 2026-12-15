@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Forasan - Alternate GatherBuddy Reborn gathering with an Artisan list in the FC workshop.
 plugin_dependencies:
 - Artisan
@@ -198,10 +198,9 @@ function RecoverMount()
         return false
     end
 
-    if not TravelWithRetry("Inn", IsInInn, LogPrefix, { travel = TravelToInn }) then
-        Echo(string.format("Could not confirm arrival at the inn..!!"), LogPrefix)
-        LogInfo(string.format("%s Could not confirm arrival at the inn..!!", LogPrefix))
-        return false
+    if not TravelWithRetry("Inn", IsInInn, LogPrefix, { travel = TravelToInn, attempts = 3 }) then
+        Echo(string.format("Could not confirm arrival at the inn. Resuming gathering..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm arrival at the inn. Resuming gathering..!!", LogPrefix))
     end
 
     return SetGathering(true)
@@ -381,7 +380,7 @@ function RunForasan()
             end
         elseif ListRetryAt and LeftWorkshop() then
             ListRetryAt = nil
-            if GatheringPaused and not SetGathering(true) then
+            if not SetGathering(true) then
                 return false
             end
         elseif not CanMonitor() then
