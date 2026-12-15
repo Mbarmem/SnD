@@ -92,6 +92,12 @@ CharacterStatus = {
     defiance = 91,
 }
 
+--===============--
+--    Inn Room   --
+--===============--
+
+InnTerritories = { 177, 178, 179, 429, 629, 843, 990, 1205 }
+
 --========================== FUNCTIONS ===========================--
 
 --==============--
@@ -3164,6 +3170,10 @@ function MoveTo(x, y, z, stopDistance, fly, timeout)
         LogDebug("[MoLib] MoveTo: stuck -> rebuilding navmesh and retrying")
         IPC.vnavmesh.Rebuild()
         Wait(math.max(0, math.min(1, deadline - os.time())))
+
+        if not WaitForNavMesh(deadline - os.time()) then
+            return finish(false, "navmesh rebuild timed out")
+        end
     end
 end
 
@@ -3308,7 +3318,13 @@ end
 --- @return boolean inside    true in a supported inn room
 function IsInInn()
     local zone = GetZoneID()
-    return zone == 177 or zone == 178 or zone == 179 or zone == 1205
+    for _, inn in ipairs(InnTerritories) do
+        if zone == inn then
+            return true
+        end
+    end
+
+    return false
 end
 
 --------------------------------------------------------------------
@@ -3875,7 +3891,17 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks whether the player is loaded and idle outside combat and duties
+--- A queued duty does not count as busy
+--- @return boolean settled    true when travel has finished and nothing else is in progress
+function IsSettled()
+    return IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and not LifestreamIsBusy() and not IsDead() and not IsInCombat() and not IsBoundByDuty()
+end
+
+--------------------------------------------------------------------
+
 --- Retries travel after 15 seconds and checks for late arrival before each attempt
+--- An arrival also counts while a duty is queued
 --- @param destination string              destination name
 --- @param arrival number|fun():boolean    expected zone ID or destination check
 --- @param logPrefix string                script prefix for the first retry notice
@@ -3900,7 +3926,7 @@ function TravelWithRetry(destination, arrival, logPrefix, options)
     end
 
     local function ready()
-        return IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and not LifestreamIsBusy() and not IsDead() and not IsInCombat() and not IsBoundByDuty() and not IsInDutyQueue()
+        return IsSettled() and not IsInDutyQueue()
     end
 
     while true do
@@ -3908,6 +3934,10 @@ function TravelWithRetry(destination, arrival, logPrefix, options)
         while not ready() do
             if options.canContinue and not options.canContinue() then
                 return false
+            end
+
+            if IsSettled() and arrived() then
+                return true
             end
 
             if options.attempts and os.time() >= deadline then
@@ -3941,7 +3971,7 @@ function TravelWithRetry(destination, arrival, logPrefix, options)
         if travel(destination) then
             local retryAt = os.time() + retryDelay
             repeat
-                if ready() and arrived() then
+                if IsSettled() and arrived() then
                     return true
                 end
 
@@ -4918,17 +4948,16 @@ function EndCollection()
 
     run.restoring = true
 
-    if run.restoreTarget ~= nil then
-        if not SetCollection(run.name, run.restoreTarget) then
-            LogDebug(string.format("[MoLib] EndCollection: could not restore %s", run.name))
-            return false
-        end
-
+    local targetRestored = run.restoreTarget == nil or SetCollection(run.name, run.restoreTarget)
+    if targetRestored then
         run.restoreTarget = nil
+    else
+        LogDebug(string.format("[MoLib] EndCollection: could not restore %s", run.name))
     end
 
-    local success, pending = RestoreCollections(run.others)
-    run.others             = pending
+    local othersRestored, pending = RestoreCollections(run.others)
+    local success                 = targetRestored and othersRestored
+    run.others                    = pending
 
     if success then
         RunCollection = nil
@@ -5704,10 +5733,12 @@ end
 --- Extracts materia and verifies fewer spiritbonded items before each new request
 --- @param extractMateria boolean?    [optional] nil or false skips extraction
 --- @param timeout number?            [optional] seconds for the entire batch (default 60), nonpositive values fail when enabled
+--- @param reservedSlots number?      [optional] inventory slots to keep free, extraction stops successfully once only these remain
 --- @return boolean success           true if skipped or complete, false on failure or timeout
 --- @overload fun(): boolean
 --- @overload fun(extractMateria: boolean): boolean
-function MateriaExtraction(extractMateria, timeout)
+--- @overload fun(extractMateria: boolean, timeout: number): boolean
+function MateriaExtraction(extractMateria, timeout, reservedSlots)
     if not extractMateria then
         return true
     end
@@ -5730,7 +5761,7 @@ function MateriaExtraction(extractMateria, timeout)
         return false
     end
 
-    if remaining == 0 then
+    if remaining == 0 or (reservedSlots and GetInventoryFreeSlotCount() <= reservedSlots) then
         return true
     end
 
@@ -5780,7 +5811,8 @@ function MateriaExtraction(extractMateria, timeout)
                 confirmed = false
             end
 
-            if count == 0 then
+            local full = reservedSlots and not requested and GetInventoryFreeSlotCount() <= reservedSlots
+            if count == 0 or full then
                 if not open and IsPlayerAvailable() then
                     return true
                 end
