@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Daily Hunts - Collect missing daily bills and keep existing marks
 plugin_dependencies:
 - Lifestream
@@ -146,7 +146,7 @@ HuntBoards = {
 -------------------
 
 function BoardSelected()
-    return BoardSession and not IsBetweenAreas() and IsInZone(BoardSession.board.zoneId) and HasTarget(BoardSession.board.boardName, false, BoardSession.id)
+    return BoardSession and not IsBetweenAreas() and IsInZone(BoardSession.board.zoneId) and HasTarget(BoardSession.board.boardName, false, BoardSession.id, BoardSession.position)
 end
 
 function ReadyBoard(board)
@@ -346,13 +346,13 @@ function OpenBoard(board, billIndex)
 
     local target = Entity.GetEntityByName(board.boardName)
     local id     = target and target.EntityId
-    if not id or id == 0 or id == 0xE0000000 or target.Name ~= board.boardName then
+    if not id or id == 0 or target.Name ~= board.boardName then
         Echo(string.format("Could not identify the hunt board in %s..!!", board.city), LogPrefix)
         LogInfo(string.format("%s Could not identify the hunt board in %s..!!", LogPrefix, board.city))
         return false
     end
 
-    BoardSession = { board = board, id = id, targetOwned = not HasTarget(board.boardName, false, id) }
+    BoardSession = { board = board, id = id, position = target.Position, targetOwned = not HasTarget(board.boardName, false, id, target.Position) }
 
     if not Target(board.boardName, TargetRetries, PollDelay, false) or not BoardSelected() or not ReadyToInteract(board) then
         Echo(string.format("Could not target the hunt board in %s safely..!!", board.city), LogPrefix)
@@ -370,7 +370,7 @@ function OpenBoard(board, billIndex)
     end
 
     BoardSession.interacted = true
-    if not InteractTarget(board.boardName, id, InteractRange) then
+    if not InteractTarget(board.boardName, id, InteractRange, BoardSession.position) then
         BoardSession.interacted = false
         Echo(string.format("Could not interact with the hunt board in %s..!!", board.city), LogPrefix)
         LogInfo(string.format("%s Could not interact with the hunt board in %s..!!", LogPrefix, board.city))
