@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.4
+version: 1.0.5
 description: Dungeon Farm - Level Free Trial jobs with AutoDuty and update their gearsets
 plugin_dependencies:
 - AutoDuty
@@ -74,7 +74,7 @@ EntryTimeout       = 300
 DutyTimeout        = 90 * 60
 PollSeconds        = 1
 ActionDelay        = 1
-PromptTimeout      = 1
+PromptTimeout      = 2
 StartGrace         = 2
 PromptDelay        = 0.5
 JobTimeout         = 10
@@ -388,13 +388,30 @@ end
 --------------------
 
 function ConfirmGearPrompt()
-    if WaitForAddon("SelectYesno", PromptTimeout) then
-        local text = GetNodeText("SelectYesno", 15)
-        if text and text:lower():match("^equip this gear%s*set%?$") and IsOutsideDuty() and DutyStopped() and RotationSolverIsActive() == false then
-            Execute("/callback SelectYesno true 0")
-            Wait(PromptDelay)
-        end
+    local deadline = os.time() + PromptTimeout
+    if not WaitForAddon("SelectYesno", PromptTimeout) then
+        return
     end
+
+    repeat
+        local text = GetNodeText("SelectYesno", 15) or ""
+        if not text:find("%S") then
+            text = GetNodeText("SelectYesno", 1, 2) or ""
+        end
+
+        if text:find("%S") then
+            if not text:lower():gsub("%s+", " "):find("registered to this gear set", 1, true) then
+                LogInfo(string.format("%s Unrecognized gear prompt %s..!!", LogPrefix, text))
+            elseif IsOutsideDuty() and DutyStopped() and RotationSolverIsActive() == false then
+                Execute("/callback SelectYesno true 0")
+                Wait(PromptDelay)
+            end
+
+            return
+        end
+
+        Wait(PromptDelay)
+    until os.time() >= deadline or not IsAddonReady("SelectYesno")
 end
 
 function UpdateJobGear(job, gearset)
