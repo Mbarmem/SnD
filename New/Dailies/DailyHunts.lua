@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Daily Hunts - Collect missing daily bills and keep existing marks
 plugin_dependencies:
 - Lifestream
@@ -39,6 +39,7 @@ BillTimeout  = 30
 CloseTimeout = 5
 MoveTimeout  = 5
 PollDelay    = 0.1
+RetryDelay   = 4
 PageDelay    = 0.5
 
 ---------------
@@ -162,7 +163,7 @@ function ReadyBoard(board)
 end
 
 function DeclineReplacement()
-    if BoardSession.selected and not BoardSession.declined and GetNodeText("SelectYesno", 15) == ReplacePrompt then
+    if BoardSession.interacted and not BoardSession.declined and GetNodeText("SelectYesno", 15) == ReplacePrompt then
         BoardSession.declined = true
         Execute("/callback SelectYesno true 1")
     end
@@ -179,9 +180,9 @@ function CloseBoard()
             return true
         end
 
-        local addon = session.selected and ReadyBoard(session.board)
+        local addon = ReadyBoard(session.board)
         if IsAddonReady("SelectYesno") then
-            if GetNodeText("SelectYesno", 15) ~= ReplacePrompt or not session.selected then
+            if GetNodeText("SelectYesno", 15) ~= ReplacePrompt then
                 return true
             end
 
@@ -219,6 +220,10 @@ end
 
 function OnCleanup()
     CloseBoard()
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -384,6 +389,7 @@ function RequestBill(board, billIndex)
     local session  = BoardSession
     local pages    = PageTurns
     local deadline = os.time() + BillTimeout
+    local retryAt  = os.time() + RetryDelay
     while os.time() < deadline and CanTravel() and AtBoard(board) and BoardSelected() do
         local count = GetItemCount(board.bills[billIndex])
         if not count or count < 0 then
@@ -396,6 +402,16 @@ function RequestBill(board, billIndex)
 
         if not session.interacted or LifestreamIsBusy() or PathIsRunning() or PathfindInProgress() then
             return nil
+        end
+
+        if MenusOpen() or IsOccupiedInQuestEvent() then
+            retryAt = nil
+        elseif retryAt and os.time() >= retryAt and ReadyToInteract(board) then
+            if not InteractTarget(board.boardName, session.id, InteractRange, session.position) then
+                return nil
+            end
+
+            retryAt = os.time() + RetryDelay
         end
 
         if IsAddonReady("SelectYesno") then
@@ -416,6 +432,10 @@ function RequestBill(board, billIndex)
                     Execute(string.format("/callback %s true 1", addon))
                     pages = pages - 1
                     Wait(PageDelay)
+
+                    if pages == 0 then
+                        Wait(PageDelay)
+                    end
                 else
                     session.accepted = true
                     Execute(string.format("/callback %s true 0", addon))
