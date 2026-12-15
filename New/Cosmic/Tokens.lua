@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
@@ -121,7 +121,6 @@ TargetAttempts  = 20
 MaxCredits      = 10000
 VendorAttempts  = 3
 CreditMenuSteps = 2
-InvalidEntityId = 0xE0000000
 
 ---------------
 --    Hub    --
@@ -741,7 +740,7 @@ end
 
 function SelectCreditMenus(balance)
     local point = Entity.GetEntityByName(VendorName)
-    if not point or point.Name ~= VendorName or not point.EntityId or point.EntityId == 0 or point.EntityId == InvalidEntityId then
+    if not point or point.Name ~= VendorName or not point.EntityId or point.EntityId == 0 then
         Echo(string.format("Could not identify %s..!!", VendorName), LogPrefix)
         LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, VendorName))
         return false
