@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Occult Crescent - Request Dokumori and Phantom Actions I to III on Ninja, then assist until combat ends
 plugin_dependencies:
 - BossModReborn
@@ -36,7 +36,7 @@ StartZone     = nil
 --    Timings    --
 -------------------
 
-TargetTimeout = 1
+TargetTimeout = 2
 PollDelay     = 0.1
 ActionDelay   = 2
 CombatTimeout = 300

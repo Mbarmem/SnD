@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Occult Crescent - Apply Inquiring Mind near a Knowledge Crystal and restore the original phantom job.
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -294,8 +294,6 @@ function ChangeSupportJob(fromJob, toJob)
     if toJob == "Freelancer" then
         RestorePending = true
         SwitchDeadline = deadline
-    else
-        RestorePending = false
     end
 
     while os.time() < deadline and CanUseCrystal() and not IsMounted() and GetCurrentJobName() == fromJob do
@@ -314,6 +312,10 @@ function ChangeSupportJob(fromJob, toJob)
         Echo(string.format("Could not confirm the switch to %s within %d seconds..!!", toJob, JobTimeout), LogPrefix)
         LogInfo(string.format("%s Could not confirm the switch to %s within %d seconds..!!", LogPrefix, toJob, JobTimeout))
         return false
+    end
+
+    if toJob ~= "Freelancer" then
+        RestorePending = false
     end
 
     SwitchDeadline = nil
