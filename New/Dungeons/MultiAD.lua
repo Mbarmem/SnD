@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.1
+version: 1.0.2
 description: Multi-account AutoDuty - Lead dungeon runs or monitor party offers until stopped
 plugin_dependencies:
 - AutoDuty
@@ -207,10 +207,24 @@ function StartCombat()
     return RotationSolverSetModeWithState(CombatState, "auto", PollDelay)
 end
 
+function OfferPending()
+    if IsBetweenAreas() or IsBoundByDuty() then
+        return false
+    end
+
+    local state = DFGetQueueState()
+    return IsAddonReady("ContentsFinderConfirm") or state == "Pending" or state == "Queued" or state == "Ready"
+end
+
+-- The primary can queue again while a secondary is still loading out.
 function ConfirmExit()
     local requested = false
     local deadline  = os.time() + BoundTimeout
     while os.time() < deadline do
+        if not PrimaryPlayer and not IsInZone(ZoneID) and OfferPending() then
+            return not IsDead()
+        end
+
         if IsOutsideDuty() and not IsInZone(ZoneID) then
             return WaitForPlayer(deadline - os.time()) and IsOutsideDuty() and not IsDead() and not IsInZone(ZoneID)
         end
@@ -274,7 +288,7 @@ end
 
 function EnterConfiguredDuty()
     local deadline = os.time() + BoundTimeout
-    while os.time() < deadline do
+    while os.time() < deadline or (os.time() < deadline + BoundTimeout and (IsBetweenAreas() or IsBoundByDuty())) do
         if InConfiguredDuty() then
             QueueRequested = false
             return true
@@ -480,7 +494,7 @@ function RunSecondaryDuty()
         return false
     end
 
-    if RepairThreshold > 0 and (not ReadyToQueue() or not Repair(RepairThreshold)) then
+    if RepairThreshold > 0 and not OfferPending() and (not ReadyToQueue() or not Repair(RepairThreshold)) and not OfferPending() then
         Echo(string.format("Could not confirm repairs after duty..!!"), LogPrefix)
         LogInfo(string.format("%s Could not confirm repairs after duty..!!", LogPrefix))
         return false

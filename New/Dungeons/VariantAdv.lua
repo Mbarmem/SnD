@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.5
+version: 2.1.6
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -790,7 +790,8 @@ function RunVariantAdv()
             FinderOpened = false
         end
 
-        if InDutyStates[State] and IsOutsideDuty() and not IsInZone(MerchantZoneId) then
+        local offered = not PrimaryPlayer and not IsBetweenAreas() and not IsBoundByDuty() and IsAddonReady("ContentsFinderConfirm")
+        if InDutyStates[State] and (IsOutsideDuty() or offered) and not IsInZone(MerchantZoneId) then
             TransitionAt = nil
             CloseMenus()
             SetState(CharacterState.QueueForDuty)

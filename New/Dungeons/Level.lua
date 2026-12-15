@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.5
+version: 2.0.6
 description: Dungeon Farm - Level jobs with AutoDuty and update their gearsets
 plugin_dependencies:
 - AutoDuty
@@ -701,6 +701,11 @@ function RunLevelFarmer()
                 end
 
                 level = current
+            end
+
+            -- Equip and save the gear earned on the way to the final level.
+            if runs > 0 and level >= StopAtLevel then
+                UpdateJobGear(job, gearset)
             end
         end
     end
