@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Cosmic Exploration - Play Cosmic Fortunes in the current sector
 plugin_dependencies:
 - vnavmesh
@@ -135,6 +135,10 @@ function OnCleanup()
     StopMoving()
     if TargetOwned and not IsBetweenAreas() and IsInZone(SectorId) and HasTarget(NpcName, false, TargetId) then
         ClearTarget()
+    end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
     end
 end
 
@@ -423,6 +427,10 @@ function SpinWheel(wheel)
 end
 
 function CollectReward()
+    if not FullAuto then
+        Wait(SelectionDelay)
+    end
+
     for step = 0, 2 do
         if not LotteryReady() or IsNodeVisible("WKSLottery", 1, 30) or IsNodeVisible("WKSLottery", 1, 40) then
             Echo(string.format("Cosmic Fortunes changed before collecting the reward..!!"), LogPrefix)
@@ -468,6 +476,15 @@ function AskForNextPlay()
         if not LotteryReady() and IsAddonReady("Talk") and HasTarget(NpcName, false, TargetId) then
             Execute("/callback Talk true 0")
             if not CanPay() then
+                while os.time() < deadline do
+                    Wait(DialogueDelay)
+                    if not InSector() or not HasTarget(NpcName, false, TargetId) or IsAddonReady("SelectYesno") or not IsAddonReady("Talk") then
+                        break
+                    end
+
+                    Execute("/callback Talk true 0")
+                end
+
                 return true, false
             end
         end
