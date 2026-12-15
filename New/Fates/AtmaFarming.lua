@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Atma Farming - Secondary script for FateFarming
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -188,6 +188,11 @@ end
 
 function PrepareAtmaZone(atma)
     if not WaitForAtmaZone() then
+        if IsInCombat() and not IsDead() and not IsBetweenAreas() then
+            LogInfo(string.format("%s Still in combat. Running %s to clear it..!!", LogPrefix, FateMacro))
+            return true
+        end
+
         Echo(string.format("Timed out waiting for the player to be ready..!!"), LogPrefix)
         LogInfo(string.format("%s Timed out waiting for the player to be ready..!!", LogPrefix))
         return false

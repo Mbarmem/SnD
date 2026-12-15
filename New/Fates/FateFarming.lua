@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.4
+version: 3.2.5
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -366,6 +366,7 @@ MaxFateMinutes     = 100
 ---------------------
 
 InteractionRange        = 5
+ShopReach               = 9
 CompanyOfficerRange     = 10
 InstanceChangeRange     = 10
 AetheryteWaitRange      = 20
@@ -3379,7 +3380,7 @@ function VisitFateShop(name, position, addon, item, index, quantity)
 
         ShopSession = { name = name, id = target.EntityId, addon = addon, position = target.Position, retryAt = os.time() + RetryDelay }
 
-        if not InteractTarget(name, target.EntityId, InteractionRange) then
+        if not InteractTarget(name, target.EntityId, ShopReach) then
             ShopSession = nil
         end
 
@@ -3422,7 +3423,7 @@ function VisitFateShop(name, position, addon, item, index, quantity)
         end
     elseif not session.requested and not session.menu and session.position and os.time() >= session.retryAt and not IsAddonReady("SelectIconString") and not Svc.Condition[OccupiedDuringInteraction] and IsPlayerAvailable() then
         session.retryAt = os.time() + RetryDelay
-        InteractTarget(name, session.id, InteractionRange, session.position)
+        InteractTarget(name, session.id, ShopReach, session.position)
     end
 end
 
@@ -3484,14 +3485,14 @@ function ProcessRetainers()
 
         local id, position = target.EntityId, target.Position
         BellOwned = true
-        if not InteractTarget(BellName, id, BellRange, position) then
+        if not InteractTarget(BellName, id, InteractionRange, position) then
             BellOwned = false
             return
         end
 
         local opened = WaitUntil(function() return IsAddonReady("RetainerList") or ARIsBusy() == true end, RetryDelay, PollSeconds)
         if not opened and position and ARIsBusy() == false and not IsOccupiedSummoningBell() and IsPlayerAvailable() and not IsAddonReady("RetainerList") and not IsAddonReady("SelectYesno") then
-            InteractTarget(BellName, id, BellRange, position)
+            InteractTarget(BellName, id, InteractionRange, position)
         end
 
         if EchoLevel == "all" then
@@ -3728,6 +3729,11 @@ function CheckFarmingStep(blocked)
     if step ~= StepName then
         StepName     = step
         StepDeadline = step and os.time() + timeout or nil
+    elseif StepDeadline and os.time() >= StepDeadline and step == "FATE rewards" then
+        LogInfo(string.format("%s No rewards from FATE %s after %d seconds. Moving on..!!", LogPrefix, tostring(WaitingForFateRewards.fateId), timeout))
+        WaitingForFateRewards = nil
+        StepName              = nil
+        StepDeadline          = nil
     elseif StepDeadline and os.time() >= StepDeadline then
         Echo(string.format("Timed out waiting for %s..!!", step), LogPrefix)
         LogInfo(string.format("%s Timed out waiting for %s..!!", LogPrefix, step))
