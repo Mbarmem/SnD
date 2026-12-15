@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.0
+version: 1.0.1
 description: Delubrum Reginae - Coordinates party entry, boss fights and recovery after wipes
 plugin_dependencies:
 - AntiAfkKick-Dalamud
@@ -91,8 +91,9 @@ StopScript            = false  -- End the farm.
 StrangerCooldownUntil = nil
 
 QueueRequested = false  -- Only the registering account owns the queue.
-EntryAccepted  = false  -- Sjeros registration prompt.
 OfferAccepted  = false  -- Duty Ready window.
+EntryLogged    = false
+SealedLogged   = false
 
 EnabledYesAlready = false
 CombatState       = { rotation = "off", ai = false }
@@ -799,6 +800,7 @@ function RecoverFromWipe(reason, allowSolo)
     LogInfo(string.format("%s Wipe recovery: %s -- returning to the entrance..!!", LogPrefix, reason))
     StopRoutePath()
 
+    local promptLogged    = false
     local returnRequested = false
     local nextLogAt       = os.time() + RetryLogInterval
     local deadline        = os.time() + RecoveryTimeout
@@ -807,11 +809,14 @@ function RecoverFromWipe(reason, allowSolo)
             return AbortRun("Timed out returning to the entrance")
         end
 
-        if not returnRequested and IsAddonReady("SelectYesno") then
-            local prompt = GetNodeText("SelectYesno", 1, 2):lower()
-            if prompt:find("return to the starting point", 1, true) or prompt:find("return to the entrance", 1, true) then
+        if IsAddonReady("SelectYesno") then
+            local prompt = GetNodeText("SelectYesno", 1, 2)
+            if prompt:lower():find("return to the starting point", 1, true) or prompt:lower():find("return to the entrance", 1, true) then
                 returnRequested = true
                 Execute("/callback SelectYesno true 0")
+            elseif not promptLogged and prompt ~= "" then
+                promptLogged = true
+                LogInfo(string.format("%s Unrecognized return prompt %s..!!", LogPrefix, prompt))
             end
         elseif os.time() >= nextLogAt then
             LogInfo(string.format("%s Waiting for the return-to-entrance prompt..!!", LogPrefix))
@@ -920,6 +925,11 @@ function TryJoinSealedArea()
 
     local prompt = GetNodeText("SelectYesno", 1, 2)
     if type(prompt) ~= "string" or not string.find(prompt, SealedAreaPrompt, 1, true) then
+        if not SealedLogged and prompt and prompt ~= "" and not prompt:find(TeleportCrystalPrompt, 1, true) then
+            SealedLogged = true
+            LogInfo(string.format("%s Unrecognized sealed area prompt %s..!!", LogPrefix, prompt))
+        end
+
         return false
     end
 
@@ -930,8 +940,6 @@ function TryJoinSealedArea()
 
     LogInfo(string.format("%s Sealed-area teleport offered -- joining %s and discarding stale navigation..!!", LogPrefix, bossSegment.Name))
     StopRoutePath()
-
-    Execute("/callback SelectYesno true 0")
 
     local deadline = os.time() + PromptTimeout
     while os.time() < deadline do
@@ -944,6 +952,7 @@ function TryJoinSealedArea()
             break
         end
 
+        Execute("/callback SelectYesno true 0")
         Wait(ActionDelay)
     end
 
@@ -996,8 +1005,9 @@ function UseTeleportationCrystal()
         return false
     end
 
-    local confirmed = false
-    local deadline  = os.time() + TeleportCrystalTimeout
+    local promptLogged = false
+
+    local deadline = os.time() + TeleportCrystalTimeout
     while os.time() < deadline and not StopFlag and IsBoundByDuty() do
         if TryJoinSealedArea() then
             return true
@@ -1022,11 +1032,13 @@ function UseTeleportationCrystal()
             return true
         end
 
-        if not confirmed and IsAddonReady("SelectYesno") then
+        if IsAddonReady("SelectYesno") then
             local prompt = GetNodeText("SelectYesno", 1, 2)
             if type(prompt) == "string" and string.find(prompt, TeleportCrystalPrompt, 1, true) then
-                confirmed = true
                 Execute("/callback SelectYesno true 0")
+            elseif not promptLogged and prompt ~= "" then
+                promptLogged = true
+                LogInfo(string.format("%s Unrecognized crystal prompt %s..!!", LogPrefix, prompt))
             end
         end
 
@@ -1942,14 +1954,13 @@ end
 
 function AcceptEntryConfirms()
     OfferAccepted = DFConfirmDuty("Delubrum Reginae", OfferAccepted)
-    if not OfferAccepted and not EntryAccepted and not IsAddonReady("ContentsFinderConfirm") and IsAddonReady("SelectYesno") then
-        local prompt   = GetNodeText("SelectYesno", 1, 2):lower()
-        local request  = prompt:match("^%s*(.-)%s*$")
-        local enter    = request == "enter delubrum reginae?" or request == "do you wish to enter delubrum reginae?"
-        local register = request == "register for delubrum reginae?" or request == "do you wish to register for delubrum reginae?"
-        if enter or register then
-            EntryAccepted = true
+    if not OfferAccepted and not IsAddonReady("ContentsFinderConfirm") and IsAddonReady("SelectYesno") then
+        local prompt = GetNodeText("SelectYesno", 1, 2)
+        if prompt:lower():gsub("%s+", " "):find("delubrum reginae", 1, true) and prompt:find("%?%s*$") then
             Execute("/callback SelectYesno true 0")
+        elseif not EntryLogged and prompt:find("%S") then
+            EntryLogged = true
+            LogInfo(string.format("%s Unrecognized entry prompt %s..!!", LogPrefix, prompt))
         end
     end
 end
@@ -2030,6 +2041,8 @@ function WaitForQueueParty()
 end
 
 function EnterDuty()
+    EntryLogged  = false
+    SealedLogged = false
     if IsBetweenAreas() or not HasPartySize(RequiredPartySize) then
         return false
     end
@@ -2049,7 +2062,6 @@ function EnterDuty()
 
         QueueRequested = false
         OfferAccepted  = false
-        EntryAccepted  = false
 
         if not RegisterForDelubrum() then
             return false
@@ -2336,7 +2348,6 @@ function RunDRNormal()
         if entered then
             QueueRequested = false
             OfferAccepted  = false
-            EntryAccepted  = false
 
             if not RequirePlayer() then
                 break
