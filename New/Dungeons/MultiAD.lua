@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.0
+version: 1.0.1
 description: Multi-account AutoDuty - Lead dungeon runs or monitor party offers until stopped
 plugin_dependencies:
 - AutoDuty
@@ -111,6 +111,12 @@ PluginTimeout     = 5
 
 DutyModeKey = "Meta.DutyModeEnum"
 UnsyncedKey = "Meta.Unsynced"
+
+-------------------
+--    Prompts    --
+-------------------
+
+RaisePrompt = "Accept Raise from"
 
 --=========================== FUNCTIONS ==========================--
 
@@ -398,6 +404,18 @@ function DisableYesAlready()
     return false
 end
 
+function AcceptRaise()
+    if not IsAddonReady("SelectYesno") then
+        return
+    end
+
+    local text = GetNodeText("SelectYesno", 1, 2) or ""
+    text = text:gsub("%s+", " "):match("^%s*(.-)%s*$")
+    if text:sub(1, #RaisePrompt) == RaisePrompt then
+        Execute("/callback SelectYesno true 0")
+    end
+end
+
 function MonitorSecondary()
     local deadAt
     local deadline = os.time() + MaxTime
@@ -413,6 +431,8 @@ function MonitorSecondary()
 
             if IsDead() then
                 deadAt = deadAt or os.time()
+                AcceptRaise()
+
                 if not warned and os.time() >= deadAt + DeathWarningDelay then
                     warned = true
                     LogInfo(string.format("%s Player has been dead for two minutes..!!", LogPrefix))
