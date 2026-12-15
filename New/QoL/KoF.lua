@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.0
+version: 2.1.1
 description: Kupo of Fortune - Play available cards near Lizbeth in the Firmament. Enable Kupo of Fortune in YesAlready or scratch each card manually.
 plugin_dependencies:
 - vnavmesh
@@ -81,6 +81,10 @@ function OnCleanup()
     if TargetOwned and not IsBetweenAreas() and IsInZone(Firmament) and HasTarget(NpcName, false, TargetId) then
         ClearTarget()
     end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
+    end
 end
 
 -------------------
@@ -100,7 +104,7 @@ function CanStart()
 end
 
 function PrepareKoF()
-    if not DFGetQueueState then
+    if not DFGetQueueState or not WaitForPlayer then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -182,7 +186,7 @@ function MoveToLizbeth()
     end
 
     StopMoving()
-    if not AtLizbeth() or not CanStart() then
+    if not AtLizbeth() or not WaitForPlayer(deadline - os.time()) or not AtLizbeth() or not CanStart() then
         Echo(string.format("Could not reach Lizbeth..!!"), LogPrefix)
         LogInfo(string.format("%s Could not reach Lizbeth..!!", LogPrefix))
         return false
