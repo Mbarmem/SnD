@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: Cosmic Exploration - Repeat three FATE interactions until stopped
 plugin_dependencies:
 - vnavmesh
@@ -61,6 +61,7 @@ MoveTimeout     = 120
 TargetAttempts  = 20
 PollDelay       = 0.1
 ResponseTimeout = 10
+HandInDelay     = 1
 ChargeDelay     = 8
 
 ---------------
@@ -79,6 +80,10 @@ TargetRange   = 2
 function OnCleanup()
     if OwnedTarget and IsInZone(StartZone) and HasTarget(OwnedTarget.name, false, OwnedTarget.id, OwnedTarget.position) then
         ClearTarget()
+    end
+
+    if type(LogPendingPrompt) == "function" then
+        LogPendingPrompt(LogPrefix)
     end
 end
 
@@ -204,6 +209,7 @@ function UseTarget(name, step, carrying)
     end
 
     local deadline = os.time() + ResponseTimeout
+    local retryAt  = allowBusy and os.time() + HandInDelay
     repeat
         if not CanContinue() then
             break
@@ -212,6 +218,16 @@ function UseTarget(name, step, carrying)
         if wasBusy then
             if IsPlayerAvailable() and not IsPlayerCasting() then
                 return true
+            end
+
+            if IsPlayerCasting() or IsOccupiedInQuestEvent() or IsAddonReady("Talk") or IsAddonReady("SelectYesno") or IsAddonReady("SelectString") or IsAddonReady("SelectIconString") then
+                retryAt = nil
+            elseif retryAt and os.time() >= retryAt and not PathIsRunning() and not PathfindInProgress() then
+                if not InteractTarget(name, id, TargetRange, position) then
+                    break
+                end
+
+                retryAt = os.time() + HandInDelay
             end
         elseif IsPlayerCasting() or not IsPlayerAvailable() or (HasTarget(name, false, id, position) and not Entity.Target.IsTargetable) then
             if charging then
