@@ -3739,16 +3739,57 @@ end
 
 --------------------------------------------------------------------
 
---- Acquires a target and verifies its name, ID, targetable state and static position
---- @param name string             target name or prefix
---- @param maxRetries number?      [optional] maximum retry attempts (default 20)
---- @param sleepTime number?       [optional] wait time between retries in seconds (default 0.1)
---- @param allowPrefix boolean?    [optional] accept a case-insensitive prefix (default true), false for an exact name
---- @return boolean success        true if the requested target was acquired, false otherwise
+--- Finds the closest targetable object with an exact name, ignoring case
+--- @param name string           full object name
+--- @param entityId number?      [optional] required ID, nil accepts any nonzero ID
+--- @param position userdata?    [optional] required position of a static object with the ID 0xE0000000, within 0.5 yalms
+--- @return userdata? object     closest matching game object, nil if none is targetable or the player position is unavailable
+--- @overload fun(name: string): userdata?
+--- @overload fun(name: string, entityId: number): userdata?
+function FindClosestNamedObject(name, entityId, position)
+    local playerPos = GetPlayerPosition()
+    if not playerPos or type(name) ~= "string" then
+        LogDebug("[MoLib] FindClosestNamedObject: name or player position unavailable")
+        return nil
+    end
+
+    local wanted          = string.lower(name)
+    local closestObject   = nil
+    local closestDistance = math.huge
+    for i = 0, Svc.Objects.Length - 1 do
+        local obj     = Svc.Objects[i]
+        local objName = obj and obj.Name and obj.Name.TextValue
+        local id      = obj and obj.EntityId
+        if objName and string.lower(objName) == wanted and obj.IsTargetable and id and id ~= 0 and (not entityId or id == entityId) then
+            local distance = GetDistance(obj.Position, playerPos)
+            local expected = not position or id ~= 0xE0000000 or GetDistance(obj.Position, position) <= 0.5
+            if expected and distance < closestDistance then
+                closestDistance = distance
+                closestObject   = obj
+            end
+        end
+    end
+
+    LogDebug(string.format("[MoLib] FindClosestNamedObject: '%s' -> %s", name, closestObject and string.format("%.2f yalms", closestDistance) or "none"))
+    return closestObject
+end
+
+--------------------------------------------------------------------
+
+--- Acquires the closest target with the name and verifies its name, ID, targetable state and static position
+--- @param name string              target name or prefix
+--- @param maxRetries number?       [optional] maximum retry attempts (default 20)
+--- @param sleepTime number?        [optional] wait time between retries in seconds (default 0.1)
+--- @param allowPrefix boolean?     [optional] accept a case-insensitive prefix (default true), false for an exact name
+--- @param expectedId number?       [optional] only accept the object with this ID (default nil, the closest object)
+--- @param expectedPos userdata?    [optional] expected position when expectedId is the shared static ID 0xE0000000
+--- @return boolean success         true if the requested target was acquired, false otherwise
 --- @overload fun(name: string): boolean
 --- @overload fun(name: string, maxRetries: number): boolean
 --- @overload fun(name: string, maxRetries: number, sleepTime: number): boolean
-function Target(name, maxRetries, sleepTime, allowPrefix)
+--- @overload fun(name: string, maxRetries: number, sleepTime: number, allowPrefix: boolean): boolean
+--- @overload fun(name: string, maxRetries: number, sleepTime: number, allowPrefix: boolean, expectedId: number): boolean
+function Target(name, maxRetries, sleepTime, allowPrefix, expectedId, expectedPos)
     maxRetries  = maxRetries or 20
     sleepTime   = sleepTime or 0.1
     allowPrefix = allowPrefix ~= false
@@ -3782,8 +3823,8 @@ function Target(name, maxRetries, sleepTime, allowPrefix)
         return false
     end
 
-    local entityId = targetEntity.EntityId
-    local position = targetEntity.Position
+    local entityId = expectedId or targetEntity.EntityId
+    local position = expectedPos or targetEntity.Position
     if not entityId or entityId == 0 or (entityId == 0xE0000000 and not position) then
         LogDebug("[MoLib] Target: entity ID or static position unavailable")
         return false
@@ -3792,8 +3833,16 @@ function Target(name, maxRetries, sleepTime, allowPrefix)
     retries          = 0
     local didAttempt = false
     while retries < maxRetries do
-        if not didAttempt and targetEntity.SetAsTarget then
-            targetEntity:SetAsTarget()
+        if not didAttempt then
+            local closest = FindClosestNamedObject(resolvedName, expectedId, expectedPos)
+            if closest then
+                entityId           = closest.EntityId
+                position           = closest.Position
+                Svc.Targets.Target = closest
+            elseif targetEntity.SetAsTarget then
+                targetEntity:SetAsTarget()
+            end
+
             didAttempt = true
             Wait(sleepTime)
         else
