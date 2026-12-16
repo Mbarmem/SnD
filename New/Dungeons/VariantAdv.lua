@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.6
+version: 2.1.7
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -746,7 +746,7 @@ function RunVariantAdv()
     local missingBoss   = type(BossModSetPreset) ~= "function" or type(BossModGetPreset) ~= "function" or type(IsIpcReady) ~= "function" or type(GetClassJobId) ~= "function"
     local missingCombat = type(RotationSolverSetModeWithState) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverChangeMode) ~= "function"
     local missingTravel = type(CanTravel) ~= "function" or type(Lifestream) ~= "function" or type(LifestreamIsBusy) ~= "function" or type(PathIsRunning) ~= "function" or type(PathfindInProgress) ~= "function" or type(MoveTo) ~= "function"
-    local missingDuty   = type(IsOutsideDuty) ~= "function" or type(DFConfirmDuty) ~= "function" or type(DFCancelQueue) ~= "function" or type(DFGetQueueState) ~= "function" or type(LeaveInstance) ~= "function"
+    local missingDuty   = type(IsOutsideDuty) ~= "function" or type(DFConfirmDuty) ~= "function" or type(GetAddonTexts) ~= "function" or type(DFCancelQueue) ~= "function" or type(DFGetQueueState) ~= "function" or type(LeaveInstance) ~= "function"
     local missingAction = type(Target) ~= "function" or type(HasTarget) ~= "function" or type(InteractTarget) ~= "function" or type(WaitUntil) ~= "function" or type(Repair) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForAddon) ~= "function" or type(GetItemCount) ~= "function"
     if missingBoss or missingCombat or missingTravel or missingDuty or missingAction then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
