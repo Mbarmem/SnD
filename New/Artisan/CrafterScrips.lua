@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: Artisan - Script for Crafting & Turning In
 plugin_dependencies:
 - Artisan
@@ -641,10 +641,17 @@ function WaitForCraftEnd()
         Wait(PollSeconds)
     end
 
-    if IsAddonReady("RecipeNote") then
-        Execute("/callback RecipeNote true -1")
+    while os.time() < deadline do
+        if IsAddonReady("RecipeNote") then
+            Execute("/callback RecipeNote true -1")
+        elseif IsPlayerAvailable() then
+            return true
+        end
+
+        Wait(PollSeconds)
     end
-    return WaitForPlayer(math.max(0, deadline - os.time()))
+
+    return false
 end
 
 ----------------
