@@ -1,14 +1,10 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.7
+version: 2.2.0
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
-- Artisan
 - Lifestream
-- Questionable
-- RotationSolver
-- TextAdvance
 - vnavmesh
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -227,18 +223,20 @@ LogPrefix         = "[AlliedSocietiesQuests]"
 --    State Management    --
 ----------------------------
 
-ToDoList        = {}
-TimersOpened    = false
-AdvanceStarted  = false
-OwnedQuestId    = nil
-StopReported    = false
-ReleaseReported = false
-TimersReported  = false
-GiverTarget     = nil
-MenuOpened      = false
-MountOwned      = false
-MountReported   = false
-Remaining       = nil
+CollectionStarted = false
+RestoreReported   = false
+ToDoList          = {}
+TimersOpened      = false
+AdvanceStarted    = false
+OwnedQuestId      = nil
+StopReported      = false
+ReleaseReported   = false
+TimersReported    = false
+GiverTarget       = nil
+MenuOpened        = false
+MountOwned        = false
+MountReported     = false
+Remaining         = nil
 
 --============================ CONSTANT ==========================--
 
@@ -253,6 +251,13 @@ PickupTimeout = 60
 QuestTimeout  = 1800
 RetryDelay    = 2
 PollDelay     = 0.2
+
+---------------
+--    Run    --
+---------------
+
+Collection  = "Dailies"
+WaitPlugins = { "Artisan", "Questionable", "RotationSolver", "TextAdvance" }
 
 -----------------------
 --    Allied Data    --
@@ -712,6 +717,51 @@ SocietyConfigKeys = {
 
 --=========================== FUNCTIONS ==========================--
 
+-----------------------
+--    Collections    --
+-----------------------
+
+function EnableRunCollection()
+    if RunCollection then
+        Echo(string.format("Finish the active collection run before starting AlliedSocietiesQuests..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish the active collection run before starting AlliedSocietiesQuests..!!", LogPrefix))
+        return false
+    end
+
+    CollectionStarted = true
+
+    local success, reason = StartCollection(Collection, { waitFor = WaitPlugins, timeout = LoadTimeout })
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+        return false
+    end
+
+    return true
+end
+
+function RestoreCollection()
+    if not CollectionStarted then
+        return true
+    end
+
+    if RunCollection and RunCollection.restoreTarget == false and not OwnedQuestId and HasPlugin("Questionable") and QuestionableIsRunning() then
+        RunCollection.restoreTarget = nil
+        Echo(string.format("Leaving %s on for the active Questionable quest..!!", Collection), LogPrefix)
+        LogInfo(string.format("%s Leaving %s on for the active Questionable quest..!!", LogPrefix, Collection))
+    end
+
+    CollectionStarted = not EndCollection()
+
+    if CollectionStarted and not RestoreReported then
+        RestoreReported = true
+        Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+    end
+
+    return not CollectionStarted
+end
+
 -------------------
 --    Cleanup    --
 -------------------
@@ -826,7 +876,7 @@ function ReleaseGiver()
 end
 
 function RestoreTextAdvance()
-    if not AdvanceStarted or TextAdvanceSetControl(LogPrefix, false) then
+    if not AdvanceStarted or not HasPlugin("TextAdvance") or TextAdvanceSetControl(LogPrefix, false) then
         AdvanceStarted = false
         return true
     end
@@ -856,6 +906,7 @@ function OnCleanup()
     end
 
     RestoreTextAdvance()
+    RestoreCollection()
 
     if type(LogPendingPrompt) == "function" then
         LogPendingPrompt(LogPrefix)
@@ -921,7 +972,7 @@ function DialogueOpen()
 end
 
 function PrepareQuests()
-    if type(ReadAllowances) ~= "function" or type(WaitUntil) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(SwitchJob) ~= "function" or type(GetClassJobId) ~= "function" then
+    if type(ReadAllowances) ~= "function" or type(WaitUntil) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(SwitchJob) ~= "function" or type(GetClassJobId) ~= "function" or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -940,6 +991,22 @@ function PrepareQuests()
     end
 
     if not LoadSocieties() then
+        return false
+    end
+
+    if PathIsRunning() or PathfindInProgress() or LifestreamIsBusy() then
+        Echo(string.format("Finish active travel before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Finish active travel before starting..!!", LogPrefix))
+        return false
+    end
+
+    if HasPlugin("Questionable") and QuestionableIsRunning() then
+        Echo(string.format("Another Questionable quest is active. Leaving it running..!!"), LogPrefix)
+        LogInfo(string.format("%s Another Questionable quest is active. Leaving it running..!!", LogPrefix))
+        return false
+    end
+
+    if not EnableRunCollection() then
         return false
     end
 
@@ -1485,7 +1552,7 @@ function RunAlliedSocietiesQuests()
         end
     end
 
-    return RestoreTextAdvance()
+    return RestoreTextAdvance() and RestoreCollection()
 end
 
 function Finish(success)
