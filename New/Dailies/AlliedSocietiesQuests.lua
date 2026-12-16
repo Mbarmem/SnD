@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.2
+version: 2.2.3
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Lifestream
@@ -1048,7 +1048,7 @@ end
 
 function TravelToSociety(entry)
     local society = entry.society
-    local options = { attempts = TravelAttempts, readyTimeout = LoadTimeout, canContinue = IdleForTravel }
+    local options = { attempts = TravelAttempts, readyTimeout = LoadTimeout }
     if not TravelWithRetry(entry.destination, society.zoneId, LogPrefix, options) or not IsInZone(society.zoneId) or not IdleForTravel() or DialogueOpen() then
         Echo(string.format("Could not reach %s for %s..!!", entry.destination, entry.name), LogPrefix)
         LogInfo(string.format("%s Could not reach %s for %s..!!", LogPrefix, entry.destination, entry.name))
@@ -1157,10 +1157,16 @@ function PickupQuests(entry)
                 break
             end
 
-            if not QuestionableIsQuestLocked(tostring(questId)) then
+            local available = Quests.IsQuestAccepted(questId) or IPC.Questionable.IsReadyToAcceptQuest(tostring(questId))
+            if available and not QuestionableIsQuestLocked(tostring(questId)) then
                 if blacklist[questId] then
                     blacklistedCount = blacklistedCount + 1
                 else
+                    if not Quests.IsQuestAccepted(questId) then
+                        WaitForPlayer()
+                        Mount(nil, MenuTimeout)
+                    end
+
                     QuestsStarted = true
                     QuestionableClearQuestPriority()
                     QuestionableAddQuestPriority(tostring(questId))
