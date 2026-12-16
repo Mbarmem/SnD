@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Poetics Dump - Buy Unidentifiable Ore and exchange it for Grade 3 Thanalan Topsoil in Idyllshire.
 plugin_dependencies:
 - Lifestream
@@ -376,31 +376,6 @@ function WaitForOreRow()
     return nil
 end
 
-function TopsoilListed()
-    local addon = Addons.GetAddon(TopsoilShop.addon)
-    if not addon or not addon.Ready or not addon.AtkValues or not luanet or not luanet.each then
-        return false
-    end
-
-    for value in luanet.each(addon.AtkValues) do
-        if tonumber(value.ValueString) == TopsoilItemId then
-            return true
-        end
-    end
-
-    return false
-end
-
-function CheckTopsoilShop()
-    if WaitUntil(TopsoilListed, UpdateTimeout, PollSeconds) then
-        return true
-    end
-
-    Echo(string.format("Could not find Grade 3 Thanalan Topsoil in the shop at %s..!!", TopsoilShop.name), LogPrefix)
-    LogInfo(string.format("%s Could not find Grade 3 Thanalan Topsoil in the shop at %s..!!", LogPrefix, TopsoilShop.name))
-    return false
-end
-
 function PromptPrice()
     local digits = GetNodeText(OreShop.prompt, 1, 2):gsub("%D", "")
     return tonumber(digits)
@@ -510,7 +485,7 @@ function RunPoeticsDump()
     end
 
     if GetItemCount(OreItemId) > 0 then
-        if not OpenShop(TopsoilShop) or not CheckTopsoilShop() then
+        if not OpenShop(TopsoilShop) then
             return false
         end
 
