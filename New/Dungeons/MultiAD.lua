@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.2
+version: 1.0.3
 description: Multi-account AutoDuty - Lead dungeon runs or monitor party offers until stopped
 plugin_dependencies:
 - AutoDuty
@@ -559,7 +559,7 @@ function RunMultiAD()
     local missingDuty   = type(WaitUntil) ~= "function" or type(IsOutsideDuty) ~= "function" or type(DFGetQueueState) ~= "function" or type(HasPartySize) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyIsRunning) ~= "function"
     local missingCombat = type(RotationSolverSetModeWithState) ~= "function" or type(BossModRebornSetAIWithState) ~= "function" or type(BossModRebornIsAIEnabled) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(CombatPluginsIdle) ~= "function"
     local missingLeader = PrimaryPlayer and (type(WaitForRequiredParty) ~= "function" or type(DFIsDutyComplete) ~= "function" or type(DFCancelQueue) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function")
-    local missingMember = not PrimaryPlayer and (type(DFConfirmDuty) ~= "function" or type(IsYesAlreadyRunning) ~= "function" or type(SetYesAlready) ~= "function")
+    local missingMember = not PrimaryPlayer and (type(DFConfirmDuty) ~= "function" or type(GetAddonTexts) ~= "function" or type(IsYesAlreadyRunning) ~= "function" or type(SetYesAlready) ~= "function")
     if missingPlayer or missingDuty or missingCombat or missingLeader or missingMember then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
