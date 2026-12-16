@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.4
+version: 2.2.5
 description: Jumbo Cactpot - Claim prizes and buy weekly tickets with Saucy
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -62,10 +62,10 @@ PollSeconds      = 0.2
 
 GoldSaucer = 144
 ModuleName = "JumboCactpot"
-NpcRange   = 3
 BoardRange = 30
 Broker     = "Jumbo Cactpot Broker"
 Cashier    = "Cactpot Cashier"
+NpcRanges  = { [Broker] = 4, [Cashier] = 5 }
 
 --=========================== FUNCTIONS ==========================--
 
@@ -221,7 +221,7 @@ end
 
 function AtNpc(name)
     local position = NpcPosition(name)
-    return position and GetDistanceToPoint(position.X, position.Y, position.Z) <= NpcRange
+    return position and GetDistanceToPoint(position.X, position.Y, position.Z) <= NpcRanges[name]
 end
 
 function MoveToNpc(name)
