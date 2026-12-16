@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.7
+version: 2.0.8
 description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
@@ -722,19 +722,14 @@ function ReadCredits()
 end
 
 function ReadCreditMenu()
-    if not IsAddonReady("SelectString") then
-        return nil
-    end
-
-    local addon = Addons.GetAddon("SelectString")
-    if not addon or not addon.Ready or not addon.AtkValues or not luanet or not luanet.each then
+    local texts = GetAddonTexts("SelectString")
+    if not texts then
         return nil
     end
 
     local choices = {}
 
-    for value in luanet.each(addon.AtkValues) do
-        local text = tostring(value.ValueString or "")
+    for _, text in ipairs(texts) do
         if text:find("%a%a%a") or text:find("[\128-\255]") then
             table.insert(choices, text)
         end
@@ -1079,7 +1074,7 @@ function RunTokens()
         LimitConfig = 0
     end
 
-    if LimitConfig > 0 and (type(TextAdvanceSetControl) ~= "function" or type(TextAdvanceIsEnabled) ~= "function") then
+    if LimitConfig > 0 and (type(TextAdvanceSetControl) ~= "function" or type(TextAdvanceIsEnabled) ~= "function" or type(GetAddonTexts) ~= "function") then
         Echo(string.format("Refresh MoLib before using TextAdvance for credit exchange..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh MoLib before using TextAdvance for credit exchange..!!", LogPrefix))
         return false
