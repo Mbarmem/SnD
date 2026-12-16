@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Poetics Dump - Buy Unidentifiable Ore and exchange it for Grade 3 Thanalan Topsoil in Idyllshire.
 plugin_dependencies:
 - Lifestream
@@ -73,8 +73,15 @@ ShopPosition = { x = -12.30, y = 211.00, z = -40.85 }
 ArrivalRange = 1
 ShopRange    = 5
 
-OreShop     = { name = "Hismena", menu = 6, row = 7, addon = "ShopExchangeCurrency", prompt = "SelectYesno" }
+OreShop     = { name = "Hismena", menu = 6, addon = "ShopExchangeCurrency", prompt = "SelectYesno" }
 TopsoilShop = { name = "Bertana", menu = 5, row = 1, addon = "ShopExchangeItem",     prompt = "ShopExchangeItemDialog" }
+
+-- Where the open currency shop window keeps its list
+ShopCountValue = 4
+ShopCostValue  = 456
+ShopItemValue  = 1066
+ShopRowValue   = 1310
+ShopMaxItems   = 122
 
 --=========================== FUNCTIONS ==========================--
 
@@ -327,6 +334,78 @@ function LeaveShop()
     return true
 end
 
+function ShopNumber(addon, index)
+    local value = addon:GetAtkValue(index)
+    return value and tonumber(value.ValueString)
+end
+
+-- The game hides items the character has not unlocked, so the row of the ore differs between characters
+function FindOreRow()
+    local addon = Addons.GetAddon(OreShop.addon)
+    if not addon or not addon.Ready then
+        return nil
+    end
+
+    local count = ShopNumber(addon, ShopCountValue)
+    if not count or count < 1 or count > ShopMaxItems then
+        return nil
+    end
+
+    for i = 0, count - 1 do
+        if ShopNumber(addon, ShopItemValue + i) == OreItemId and ShopNumber(addon, ShopCostValue + i) == OrePrice then
+            return ShopNumber(addon, ShopRowValue + i)
+        end
+    end
+
+    return nil
+end
+
+function WaitForOreRow()
+    local deadline = os.time() + UpdateTimeout
+    while IsAddonReady(OreShop.addon) and HasTarget(OreShop.name) and os.time() < deadline do
+        local row = FindOreRow()
+        if row then
+            return row
+        end
+
+        Wait(PollSeconds)
+    end
+
+    Echo(string.format("Could not find Unidentifiable Ore in the shop at %s..!!", OreShop.name), LogPrefix)
+    LogInfo(string.format("%s Could not find Unidentifiable Ore in the shop at %s..!!", LogPrefix, OreShop.name))
+    return nil
+end
+
+function TopsoilListed()
+    local addon = Addons.GetAddon(TopsoilShop.addon)
+    if not addon or not addon.Ready or not addon.AtkValues or not luanet or not luanet.each then
+        return false
+    end
+
+    for value in luanet.each(addon.AtkValues) do
+        if tonumber(value.ValueString) == TopsoilItemId then
+            return true
+        end
+    end
+
+    return false
+end
+
+function CheckTopsoilShop()
+    if WaitUntil(TopsoilListed, UpdateTimeout, PollSeconds) then
+        return true
+    end
+
+    Echo(string.format("Could not find Grade 3 Thanalan Topsoil in the shop at %s..!!", TopsoilShop.name), LogPrefix)
+    LogInfo(string.format("%s Could not find Grade 3 Thanalan Topsoil in the shop at %s..!!", LogPrefix, TopsoilShop.name))
+    return false
+end
+
+function PromptPrice()
+    local digits = GetNodeText(OreShop.prompt, 1, 2):gsub("%D", "")
+    return tonumber(digits)
+end
+
 function Trade(shop, quantity, ore, balance)
     if not AtShops() or not CanTravel() or not HasTarget(shop.name) or not IsAddonReady(shop.addon) or IsAddonReady(OreShop.prompt) or IsAddonReady(TopsoilShop.prompt) then
         Echo(string.format("Check the shop and target before trading with %s..!!", shop.name), LogPrefix)
@@ -334,7 +413,15 @@ function Trade(shop, quantity, ore, balance)
         return false
     end
 
-    local buying   = shop == OreShop
+    local buying = shop == OreShop
+    local row    = shop.row
+    if buying then
+        row = WaitForOreRow()
+        if not row then
+            return false
+        end
+    end
+
     local topsoil  = GetItemCount(TopsoilItemId)
     local deadline = os.time() + UpdateTimeout
     local accepted = false
@@ -345,7 +432,7 @@ function Trade(shop, quantity, ore, balance)
         return false
     end
 
-    Execute(string.format("/callback %s true 0 %d %d 0", shop.addon, shop.row, quantity))
+    Execute(string.format("/callback %s true 0 %d %d 0", shop.addon, row, quantity))
     repeat
         Wait(PollSeconds)
         local currentOre = GetItemCount(OreItemId)
@@ -365,6 +452,13 @@ function Trade(shop, quantity, ore, balance)
             if currentOre ~= ore or (buying and GetItemCount(PoeticsItemId) ~= balance) then
                 break
             end
+
+            if buying and PromptPrice() ~= quantity * OrePrice then
+                Echo(string.format("Declined a purchase at %s because the price was not %d Poetics..!!", shop.name, quantity * OrePrice), LogPrefix)
+                LogInfo(string.format("%s Declined a purchase at %s because the price was not %d Poetics..!!", LogPrefix, shop.name, quantity * OrePrice))
+                return false
+            end
+
             Execute(string.format("/callback %s true 0", shop.prompt))
             accepted = true
         end
@@ -416,7 +510,7 @@ function RunPoeticsDump()
     end
 
     if GetItemCount(OreItemId) > 0 then
-        if not OpenShop(TopsoilShop) then
+        if not OpenShop(TopsoilShop) or not CheckTopsoilShop() then
             return false
         end
 
