@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.7
+version: 2.1.8
 description: Forager - Script for Fishing Gatherer Scrips
 plugin_dependencies:
 - AutoHook
@@ -565,7 +565,8 @@ function WalkTo(point, range, fly, retrySpot)
     while os.time() < deadline do
         Wait(PollSeconds)
 
-        if GetDistanceToPoint(point.x, point.y, point.z) <= range then
+        local landing = fly and (PathfindInProgress() or PathIsRunning())
+        if not landing and GetDistanceToPoint(point.x, point.y, point.z) <= range then
             StopMoving()
             return true
         end
@@ -1086,9 +1087,8 @@ function MoveToFishingSpot()
 
     while IsMounted() do
         if os.time() >= deadline then
-            Echo(string.format("Could not dismount at the fishing spot..!!"), LogPrefix)
-            LogInfo(string.format("%s Could not dismount at the fishing spot..!!", LogPrefix))
-            return false
+            ReportMovementFailure("Could not dismount at the fishing spot", true)
+            return true, false
         end
 
         ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
@@ -1101,12 +1101,20 @@ function MoveToFishingSpot()
         return false
     end
 
-    local point = SelectedFish.fishingSpots.pointToFace
-    Moving = true
-    PathMoveTo({ point.x, point.y, point.z })
-    Wait(FaceDelay)
-    StopMoving()
     return true, true
+end
+
+function CastTowardWater()
+    if not PathfindInProgress() and not PathIsRunning() then
+        local point = SelectedFish.fishingSpots.pointToFace
+        Moving = true
+        PathMoveTo({ point.x, point.y, point.z })
+        Wait(FaceDelay)
+        return
+    end
+
+    ExecuteAction(CharacterAction.Actions.castFishing)
+    Wait(FaceDelay)
 end
 
 function UseConsumable(name, status)
@@ -1158,24 +1166,37 @@ function FishAtSpot()
     LogInfo(string.format("%s Fishing for %s..!!", LogPrefix, SelectedFish.fishName))
     local moveAt   = os.time() + MoveSpotsAfter * 60
     local deadline = os.time() + FishingTimeout
+    local checkAt  = os.time() + StuckTimeout
+    local previous = Player.Entity.Position
     while not FishAmiss and os.time() < moveAt and os.time() < ResetAt do
         if GetInventoryFreeSlotCount() <= MinInventoryFreeSlots or GetItemCount(BaitId) == 0 then
             break
         end
 
         if IsFishing() or IsGathering() then
+            StopMoving()
             deadline = os.time() + FishingTimeout
+            checkAt  = os.time() + StuckTimeout
+            previous = Player.Entity.Position
+            Wait(ActionDelay)
         elseif os.time() >= deadline then
             Echo(string.format("Could not start fishing. Check the bait and AutoHook preset..!!"), LogPrefix)
             LogInfo(string.format("%s Could not start fishing. Check the bait and AutoHook preset..!!", LogPrefix))
             return false
-        elseif IsPlayerAvailable() then
-            ExecuteAction(CharacterAction.Actions.castFishing)
-        end
+        elseif os.time() >= checkAt then
+            if GetDistanceToPoint(previous.X, previous.Y, previous.Z) < 2 then
+                LogInfo(string.format("%s Could not cast here. Trying another spot..!!", LogPrefix))
+                break
+            end
 
-        Wait(ActionDelay)
+            checkAt  = os.time() + StuckTimeout
+            previous = Player.Entity.Position
+        else
+            CastTowardWater()
+        end
     end
 
+    StopMoving()
     StopFishing()
     deadline = os.time() + FishingTimeout
 
