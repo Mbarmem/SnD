@@ -4219,6 +4219,28 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the status text of a named row in the open Timers window
+--- @param rowName string        the name shown on the left of the row
+--- @return string|nil status    status text, nil if the window is not ready or has no such row
+function GetTimerStatus(rowName)
+    if not IsAddonReady("ContentsInfo") then
+        return nil
+    end
+
+    for index = 0, 14 do
+        local row  = index == 0 and 4 or 41000 + index
+        local name = GetNodeText("ContentsInfo", 1, 4, row, 6, 7)
+        if name:match("^%s*(.-)%s*$") == rowName then
+            return GetNodeText("ContentsInfo", 1, 4, row, 6, 8)
+        end
+    end
+
+    LogDebug(string.format("[MoLib] GetTimerStatus: no row named '%s'", rowName))
+    return nil
+end
+
+--------------------------------------------------------------------
+
 --- Reads allied society allowances from the open Timers window
 --- @param maximum number       highest valid count
 --- @param interval number      seconds between checks
@@ -4228,12 +4250,8 @@ end
 function ReadAllowances(maximum, interval, timeout)
     local count
     local ready = WaitUntil(function()
-        if not IsAddonReady("ContentsInfo") then
-            return false
-        end
-
-        local text = GetNodeText("ContentsInfo", 1, 4, 41009, 6, 8)
-        count      = tonumber(text:match("^[^%d%-]*(%d+)%s*$"))
+        local status = GetTimerStatus("Next Allied Society Daily Quest Allowance")
+        count        = status and tonumber(status:match("Allowances:%s*(%d+)%s*$"))
         return count ~= nil and count <= maximum
     end, timeout or 10, interval)
 
