@@ -1413,12 +1413,10 @@ function BossModAIConfig(field, value)
     end
 
     local result = CallIpc("BossMod.Configuration", types, args, false)
-    if result and result.Count == 1 then
-        local text = ToCleanString(result[0]):lower():match("(%a+)%s*$")
-        if text == "true" or text == "false" then
-            LogDebug(string.format("[MoLib] BossModAIConfig: %s -> %s", field, text))
-            return text == "true"
-        end
+    local text   = tostring(result):lower():match('^%s*%[%s*"(%a+)"%s*%]')
+    if text == "true" or text == "false" then
+        LogDebug(string.format("[MoLib] BossModAIConfig: %s -> %s", field, text))
+        return text == "true"
     end
 
     LogDebug(string.format("[MoLib] BossModAIConfig: %s unavailable", field))
@@ -2942,17 +2940,20 @@ end
 
 --------------------------------------------------------------------
 
---- Resolves the map flag on the mesh and submits a path to it
+--- Starts a vnavmesh path to the map flag and confirms it began
 --- @param fly boolean      true for a flying path
---- @return boolean sent    true if the mesh accepted the request
+--- @return boolean sent    true if a path started, false otherwise
 function VnavmeshMoveToFlag(fly)
-    local point = CallIpc("vnavmesh.Query.Mesh.FlagToPoint", { "object" })
-    if not point or PathIsRunning() or PathfindInProgress() then
-        LogDebug("[MoLib] VnavmeshMoveToFlag: no flag point or navigation busy")
+    if PathIsRunning() or PathfindInProgress() then
+        LogDebug("[MoLib] VnavmeshMoveToFlag: navigation busy")
         return false
     end
 
-    return PathfindAndMoveTo(point.X, point.Y, point.Z, fly)
+    Execute(fly and "/vnav flyflag" or "/vnav moveflag")
+
+    local sent = WaitUntil(function() return PathfindInProgress() or PathIsRunning() end, 2, 0.1)
+    LogDebug(string.format("[MoLib] VnavmeshMoveToFlag: %s", tostring(sent)))
+    return sent
 end
 
 --------------------------------------------------------------------
