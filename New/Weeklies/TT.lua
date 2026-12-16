@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.8
+version: 3.1.9
 description: Triple Triad - Play regular or tournament matches in the Battle Hall
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -702,7 +702,7 @@ function RunTT()
 
     local plugins = type(SaucyIsTriadEnabled) == "function" and type(SaucySetTriad) == "function" and type(StartCollection) == "function" and type(EndCollection) == "function"
     local travel  = type(InteractTarget) == "function" and type(TravelWithRetry) == "function" and type(CanTravel) == "function" and type(WaitUntil) == "function"
-    local duty    = type(DFConfirmDuty) == "function" and type(DFGetQueueState) == "function" and type(DFQueueDuty) == "function" and type(DFCancelQueue) == "function"
+    local duty    = type(DFConfirmDuty) == "function" and type(GetAddonTexts) == "function" and type(DFGetQueueState) == "function" and type(DFQueueDuty) == "function" and type(DFCancelQueue) == "function"
     if not plugins or not travel or not duty then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
