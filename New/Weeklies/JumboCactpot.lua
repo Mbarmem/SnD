@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.3
+version: 2.2.4
 description: Jumbo Cactpot - Claim prizes and buy weekly tickets with Saucy
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -427,7 +427,6 @@ function PurchaseTickets()
             end
 
             if EarlyDrawing and not PurchaseSeen then
-                Echo(string.format("Jumbo Cactpot tickets are already awaiting the drawing..!!"), LogPrefix)
                 LogInfo(string.format("%s Jumbo Cactpot tickets are already awaiting the drawing..!!", LogPrefix))
                 return true
             end

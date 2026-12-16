@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.1.7
+version: 3.1.8
 description: Triple Triad - Play regular or tournament matches in the Battle Hall
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -558,6 +558,12 @@ function PlayMatchesAgainst(name, matches, option)
 
         if active then
             playing = true
+
+            -- The last dialogue still counts as playing, and Saucy has already stopped by then.
+            if IsAddonReady("Talk") and os.time() >= nextClick then
+                Execute("/callback Talk true 0")
+                nextClick = os.time() + MenuDelay
+            end
         elseif playing then
             playing   = false
             played    = played + 1
