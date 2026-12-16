@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.2
+version: 1.0.3
 description: BigFishCoordCapture - Log manually adjusted landing and casting coordinates for the listed BigFish spots
 plugin_dependencies:
 - Lifestream
@@ -65,7 +65,7 @@ MaxWait       = 120
 TravelAttempts = 3
 SearchHeight   = 500
 SearchRadius   = 50
-ArrivalRange   = 1
+ArrivalRange   = 3
 
 ---------------------
 --    Locations    --
@@ -242,7 +242,7 @@ function FlyToSpot(loc)
 
     LogInfo(string.format("%s %s to %s for %s at (%.2f, %.2f)..!!", LogPrefix, loc.noMount and "Walking" or "Flying", loc.spotName, loc.name, loc.worldX, loc.worldZ))
 
-    if not WaitForPlayer(LoadTimeout) or not ReadyAtSpot(loc) or IsMounted() ~= (not loc.noMount) or not MoveTo(loc.worldX, targetY, loc.worldZ, 0, not loc.noMount, MoveTimeout) then
+    if not WaitForPlayer(LoadTimeout) or not ReadyAtSpot(loc) or IsMounted() ~= (not loc.noMount) or not MoveTo(loc.worldX, targetY, loc.worldZ, ArrivalRange, not loc.noMount, MoveTimeout) then
         Echo(string.format("Could not move to %s..!!", loc.spotName), LogPrefix)
         LogInfo(string.format("%s Could not move to %s..!!", LogPrefix, loc.spotName))
         return false
@@ -280,7 +280,7 @@ function CaptureSpot(loc)
     Wait(LandingWaitSeconds)
 
     local landing = CapturePosition()
-    if not landing or not ReadyAtSpot(loc) or IsMounted() then
+    if not landing or IsBetweenAreas() or not IsInZone(loc.zoneId) or IsMounted() then
         Echo(string.format("Could not capture the landing position for %s..!!", loc.name), LogPrefix)
         LogInfo(string.format("%s Could not capture the landing position for %s..!!", LogPrefix, loc.name))
         return false
@@ -293,7 +293,7 @@ function CaptureSpot(loc)
     Wait(CastWaitSeconds)
 
     local fishing = CapturePosition()
-    if not fishing or not ReadyAtSpot(loc) or IsMounted() then
+    if not fishing or IsBetweenAreas() or not IsInZone(loc.zoneId) or IsMounted() then
         Echo(string.format("Could not capture the fishing position for %s..!!", loc.name), LogPrefix)
         LogInfo(string.format("%s Could not capture the fishing position for %s..!!", LogPrefix, loc.name))
         return false
