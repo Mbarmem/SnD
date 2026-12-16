@@ -4936,7 +4936,7 @@ function Mount(mountName, timeout)
             ExecuteGeneralAction(CharacterAction.GeneralActions.mount)
         end
 
-        Wait(math.min(1, remaining))
+        WaitUntil(IsMounted, math.min(3, remaining), 0.1)
     end
 
     LogDebug("[MoLib] Mount: mounted")
