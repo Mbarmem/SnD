@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.0
+version: 2.2.1
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Lifestream
@@ -228,12 +228,9 @@ RestoreReported   = false
 ToDoList          = {}
 TimersOpened      = false
 AdvanceStarted    = false
-OwnedQuestId      = nil
-StopReported      = false
+QuestsStarted     = false
 ReleaseReported   = false
 TimersReported    = false
-GiverTarget       = nil
-MenuOpened        = false
 MountOwned        = false
 MountReported     = false
 Remaining         = nil
@@ -244,13 +241,14 @@ Remaining         = nil
 --    Timings    --
 -------------------
 
-LoadTimeout   = 90
-JobTimeout    = 10
-MenuTimeout   = 10
-PickupTimeout = 60
-QuestTimeout  = 1800
-RetryDelay    = 2
-PollDelay     = 0.2
+LoadTimeout = 90
+JobTimeout  = 10
+MenuTimeout = 10
+ReloadDelay = 15
+PickupDelay = 0.1
+ManualDelay = 1
+QuestDelay  = 2
+PollDelay   = 0.2
 
 ---------------
 --    Run    --
@@ -263,13 +261,11 @@ WaitPlugins = { "Artisan", "Questionable", "RotationSolver", "TextAdvance" }
 --    Allied Data    --
 -----------------------
 
-FullAllowances  = 12
-SocietyLimit    = 3
-GiverRange      = 2
-InteractRange   = 7
-TravelAttempts  = 3
-TargetAttempts  = 20
-QuestRowOffset  = 65536
+FullAllowances = 12
+SocietyLimit   = 3
+GiverRange     = 2
+InteractRange  = 7
+TravelAttempts = 3
 
 if type(GetNPCName) ~= "function" or type(GetPlaceName) ~= "function" then
     if type(Echo) ~= "function" or type(LogInfo) ~= "function" then
@@ -745,12 +741,6 @@ function RestoreCollection()
         return true
     end
 
-    if RunCollection and RunCollection.restoreTarget == false and not OwnedQuestId and HasPlugin("Questionable") and QuestionableIsRunning() then
-        RunCollection.restoreTarget = nil
-        Echo(string.format("Leaving %s on for the active Questionable quest..!!", Collection), LogPrefix)
-        LogInfo(string.format("%s Leaving %s on for the active Questionable quest..!!", LogPrefix, Collection))
-    end
-
     CollectionStarted = not EndCollection()
 
     if CollectionStarted and not RestoreReported then
@@ -765,37 +755,6 @@ end
 -------------------
 --    Cleanup    --
 -------------------
-
-function QuestChanged()
-    local current = QuestionableGetCurrentQuestId()
-    return current and tostring(current) ~= "" and tostring(current) ~= "0" and tostring(current) ~= tostring(OwnedQuestId)
-end
-
-function StopQuest()
-    if not OwnedQuestId then
-        return true
-    end
-
-    if QuestionableIsRunning() and QuestChanged() then
-        OwnedQuestId = nil
-        Echo(string.format("Another Questionable quest is active. Leaving it running..!!"), LogPrefix)
-        LogInfo(string.format("%s Another Questionable quest is active. Leaving it running..!!", LogPrefix))
-        return false
-    end
-
-    if QuestionableStop(LogPrefix, MenuTimeout) then
-        OwnedQuestId = nil
-        return true
-    end
-
-    if not StopReported then
-        StopReported = true
-        Echo(string.format("Could not confirm Questionable stopped..!!"), LogPrefix)
-        LogInfo(string.format("%s Could not confirm Questionable stopped..!!", LogPrefix))
-    end
-
-    return false
-end
 
 function CloseTimers()
     if not TimersOpened then
@@ -820,61 +779,6 @@ function CloseTimers()
     return true
 end
 
-function GiverSelected()
-    return GiverTarget and not IsBetweenAreas() and IsInZone(GiverTarget.zoneId) and HasTarget(GiverTarget.name, false, GiverTarget.id)
-end
-
-function ReleaseGiver()
-    local deadline = os.time() + MenuTimeout
-    local closed   = true
-
-    while MenuOpened and GiverSelected() do
-        local menu
-
-        if IsAddonReady("SelectIconString") then
-            menu = "SelectIconString"
-        elseif IsAddonReady("SelectString") then
-            menu = "SelectString"
-        elseif IsAddonReady("Talk") and not IsAddonReady("SelectYesno") then
-            menu = "Talk"
-        else
-            break
-        end
-
-        if os.time() >= deadline then
-            closed = false
-            break
-        end
-
-        if menu == "Talk" then
-            Execute("/callback Talk true 0")
-            Wait(PollDelay)
-        else
-            Execute(string.format("/callback %s true -1", menu))
-
-            if not WaitUntil(function() return not GiverSelected() or not IsAddonReady(menu) end, math.max(0, deadline - os.time()), PollDelay) then
-                closed = false
-                break
-            end
-        end
-    end
-
-    if GiverSelected() and GiverTarget.owned then
-        ClearTarget()
-    end
-
-    MenuOpened  = false
-    GiverTarget = nil
-
-    if not closed then
-        Echo(string.format("Could not close the quest giver menu..!!"), LogPrefix)
-        LogInfo(string.format("%s Could not close the quest giver menu..!!", LogPrefix))
-        return false
-    end
-
-    return true
-end
-
 function RestoreTextAdvance()
     if not AdvanceStarted or not HasPlugin("TextAdvance") or TextAdvanceSetControl(LogPrefix, false) then
         AdvanceStarted = false
@@ -891,9 +795,13 @@ function RestoreTextAdvance()
 end
 
 function OnCleanup()
-    StopQuest()
+    if QuestsStarted and HasPlugin("Questionable") then
+        Execute("/qst stop")
+        QuestionableClearQuestPriority()
+        QuestsStarted = false
+    end
+
     CloseTimers()
-    ReleaseGiver()
 
     if MountOwned and not IsBetweenAreas() then
         MountOwned = IsMounted() and not Dismount(MenuTimeout)
@@ -972,19 +880,47 @@ function DialogueOpen()
 end
 
 function PrepareQuests()
+    if type(Echo) ~= "function" or type(LogInfo) ~= "function" then
+        error(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+    end
+
+    if type(HasPlugin) ~= "function" or type(GetNPCName) ~= "function" or type(GetPlaceName) ~= "function" or type(Execute) ~= "function" or type(Wait) ~= "function" or type(LogPendingPrompt) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if type(IsAddonReady) ~= "function" or type(IsBetweenAreas) ~= "function" or type(WaitForPlayer) ~= "function" or type(IsPlayerAvailable) ~= "function" or type(IsPlayerCasting) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if type(IsInZone) ~= "function" or type(GetDistanceToPoint) ~= "function" or type(IsMounted) ~= "function" or type(Mount) ~= "function" or type(MoveTo) ~= "function" or type(Dismount) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
+    if type(PathIsRunning) ~= "function" or type(PathfindInProgress) ~= "function" or type(PathStop) ~= "function" or type(LifestreamIsBusy) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
+        return false
+    end
+
     if type(ReadAllowances) ~= "function" or type(WaitUntil) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(SwitchJob) ~= "function" or type(GetClassJobId) ~= "function" or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
     end
 
-    if type(QuestionableStartSingleQuest) ~= "function" or type(QuestionableGetCurrentQuestId) ~= "function" or type(QuestionableIsRunning) ~= "function" or type(QuestionableStop) ~= "function" or type(QuestionableIsQuestLocked) ~= "function" then
+    if type(QuestionableIsRunning) ~= "function" or type(QuestionableIsQuestLocked) ~= "function" or type(QuestionableClearQuestPriority) ~= "function" or type(QuestionableAddQuestPriority) ~= "function" then
         Echo(string.format("Refresh MoLib before using Questionable..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh MoLib before using Questionable..!!", LogPrefix))
         return false
     end
 
-    if type(TextAdvanceSetControl) ~= "function" or type(TextAdvanceIsEnabled) ~= "function" or (ManualQuestPickup and (type(InteractTarget) ~= "function" or type(GetAttribute) ~= "function")) then
+    if type(TextAdvanceSetControl) ~= "function" or type(TextAdvanceIsEnabled) ~= "function" or (ManualQuestPickup and (type(Target) ~= "function" or type(Interact) ~= "function")) then
         Echo(string.format("Refresh MoLib before using TextAdvance or the quest giver..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh MoLib before using TextAdvance or the quest giver..!!", LogPrefix))
         return false
@@ -1075,32 +1011,31 @@ function ReadDailyQuests(entry)
         return nil
     end
 
-    local quests  = entry.society.dailyQuests
     local pending = {}
-    for id = quests.first, quests.last do
-        local accepted = Quests.IsQuestAccepted(id)
-        if accepted == nil then
-            return nil
-        end
+    for _, society in pairs(AlliedSocietiesTable) do
+        if society.alliedSocietyName == entry.society.alliedSocietyName then
+            for id = society.dailyQuests.first, society.dailyQuests.last do
+                local accepted = Quests.IsQuestAccepted(id)
+                if accepted == nil then
+                    return nil
+                end
 
-        if accepted then
-            table.insert(pending, id)
+                if accepted then
+                    table.insert(pending, id)
+                end
+            end
         end
     end
 
+    table.sort(pending)
     return pending
 end
 
 function PendingQuests(entry)
-    local pending
-    local ready = WaitUntil(function()
+    local pending = ReadDailyQuests(entry)
+    while pending == nil do
+        Wait(PollDelay)
         pending = ReadDailyQuests(entry)
-        return pending ~= nil
-    end, MenuTimeout, PollDelay)
-    if not ready then
-        Echo(string.format("Cannot read quests for %s..!!", entry.name), LogPrefix)
-        LogInfo(string.format("%s Cannot read quests for %s..!!", LogPrefix, entry.name))
-        return nil
     end
 
     return pending
@@ -1158,361 +1093,141 @@ end
 --    Pickup    --
 ------------------
 
-function FindDailyOption(entry, pending)
-    if not entry.menuType then
-        if luanet and luanet.load_assembly then
-            luanet.load_assembly("ECommons")
-        end
+function PickupQuests(entry)
+    local maxToAccept = math.min(SocietyLimit, Remaining)
 
-        entry.menuType = luanet and luanet.each and luanet.import_type and Svc and Svc.GameGui and luanet.import_type("ECommons.UIHelpers.AddonMaster+SelectIconString")
-    end
-
-    local addon = entry.menuType and Svc.GameGui:GetAddonByName("SelectIconString", 1)
-    if not addon or addon.IsNull or not addon.Address or addon.Address == 0 then
-        return nil
-    end
-
-    local menu = entry.menuType(addon.Address)
-    if menu and menu.EntryCount == 0 then
-        return false
-    end
-
-    if not menu or not menu.EntryCount or not menu.Entries then
-        return nil
-    end
-
-    if not entry.titles then
-        local quests = entry.society.dailyQuests
-        local titles = {}
-
-        for id = quests.first, quests.last do
-            local title = GetAttribute("Quest", QuestRowOffset + id, "Name")
-            if not title or not tostring(title):find("%S") then
-                return nil
-            end
-
-            titles[tostring(title):lower()] = id
-        end
-
-        entry.titles = titles
-    end
-
-    local accepted = {}
-
-    for _, id in ipairs(pending) do
-        accepted[id] = true
-    end
-
-    local count = 0
-
-    for option in luanet.each(menu.Entries) do
-        local text = option and option.Text and tostring(option.Text):match("^%s*(.-)%s*$")
-        if not text or text == "" then
-            return nil
-        end
-
-        local id = entry.titles[text:lower()]
-        if id and not accepted[id] then
-            if type(option.Index) ~= "number" or option.Index < 0 or option.Index % 1 ~= 0 then
-                return nil
-            end
-
-            return option.Index
-        end
-
-        count = count + 1
-    end
-
-    if count == menu.EntryCount then
-        return false
-    end
-end
-
-function ManualPickup(entry, before)
-    local giver = Entity.GetEntityByName(entry.giver)
-    if not giver or giver.Name ~= entry.giver or not giver.EntityId or giver.EntityId == 0 then
-        Echo(string.format("Could not identify %s..!!", entry.giver), LogPrefix)
-        LogInfo(string.format("%s Could not identify %s..!!", LogPrefix, entry.giver))
-        return false
-    end
-
-    local id = giver.EntityId
-
-    GiverTarget = { name = entry.giver, id = id, zoneId = entry.society.zoneId, owned = not HasTarget(entry.giver, false, id) }
-
-    if not Target(entry.giver, TargetAttempts, PollDelay, false) or not GiverSelected() or not IdleForTravel() or not IsPlayerAvailable() or DialogueOpen() then
-        Echo(string.format("Could not target %s safely..!!", entry.giver), LogPrefix)
-        LogInfo(string.format("%s Could not target %s safely..!!", LogPrefix, entry.giver))
-        return false
-    end
-
-    MenuOpened = true
-
-    if not InteractTarget(entry.giver, id, InteractRange) then
-        MenuOpened = false
-        Echo(string.format("Could not interact with %s..!!", entry.giver), LogPrefix)
-        LogInfo(string.format("%s Could not interact with %s..!!", LogPrefix, entry.giver))
-        return false
-    end
-
-    local selected = false
-    local opened   = false
-    local retried  = false
-    local menuBy   = os.time() + MenuTimeout
-    local deadline = os.time() + PickupTimeout
-    while os.time() < deadline and not IsBetweenAreas() and IsInZone(entry.society.zoneId) and QuestionableIsRunning() == false do
-        local pending = ReadDailyQuests(entry)
-        if pending and #pending > before and IsPlayerAvailable() and not DialogueOpen() then
-            MenuOpened = false
-            ReleaseGiver()
-            return true, true
-        end
-
-        if (not selected and not GiverSelected()) or IsAddonReady("SelectYesno") then
-            break
-        end
-
-        opened = opened or DialogueOpen()
-
-        if GiverSelected() and IsAddonReady("Talk") and (selected or os.time() < menuBy) then
-            Execute("/callback Talk true 0")
-        elseif not selected and pending and #pending == before then
-            local option = false
-
-            if IsAddonReady("SelectIconString") then
-                option = FindDailyOption(entry, pending)
-            end
-
-            if option == nil and os.time() >= menuBy then
-                LogDebug(string.format("%s Could not read the quest menu for %s. Selecting option 0..!!", LogPrefix, entry.name))
-                option = 0
-            end
-
-            if option == false and not opened and not retried and os.time() >= menuBy and IdleForTravel() and IsPlayerAvailable() then
-                retried = true
-                menuBy  = os.time() + MenuTimeout
-
-                if not InteractTarget(entry.giver, id, InteractRange) then
-                    break
-                end
-            elseif option then
-                selected = true
-                Execute(string.format("/callback SelectIconString true %d", option))
-            elseif option == false and os.time() >= menuBy and (DialogueOpen() or (IdleForTravel() and IsPlayerAvailable())) then
-                if not ReleaseGiver() then
-                    return false
-                end
-
-                if not WaitForPlayer(MenuTimeout) or DialogueOpen() or not IdleForTravel() or not IsInZone(entry.society.zoneId) then
-                    break
-                end
-
-                pending = ReadDailyQuests(entry)
-
-                if pending and #pending == before then
-                    LogInfo(string.format("%s No more eligible quests for %s..!!", LogPrefix, entry.name))
-                    return true, false
-                end
-
-                if pending and #pending > before then
-                    return true, true
-                end
-
+    if ManualQuestPickup then
+        for i = 1, maxToAccept do
+            local acceptedNow = #PendingQuests(entry)
+            if acceptedNow >= SocietyLimit then
                 break
             end
+
+            Target(entry.giver)
+            Interact(entry.giver)
+
+            local menuStart  = os.time()
+            local menuOpened = false
+
+            repeat
+                if IsAddonReady("SelectIconString") then
+                    menuOpened = true
+                    break
+                end
+
+                if os.time() - menuStart > MenuTimeout then
+                    LogInfo(string.format("%s Timed out waiting for quest window from '%s'..!!", LogPrefix, entry.giver))
+                    break
+                end
+
+                Wait(ManualDelay)
+            until false
+
+            if not menuOpened then
+                LogInfo(string.format("%s Skipping manual pickup attempt %d/%d for '%s'..!!", LogPrefix, i, maxToAccept, entry.name))
+                break
+            end
+
+            Execute("/callback SelectIconString true 0")
+
+            local busyStart = os.time()
+
+            repeat
+                if IsPlayerAvailable() then
+                    break
+                end
+
+                if os.time() - busyStart > MenuTimeout then
+                    LogInfo(string.format("%s Timed out waiting for manual quest pickup %d/%d to complete for '%s'..!!", LogPrefix, i, maxToAccept, entry.name))
+                    break
+                end
+
+                Wait(ManualDelay)
+            until false
+
+            acceptedNow = #PendingQuests(entry)
+            LogInfo(string.format("%s Accepted %d/%d quest(s) via quest giver..!!", LogPrefix, i, maxToAccept))
+        end
+    else
+        local timeout
+        local quests           = entry.society.dailyQuests
+        local blacklist        = quests.blacklist or {}
+        local acceptedCount    = 0
+        local blacklistedCount = 0
+
+        for questId = quests.first, quests.last do
+            if acceptedCount >= maxToAccept then
+                break
+            end
+
+            if not QuestionableIsQuestLocked(tostring(questId)) then
+                if blacklist[questId] then
+                    blacklistedCount = blacklistedCount + 1
+                else
+                    QuestsStarted = true
+                    QuestionableClearQuestPriority()
+                    QuestionableAddQuestPriority(tostring(questId))
+                    timeout = os.time()
+
+                    repeat
+                        if not QuestionableIsRunning() and not Quests.IsQuestAccepted(questId) then
+                            Execute("/qst start")
+                        elseif IsPlayerCasting() then
+                            Actions.CancelCast()
+                        elseif PathIsRunning() then
+                            PathStop()
+                        elseif os.time() - timeout > ReloadDelay then
+                            LogInfo(string.format("%s Took more than %d seconds to pick up the quest. Reloading..!!", LogPrefix, ReloadDelay))
+                            Execute("/qst reload")
+                            timeout = os.time()
+                        end
+
+                        Wait(PickupDelay)
+                    until Quests.IsQuestAccepted(questId)
+
+                    Execute("/qst stop")
+                    QuestionableClearQuestPriority()
+
+                    if Quests.IsQuestAccepted(questId) then
+                        acceptedCount = acceptedCount + 1
+                        LogInfo(string.format("%s Accepted %d/%d quest(s) via Questionable..!!", LogPrefix, acceptedCount, maxToAccept))
+                    end
+                end
+            end
         end
 
-        Wait(PollDelay)
+        if acceptedCount < maxToAccept and blacklistedCount > 0 then
+            LogInfo(string.format("%s %s | Eligible Quest(s): %d/%d | Blacklisted Quest(s): %d..!!", LogPrefix, entry.name, acceptedCount, maxToAccept, blacklistedCount))
+        else
+            LogInfo(string.format("%s %s | Eligible Quest(s): %d/%d..!!", LogPrefix, entry.name, acceptedCount, maxToAccept))
+        end
     end
-
-    Echo(string.format("Could not confirm quest pickup from %s..!!", entry.giver), LogPrefix)
-    LogInfo(string.format("%s Could not confirm quest pickup from %s..!!", LogPrefix, entry.giver))
-    return false
 end
 
 ------------------
 --    Quests    --
 ------------------
 
-function ReportQuestTimeout(pending)
-    Echo(string.format("Quest timeout. Remaining IDs %s..!!", table.concat(pending, ", ")), LogPrefix)
-    LogInfo(string.format("%s Quest timeout. Remaining IDs %s..!!", LogPrefix, table.concat(pending, ", ")))
-    return false
-end
-
-function RunQuest(id, pickup, deadline, pending)
-    local retryAt = 0
-    while os.time() < deadline do
-        local accepted = Quests.IsQuestAccepted(id)
-        if accepted == pickup and not IsBetweenAreas() then
-            break
-        end
-
-        local running = QuestionableIsRunning()
-        if running == nil then
-            Echo(string.format("Could not read Questionable status for quest %d..!!", id), LogPrefix)
-            LogInfo(string.format("%s Could not read Questionable status for quest %d..!!", LogPrefix, id))
-            return false
-        end
-
-        if running then
-            if not OwnedQuestId or QuestChanged() then
-                OwnedQuestId = nil
-                Echo(string.format("Another Questionable quest is active. Leaving it running..!!"), LogPrefix)
-                LogInfo(string.format("%s Another Questionable quest is active. Leaving it running..!!", LogPrefix))
-                return false
-            end
-        else
-            OwnedQuestId = nil
-
-            if accepted ~= nil and os.time() >= retryAt and IdleForTravel() and IsPlayerAvailable() and not DialogueOpen() then
-                OwnedQuestId = id
-
-                if not QuestionableStartSingleQuest(id) then
-                    OwnedQuestId = nil
-                    LogDebug(string.format("%s Questionable declined quest %d. Retrying..!!", LogPrefix, id))
-                end
-
-                retryAt = os.time() + RetryDelay
-            end
-        end
-
-        Wait(PollDelay)
-    end
-
-    if not StopQuest() then
-        return false
-    end
-
-    local accepted
-    local readable = WaitUntil(function()
-        if not IsBetweenAreas() then
-            accepted = Quests.IsQuestAccepted(id)
-        end
-
-        return accepted ~= nil
-    end, math.max(0, math.min(MenuTimeout, deadline - os.time())), PollDelay)
-    if not readable then
-        Echo(string.format("Cannot read quests after running quest %d..!!", id), LogPrefix)
-        LogInfo(string.format("%s Cannot read quests after running quest %d..!!", LogPrefix, id))
-        return false
-    end
-
-    if accepted ~= pickup then
-        if pickup then
-            Echo(string.format("Could not accept quest %d..!!", id), LogPrefix)
-            LogInfo(string.format("%s Could not accept quest %d..!!", LogPrefix, id))
-            return false
-        end
-
-        return ReportQuestTimeout(pending)
-    end
-
-    if not WaitForPlayer(LoadTimeout) or not IdleForTravel() then
-        Echo(string.format("Player or Questionable unavailable after quest %d..!!", id), LogPrefix)
-        LogInfo(string.format("%s Player or Questionable unavailable after quest %d..!!", LogPrefix, id))
-        return false
-    end
-
-    return true
-end
-
-function PickupQuests(entry, pending)
-    local quests = entry.society.dailyQuests
-    local limit  = math.min(SocietyLimit, #pending + Remaining)
-    local nextId = quests.first
-    while #pending < limit do
-        if not IsInZone(entry.society.zoneId) or not IdleForTravel() or not IsPlayerAvailable() or DialogueOpen() then
-            Echo(string.format("Cannot start quest pickup for %s safely..!!", entry.name), LogPrefix)
-            LogInfo(string.format("%s Cannot start quest pickup for %s safely..!!", LogPrefix, entry.name))
-            return false
-        end
-
-        if ManualQuestPickup then
-            local success, pickedUp = ManualPickup(entry, #pending)
-            if not success then
-                return false
-            end
-
-            if not pickedUp then
-                break
-            end
-        else
-            local candidate
-            while nextId <= quests.last do
-                local id       = nextId
-                local accepted = Quests.IsQuestAccepted(id)
-                if accepted == nil then
-                    Echo(string.format("Cannot read quest %d before pickup..!!", id), LogPrefix)
-                    LogInfo(string.format("%s Cannot read quest %d before pickup..!!", LogPrefix, id))
-                    return false
-                end
-
-                nextId = nextId + 1
-
-                if not accepted and not (quests.blacklist and quests.blacklist[id]) then
-                    local locked = QuestionableIsQuestLocked(tostring(id))
-                    if locked == nil then
-                        Echo(string.format("Could not check the lock status of quest %d..!!", id), LogPrefix)
-                        LogInfo(string.format("%s Could not check the lock status of quest %d..!!", LogPrefix, id))
-                        return false
-                    end
-
-                    if not locked then
-                        candidate = id
-                        break
-                    end
-                end
-            end
-
-            if not candidate then
-                LogInfo(string.format("%s No more eligible quests for %s..!!", LogPrefix, entry.name))
-                break
-            end
-
-            if not RunQuest(candidate, true, os.time() + PickupTimeout) then
-                return false
-            end
-        end
-
-        local updated = PendingQuests(entry)
-        if not updated then
-            return false
-        end
-
-        if #updated <= #pending then
-            Echo(string.format("Could not confirm a new daily quest for %s..!!", entry.name), LogPrefix)
-            LogInfo(string.format("%s Could not confirm a new daily quest for %s..!!", LogPrefix, entry.name))
-            return false
-        end
-
-        Remaining = math.max(0, Remaining - (#updated - #pending))
-        pending   = updated
-    end
-
-    return true
-end
-
 function CompleteQuests(entry)
-    local deadline = os.time() + QuestTimeout
-    local pending  = PendingQuests(entry)
-    while pending and #pending > 0 and os.time() < deadline do
-        if not RunQuest(pending[1], false, deadline, pending) then
-            return false
+    local pending = PendingQuests(entry)
+    QuestsStarted = true
+
+    for _, id in ipairs(pending) do
+        QuestionableAddQuestPriority(tostring(id))
+    end
+
+    repeat
+        if not QuestionableIsRunning() then
+            Execute("/qst start")
         end
 
-        pending = PendingQuests(entry)
-    end
+        Wait(QuestDelay)
+        pending = ReadDailyQuests(entry)
+    until pending ~= nil and #pending == 0
 
-    if not pending then
-        return false
-    end
-
-    if #pending > 0 then
-        return ReportQuestTimeout(pending)
-    end
-
-    return true
+    Execute("/qst stop")
+    QuestionableClearQuestPriority()
+    QuestsStarted = false
 end
 
 ----------------
@@ -1525,29 +1240,22 @@ function RunAlliedSocietiesQuests()
     end
 
     for _, entry in ipairs(ToDoList) do
+        WaitForPlayer()
+
         if not CheckAllowances() then
             return false
         end
 
         local pending = PendingQuests(entry)
-        if not pending then
-            return false
-        end
-
         if Remaining > 0 or #pending > 0 then
             if not TravelToSociety(entry) then
                 return false
             end
 
-            local current = PendingQuests(entry)
-            if not current then
-                return false
-            end
+            PickupQuests(entry)
 
-            Remaining = math.max(0, Remaining - math.max(0, #current - #pending))
-
-            if not PickupQuests(entry, current) or not CompleteQuests(entry) then
-                return false
+            if #PendingQuests(entry) > 0 then
+                CompleteQuests(entry)
             end
         end
     end
