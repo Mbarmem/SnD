@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.4
+version: 2.1.5
 description: Island Sanctuary - Visit the workshop, granary, pasture, garden, Furball and exporter
 plugin_dependencies:
 - Lifestream
@@ -37,6 +37,7 @@ MountOwned        = false
 MountReported     = false
 ActiveNpc         = nil
 TargetId          = nil
+TargetPosition    = nil
 TargetOwned       = false
 MenuOwned         = false
 
@@ -65,10 +66,10 @@ Collection      = "Weeklies"
 WaitPlugins     = { "TextAdvance", "Lifestream", "visland", "vnavmesh" }
 IslandCommand   = "Island"
 TravelAttempts  = 3
-TargetAttempts  = 20
 MountRange      = 20
 InteractRange   = 5
 MoveRange       = 3
+SpotRange       = 2
 
 ---------------------
 --    Locations    --
@@ -200,7 +201,7 @@ function StopIslandRoute()
 end
 
 function NpcSelected()
-    return ActiveNpc and TargetId and OnIsland() and HasTarget(ActiveNpc.name, false, TargetId)
+    return ActiveNpc and TargetId and OnIsland() and HasTarget(ActiveNpc.name, false, TargetId, TargetPosition)
 end
 
 function ReleaseNpc()
@@ -240,16 +241,17 @@ function ReleaseNpc()
         end
     end
 
-    if TargetOwned and NpcSelected() then
+    if TargetOwned and ActiveNpc and OnIsland() and HasTarget(ActiveNpc.name) then
         ClearTarget()
     end
 
     local npc = ActiveNpc
 
-    MenuOwned   = false
-    TargetOwned = false
-    TargetId    = nil
-    ActiveNpc   = nil
+    MenuOwned      = false
+    TargetOwned    = false
+    TargetId       = nil
+    TargetPosition = nil
+    ActiveNpc      = nil
 
     if not closed then
         Echo(string.format("Could not close the menu for %s..!!", npc.name), LogPrefix)
@@ -496,23 +498,46 @@ end
 --    Visits    --
 ------------------
 
-function StartVisit(npc)
-    local entity
-    local found = WaitUntil(function()
-        entity = Entity.GetEntityByName(npc.name)
-        return entity ~= nil or not OnIsland()
-    end, MenuTimeout, PollDelay)
-    if not found or not entity or entity.Name ~= npc.name or not entity.EntityId or entity.EntityId == 0 or not ReadyOnIsland() then
-        Echo(string.format("Could not identify %s safely..!!", npc.name), LogPrefix)
-        LogInfo(string.format("%s Could not identify %s safely..!!", LogPrefix, npc.name))
-        return false
+-- The island can hold a second object with the same name, so the NPC must also stand at its known spot
+function FindSelectedNpc(npc)
+    local selected = Entity and Entity.Target
+    if not selected or selected.Name ~= npc.name or not selected.IsTargetable then
+        return nil
     end
 
-    ActiveNpc   = npc
-    TargetId    = entity.EntityId
-    TargetOwned = not HasTarget(npc.name, false, TargetId)
+    local entityId = selected.EntityId
+    local position = selected.Position
+    if not entityId or entityId == 0 or not position or GetDistance(position, Vector3(npc.x, npc.y, npc.z)) > SpotRange then
+        return nil
+    end
 
-    if not Target(npc.name, TargetAttempts, PollDelay, false) or not NpcSelected() or not ReadyOnIsland() then
+    return entityId, position
+end
+
+function SelectNpc(npc)
+    ActiveNpc   = npc
+    TargetOwned = FindSelectedNpc(npc) == nil
+
+    local deadline = os.time() + MenuTimeout
+    while OnIsland() do
+        TargetId, TargetPosition = FindSelectedNpc(npc)
+        if TargetId then
+            return true
+        end
+
+        if os.time() >= deadline then
+            return false
+        end
+
+        Execute(string.format("/target %s", npc.name))
+        Wait(PollDelay)
+    end
+
+    return false
+end
+
+function StartVisit(npc)
+    if not SelectNpc(npc) or not NpcSelected() or not ReadyOnIsland() then
         Echo(string.format("Could not target %s safely..!!", npc.name), LogPrefix)
         LogInfo(string.format("%s Could not target %s safely..!!", LogPrefix, npc.name))
         return false
@@ -520,7 +545,7 @@ function StartVisit(npc)
 
     MenuOwned = true
 
-    if not InteractTarget(npc.name, TargetId, InteractRange) then
+    if not InteractTarget(npc.name, TargetId, InteractRange, TargetPosition) then
         MenuOwned = false
         Echo(string.format("Could not interact with %s..!!", npc.name), LogPrefix)
         LogInfo(string.format("%s Could not interact with %s..!!", LogPrefix, npc.name))
@@ -548,7 +573,7 @@ function VisitMenu(npc)
         if MenuOpen() then
             retryAt = nil
         elseif retryAt and os.time() >= retryAt and ReadyOnIsland() then
-            if not InteractTarget(npc.name, TargetId, InteractRange) then
+            if not InteractTarget(npc.name, TargetId, InteractRange, TargetPosition) then
                 break
             end
 
