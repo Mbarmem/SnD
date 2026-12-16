@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.1
+version: 2.2.2
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Lifestream
@@ -243,6 +243,7 @@ Remaining         = nil
 
 LoadTimeout = 90
 JobTimeout  = 10
+GearDelay   = 3
 MenuTimeout = 10
 ReloadDelay = 15
 PickupDelay = 0.1
@@ -838,10 +839,10 @@ end
 function LoadSocieties()
     for _, entry in ipairs(SocietyConfigKeys) do
         local choice = Config.Get(entry.societyKey)
-        if choice and choice ~= "None" then
+        local job    = Config.Get(entry.classKey)
+        if choice and job and choice ~= "None" and job ~= "None" then
             local name    = choice:gsub("%s*%b[]%s*$", ""):match("^%s*(.-)%s*$")
             local society = FindSociety(name)
-            local job     = Config.Get(entry.classKey)
             local role    = choice:match("%[([^%]]+)%]%s*$")
             local kind    = JobRoles[job]
             if not society or not kind or not role or not role:find(kind.role, 1, true) then
@@ -1001,7 +1002,7 @@ function CheckAllowances()
         return false
     end
 
-    Remaining = math.min(Remaining or FullAllowances, count)
+    Remaining = count
     LogInfo(string.format("%s Remaining daily quest allowances: %d..!!", LogPrefix, Remaining))
     return true
 end
@@ -1054,24 +1055,15 @@ function TravelToSociety(entry)
         return false
     end
 
-    if GetDistanceToPoint(society.x, society.y, society.z) > GiverRange then
-        MountOwned = not IsMounted()
+    MountOwned = not IsMounted()
 
-        if not Mount(nil, MenuTimeout) or not IsInZone(society.zoneId) or not IdleForTravel() or not MoveTo(society.x, society.y, society.z, GiverRange, true) then
-            Echo(string.format("Could not reach the quest giver for %s..!!", entry.name), LogPrefix)
-            LogInfo(string.format("%s Could not reach the quest giver for %s..!!", LogPrefix, entry.name))
-            return false
-        end
-    end
-
-    if not Dismount(MenuTimeout) then
-        MountReported = true
-        Echo(string.format("Could not dismount at %s..!!", entry.name), LogPrefix)
-        LogInfo(string.format("%s Could not dismount at %s..!!", LogPrefix, entry.name))
+    if not Mount(nil, MenuTimeout) or not IsInZone(society.zoneId) or not IdleForTravel() then
+        Echo(string.format("Could not reach the quest giver for %s..!!", entry.name), LogPrefix)
+        LogInfo(string.format("%s Could not reach the quest giver for %s..!!", LogPrefix, entry.name))
         return false
     end
 
-    MountOwned = false
+    MoveTo(society.x, society.y, society.z, GiverRange, true)
 
     local stopped = WaitUntil(function() return not PathIsRunning() and not PathfindInProgress() end, MenuTimeout, PollDelay)
     if not stopped or not IsInZone(society.zoneId) or not IdleForTravel() or GetDistanceToPoint(society.x, society.y, society.z) > InteractRange then
@@ -1079,6 +1071,11 @@ function TravelToSociety(entry)
         LogInfo(string.format("%s Could not confirm arrival at the quest giver for %s..!!", LogPrefix, entry.name))
         return false
     end
+
+    MountOwned = false
+
+    Execute(string.format('/gs change "%s"', entry.job))
+    Wait(GearDelay)
 
     if not SwitchJob(entry.job, JobTimeout) or not IsInZone(society.zoneId) or not IdleForTravel() or not GetClassJobId(entry.jobId) then
         Echo(string.format("Could not switch to %s for %s..!!", entry.job, entry.name), LogPrefix)
