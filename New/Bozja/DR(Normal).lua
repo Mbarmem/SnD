@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.3
+version: 1.0.4
 description: Delubrum Reginae - Coordinates party entry, boss fights and recovery after wipes
 plugin_dependencies:
 - AntiAfkKick-Dalamud
@@ -2332,7 +2332,7 @@ end
 ----------------
 
 function RunDRNormal()
-    local missingDuty   = type(DFIsDutyComplete) ~= "function" or type(DFConfirmDuty) ~= "function" or type(IsOutsideDuty) ~= "function"
+    local missingDuty   = type(DFIsDutyComplete) ~= "function" or type(DFConfirmDuty) ~= "function" or type(GetAddonTexts) ~= "function" or type(IsOutsideDuty) ~= "function"
     local missingWaits  = type(WaitForRequiredParty) ~= "function" or type(WaitUntil) ~= "function"
     local missingCombat = type(CombatPluginsIdle) ~= "function" or type(RotationSolverSetModeWithState) ~= "function"
     local missingAI     = type(BossModRebornIsAIEnabled) ~= "function" or type(BossModRebornSetAIWithState) ~= "function"
