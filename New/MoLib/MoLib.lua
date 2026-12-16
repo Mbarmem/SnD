@@ -1535,6 +1535,13 @@ function BossModRebornEnableAI(enabled, timeout)
         return current == enabled
     end
 
+    if enabled then
+        local name = BossModRebornGetPreset()
+        if type(name) == "string" and name:upper():match("^%s*AI%([TMR]%)%s*$") then
+            Execute("/bmrai setpresetname null")
+        end
+    end
+
     Execute(enabled and "/bmrai on" or "/bmrai off")
     local success = WaitUntil(function() return BossModRebornIsAIEnabled() == enabled end, timeout or 3, 0.1)
     LogDebug(string.format("[MoLib] BossModRebornEnableAI: %s -> %s", tostring(enabled), tostring(success)))
@@ -1670,6 +1677,114 @@ end
 --------------------------------------------------------------------
 
 --============--
+--    BoZo    --
+--============--
+
+--- Waits until BoZo is loaded and its IPC is registered, e.g. after its collection was enabled
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if IPC was registered within the timeout, false if timed out
+--- @overload fun(): boolean
+function WaitForBoZo(timeout)
+    return WaitForIpc("BoZo.IsRunning", { "bool" }, timeout)
+end
+
+--------------------------------------------------------------------
+
+--- Sets a configuration key-value pair for BoZo via IPC
+--- @param key string          the configuration key, e.g. Rotation, DodgeAi
+--- @param value any           the configuration value, e.g. BossModReborn
+--- @return boolean success    true if BoZo accepted the value, false if it was refused or BoZo is running
+function BoZoConfig(key, value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
+    local success = CallIpc("BoZo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] BoZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Gets a configuration value from BoZo via IPC
+--- @param key string       the configuration key
+--- @return string value    the configuration value, or an empty string for an unknown key
+function BoZoGetConfig(key)
+    local value = CallIpc("BoZo.GetConfig", { "string", "string" }, key) or ""
+    LogDebug(string.format("[MoLib] BoZoGetConfig: %s = %s", tostring(key), value))
+    return value
+end
+
+--------------------------------------------------------------------
+
+--- Starts a BoZo run
+--- @return boolean success    true if the run started, false if refused (see BoZoStatus)
+function BoZoStart()
+    local success = CallIpc("BoZo.Start", { "bool" }) == true
+    LogDebug(string.format("[MoLib] BoZoStart: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Stops the BoZo run
+--- @return boolean success    true if a run was stopped, false if nothing was running
+function BoZoStop()
+    local success = CallIpc("BoZo.Stop", { "bool" }) == true
+    LogDebug(string.format("[MoLib] BoZoStop: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Checks if a BoZo run is going
+--- @return boolean isRunning    true if a run is going, false otherwise
+function BoZoIsRunning()
+    local isRunning = CallIpc("BoZo.IsRunning", { "bool" }) == true
+    LogDebug(string.format("[MoLib] BoZoIsRunning: %s", tostring(isRunning)))
+    return isRunning
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the current BoZo activity or last stop reason
+--- @return string status    the status line, or an empty string when BoZo is not loaded
+function BoZoStatus()
+    local status = CallIpc("BoZo.Status", { "string" }) or ""
+    LogDebug(string.format("[MoLib] BoZoStatus: %s", status))
+    return status
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves why the last BoZo run stopped, or why a start was refused
+--- @return string reason    the reason, or an empty string while running and before any run
+function BoZoStopReason()
+    local reason = CallIpc("BoZo.StopReason", { "string" }) or ""
+    LogDebug(string.format("[MoLib] BoZoStopReason: %s", reason))
+    return reason
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the BoZo state name
+--- @return string state    the state name, Idle when stopped, or an empty string when BoZo is not loaded
+function BoZoGetState()
+    local state = CallIpc("BoZo.GetState", { "string" }) or ""
+    LogDebug(string.format("[MoLib] BoZoGetState: %s", state))
+    return state
+end
+
+--------------------------------------------------------------------
+
+--- Reads the BoZo completion flag
+--- @return boolean completed    always false for continuous foray runs
+function BoZoCompleted()
+    local completed = CallIpc("BoZo.Completed", { "bool" }) == true
+    LogDebug(string.format("[MoLib] BoZoCompleted: %s", tostring(completed)))
+    return completed
+end
+
+--------------------------------------------------------------------
+
+--============--
 --    CaZo    --
 --============--
 
@@ -1743,6 +1858,26 @@ function CaZoStatus()
     local status = CallIpc("CaZo.Status", { "string" }) or ""
     LogDebug(string.format("[MoLib] CaZoStatus: %s", status))
     return status
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves why the last CaZo run stopped, or why a start was refused
+--- @return string reason    the reason, or an empty string while running and before any run
+function CaZoStopReason()
+    local reason = CallIpc("CaZo.StopReason", { "string" }) or ""
+    LogDebug(string.format("[MoLib] CaZoStopReason: %s", reason))
+    return reason
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the CaZo state name
+--- @return string state    the state name, Idle when stopped, or an empty string when CaZo is not loaded
+function CaZoGetState()
+    local state = CallIpc("CaZo.GetState", { "string" }) or ""
+    LogDebug(string.format("[MoLib] CaZoGetState: %s", state))
+    return state
 end
 
 --------------------------------------------------------------------
@@ -1842,6 +1977,26 @@ function DeDoIsRunning()
     local isRunning = CallIpc("DeDo.IsRunning", { "bool" }) == true
     LogDebug(string.format("[MoLib] DeDoIsRunning: %s", tostring(isRunning)))
     return isRunning
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the current DeDo activity or last stop reason
+--- @return string status    the status line, or an empty string when DeDo is not loaded
+function DeDoStatus()
+    local status = CallIpc("DeDo.Status", { "string" }) or ""
+    LogDebug(string.format("[MoLib] DeDoStatus: %s", status))
+    return status
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the DeDo state name
+--- @return string state    the state name, Idle when stopped, or an empty string when DeDo is not loaded
+function DeDoGetState()
+    local state = CallIpc("DeDo.GetState", { "string" }) or ""
+    LogDebug(string.format("[MoLib] DeDoGetState: %s", state))
+    return state
 end
 
 --------------------------------------------------------------------
@@ -2089,6 +2244,30 @@ end
 
 --------------------------------------------------------------------
 
+--- Sets a configuration key-value pair for PvPo via IPC
+--- @param key string          the configuration key, e.g. Rotation, DodgeAi
+--- @param value any           the configuration value, e.g. BossModReborn
+--- @return boolean success    true if PvPo accepted the value, false if it was refused or PvPo is running
+function PvPoConfig(key, value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
+    local success = CallIpc("PvPo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] PvPoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Gets a configuration value from PvPo via IPC
+--- @param key string       the configuration key
+--- @return string value    the configuration value, or an empty string for an unknown key
+function PvPoGetConfig(key)
+    local value = CallIpc("PvPo.GetConfig", { "string", "string" }, key) or ""
+    LogDebug(string.format("[MoLib] PvPoGetConfig: %s = %s", tostring(key), value))
+    return value
+end
+
+--------------------------------------------------------------------
+
 --- Enables continuous play using saved PvPo settings
 --- @return boolean started    false if already active, unavailable or at the manual match limit
 function PvPoStart()
@@ -2126,6 +2305,46 @@ end
 --- @return boolean? isRunning    true while active, false when idle, nil if unavailable
 function PvPoIsRunning()
     return CallIpc("PvPo.IsRunning", { "bool" })
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the current PvPo activity or last stop reason
+--- @return string status    the status line, or an empty string when PvPo is not loaded
+function PvPoStatus()
+    local status = CallIpc("PvPo.Status", { "string" }) or ""
+    LogDebug(string.format("[MoLib] PvPoStatus: %s", status))
+    return status
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves why the last PvPo run stopped, or why a start was refused
+--- @return string reason    the reason, or an empty string while running and before any run
+function PvPoStopReason()
+    local reason = CallIpc("PvPo.StopReason", { "string" }) or ""
+    LogDebug(string.format("[MoLib] PvPoStopReason: %s", reason))
+    return reason
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the PvPo state name
+--- @return string state    the state name, Idle when stopped, or an empty string when PvPo is not loaded
+function PvPoGetState()
+    local state = CallIpc("PvPo.GetState", { "string" }) or ""
+    LogDebug(string.format("[MoLib] PvPoGetState: %s", state))
+    return state
+end
+
+--------------------------------------------------------------------
+
+--- Checks if PvPo reached its match count or limit
+--- @return boolean completed    true after the final exit at the count or limit
+function PvPoCompleted()
+    local completed = CallIpc("PvPo.Completed", { "bool" }) == true
+    LogDebug(string.format("[MoLib] PvPoCompleted: %s", tostring(completed)))
+    return completed
 end
 
 --------------------------------------------------------------------
@@ -2455,6 +2674,114 @@ function TextAdvanceSetControl(owner, enabled, timeout)
     local success = WaitUntil(ready, timeout or 5, 0.1)
     LogDebug(string.format("[MoLib] TextAdvanceSetControl: %s -> %s", owner, tostring(success)))
     return success
+end
+
+--------------------------------------------------------------------
+
+--============--
+--    ToZo    --
+--============--
+
+--- Waits until ToZo is loaded and its IPC is registered, e.g. after its collection was enabled
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if IPC was registered within the timeout, false if timed out
+--- @overload fun(): boolean
+function WaitForToZo(timeout)
+    return WaitForIpc("ToZo.IsRunning", { "bool" }, timeout)
+end
+
+--------------------------------------------------------------------
+
+--- Sets a configuration key-value pair for ToZo via IPC
+--- @param key string          the configuration key, e.g. Rotation, DodgeAi
+--- @param value any           the configuration value, e.g. BossModReborn
+--- @return boolean success    true if ToZo accepted the value, false if it was refused or ToZo is running
+function ToZoConfig(key, value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
+    local success = CallIpc("ToZo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] ToZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Gets a configuration value from ToZo via IPC
+--- @param key string       the configuration key
+--- @return string value    the configuration value, or an empty string for an unknown key
+function ToZoGetConfig(key)
+    local value = CallIpc("ToZo.GetConfig", { "string", "string" }, key) or ""
+    LogDebug(string.format("[MoLib] ToZoGetConfig: %s = %s", tostring(key), value))
+    return value
+end
+
+--------------------------------------------------------------------
+
+--- Starts a ToZo run
+--- @return boolean success    true if the run started, false if refused (see ToZoStatus)
+function ToZoStart()
+    local success = CallIpc("ToZo.Start", { "bool" }) == true
+    LogDebug(string.format("[MoLib] ToZoStart: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Stops the ToZo run
+--- @return boolean success    true if a run, pending restart or discard pass was stopped
+function ToZoStop()
+    local success = CallIpc("ToZo.Stop", { "bool" }) == true
+    LogDebug(string.format("[MoLib] ToZoStop: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Checks if a ToZo run is going
+--- @return boolean isRunning    true if a run is going, false otherwise
+function ToZoIsRunning()
+    local isRunning = CallIpc("ToZo.IsRunning", { "bool" }) == true
+    LogDebug(string.format("[MoLib] ToZoIsRunning: %s", tostring(isRunning)))
+    return isRunning
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the current ToZo activity or last stop reason
+--- @return string status    the status line, or an empty string when ToZo is not loaded
+function ToZoStatus()
+    local status = CallIpc("ToZo.Status", { "string" }) or ""
+    LogDebug(string.format("[MoLib] ToZoStatus: %s", status))
+    return status
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves why the last ToZo run stopped, or why a start was refused
+--- @return string reason    the reason, or an empty string while running and before any run
+function ToZoStopReason()
+    local reason = CallIpc("ToZo.StopReason", { "string" }) or ""
+    LogDebug(string.format("[MoLib] ToZoStopReason: %s", reason))
+    return reason
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the ToZo state name
+--- @return string state    the state name, Idle when stopped, or an empty string when ToZo is not loaded
+function ToZoGetState()
+    local state = CallIpc("ToZo.GetState", { "string" }) or ""
+    LogDebug(string.format("[MoLib] ToZoGetState: %s", state))
+    return state
+end
+
+--------------------------------------------------------------------
+
+--- Checks if ToZo finished the requested work
+--- @return boolean completed    true after a natural finish
+function ToZoCompleted()
+    local completed = CallIpc("ToZo.Completed", { "bool" }) == true
+    LogDebug(string.format("[MoLib] ToZoCompleted: %s", tostring(completed)))
+    return completed
 end
 
 --------------------------------------------------------------------
