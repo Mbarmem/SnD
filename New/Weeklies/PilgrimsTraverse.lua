@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.3
+version: 1.4.0
 description: Pilgrim's Traverse - Floors 1 to 70 through DeDo for weeklies
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -9,15 +9,15 @@ dependencies:
   type: unknown
 configs:
   SaveSlot:
-    description: DeDo save slot used for the run. It is reset once before floor 1.
+    description: DeDo save slot used for the run. It is reset before floor 1. After a KO, or when the 60 minutes of a set of floors run out, DeDo resets it and retries from the nearest open start floor.
     default: 1
     min: 1
     max: 2
   TimeoutMinutes:
-    description: Maximum minutes for the whole run before DeDo is stopped.
-    default: 360
+    description: Maximum minutes for the whole run. Past it, DeDo is stopped and the character leaves the dungeon.
+    default: 720
     min: 90
-    max: 720
+    max: 1440
   EnableCollection:
     description: Collection holding DeDo and BossMod, enabled for the run.
     default: "DeepDungeon"
@@ -52,8 +52,11 @@ Started = false
 --    Timings    --
 -------------------
 
-LoadTimeout = 90
-PollSeconds = 5
+LoadTimeout   = 90
+LeaveTimeout  = 300
+MoveTimeout   = 60
+PollSeconds   = 5
+OutsideChecks = 4
 
 ---------------
 --    Run    --
@@ -64,6 +67,16 @@ StartFloor = 1
 LastFloor  = 70
 ResetSave  = "AtStart"
 RunMode    = "Once"
+
+----------------
+--    Hall    --
+----------------
+
+HallZone       = 1280
+HallExit       = "exit"
+HallExitPrompt = "Exit Pilgrim"
+HallNextPrompt = "Proceed to the next traverse stone"
+EntryWindows   = { "DeepDungeonSaveData", "DeepDungeonMenu" }
 
 --=========================== FUNCTIONS ==========================--
 
@@ -163,6 +176,83 @@ function ConfigureDeDo()
     return true
 end
 
+function CloseEntryWindows()
+    for _, window in ipairs(EntryWindows) do
+        if IsAddonReady(window) then
+            Execute(string.format("/callback %s true -1", window))
+            return true
+        end
+    end
+
+    return false
+end
+
+function LeaveHall(deadline)
+    if IsAddonReady("SelectYesno") then
+        local prompt = GetNodeText("SelectYesno", 1, 2)
+        if prompt:find(HallExitPrompt, 1, true) then
+            Execute("/callback SelectYesno true 0")
+        elseif prompt:find(HallNextPrompt, 1, true) then
+            Execute("/callback SelectYesno true 1")
+        end
+        return
+    end
+
+    if CloseEntryWindows() or not IsPlayerAvailable() then
+        return
+    end
+
+    local exit = FindNearestObjectByName(HallExit)
+    if not exit then
+        return
+    end
+
+    local name     = exit.Name.TextValue
+    local position = exit.Position
+    if MoveTo(position.X, position.Y, position.Z, 1, false, math.min(MoveTimeout, deadline - os.time())) then
+        Interact(name, 5)
+    end
+end
+
+function StopAndLeave()
+    if DeDoIsRunning() and not DeDoStop() and DeDoIsRunning() then
+        Echo(string.format("Could not stop DeDo..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not stop DeDo..!!", LogPrefix))
+        return false
+    end
+
+    Started = false
+
+    -- An entry already accepted can still load in, so outside has to hold for several checks
+    local deadline = os.time() + LeaveTimeout
+    local outside  = 0
+    while os.time() < deadline do
+        if IsInZone(HallZone) then
+            outside = 0
+            LeaveHall(deadline)
+        elseif IsBoundByDuty() then
+            outside = 0
+            if not IsInCombat() and not IsBetweenAreas() then
+                LeaveInstance()
+            end
+        elseif IsOutsideDuty() and IsPlayerAvailable() then
+            outside = outside + 1
+            if outside >= OutsideChecks then
+                return true
+            end
+        else
+            outside = 0
+            CloseEntryWindows()
+        end
+
+        Wait(PollSeconds)
+    end
+
+    Echo(string.format("Could not leave the dungeon..!!"), LogPrefix)
+    LogInfo(string.format("%s Could not leave the dungeon..!!", LogPrefix))
+    return false
+end
+
 function RunDeDo()
     if not ConfigureDeDo() then
         return false
@@ -181,6 +271,7 @@ function RunDeDo()
         if os.time() >= deadline then
             Echo(string.format("Timed out after %d minutes..!!", TimeoutMinutes), LogPrefix)
             LogInfo(string.format("%s Timed out after %d minutes..!!", LogPrefix, TimeoutMinutes))
+            StopAndLeave()
             return false
         end
 
