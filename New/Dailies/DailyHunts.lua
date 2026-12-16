@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.7
+version: 2.0.8
 description: Daily Hunts - Collect missing daily bills and keep existing marks
 plugin_dependencies:
 - Lifestream
@@ -36,6 +36,7 @@ BoardSession = nil
 
 LoadTimeout  = 90
 BillTimeout  = 30
+AcceptDelay  = 5
 CloseTimeout = 5
 MoveTimeout  = 5
 PollDelay    = 0.1
@@ -390,7 +391,7 @@ function RequestBill(board, billIndex)
     local pages    = PageTurns
     local deadline = os.time() + BillTimeout
     local retryAt  = os.time() + RetryDelay
-    while os.time() < deadline and CanTravel() and AtBoard(board) and BoardSelected() do
+    while os.time() < deadline and CanTravel() and AtBoard(board) and (session.accepted or BoardSelected()) do
         local count = GetItemCount(board.bills[billIndex])
         if not count or count < 0 then
             return nil
@@ -398,6 +399,10 @@ function RequestBill(board, billIndex)
 
         if count > 0 then
             return "Received"
+        end
+
+        if session.accepted and os.time() - session.acceptedAt >= AcceptDelay and not IsAddonReady("SelectYesno") then
+            return "Not available"
         end
 
         if not session.interacted or LifestreamIsBusy() or PathIsRunning() or PathfindInProgress() then
@@ -437,7 +442,8 @@ function RequestBill(board, billIndex)
                         Wait(PageDelay)
                     end
                 else
-                    session.accepted = true
+                    session.accepted   = true
+                    session.acceptedAt = os.time()
                     Execute(string.format("/callback %s true 0", addon))
                 end
             end

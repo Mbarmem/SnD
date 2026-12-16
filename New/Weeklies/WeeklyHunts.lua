@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.6
+version: 2.1.7
 description: Weekly Hunts - Collect missing weekly bills and keep existing marks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -34,6 +34,7 @@ BoardSession      = nil
 
 LoadTimeout  = 90
 BillTimeout  = 30
+AcceptDelay  = 5
 CloseTimeout = 5
 MoveTimeout  = 5
 PollDelay    = 0.1
@@ -443,7 +444,7 @@ function RequestBill(board, billIndex)
     local session  = BoardSession
     local deadline = os.time() + BillTimeout
     local retryAt  = os.time() + RetryDelay
-    while os.time() < deadline and CanTravel() and not IsInDutyQueue() and AtBoard(board) and BoardSelected() do
+    while os.time() < deadline and CanTravel() and not IsInDutyQueue() and AtBoard(board) and (session.accepted or BoardSelected()) do
         local count = GetItemCount(board.bills[billIndex])
         if type(count) ~= "number" or count < 0 or count % 1 ~= 0 then
             return nil
@@ -451,6 +452,10 @@ function RequestBill(board, billIndex)
 
         if count > 0 then
             return "Received"
+        end
+
+        if session.accepted and os.time() - session.acceptedAt >= AcceptDelay and not IsAddonReady("SelectYesno") then
+            return "Not available"
         end
 
         if not session.interacted or LifestreamIsBusy() or PathIsRunning() or PathfindInProgress() then
@@ -481,8 +486,9 @@ function RequestBill(board, billIndex)
         elseif not session.accepted then
             local addon = ReadyBoard(board)
             if addon then
-                session.addon    = addon
-                session.accepted = true
+                session.addon      = addon
+                session.accepted   = true
+                session.acceptedAt = os.time()
                 Execute(string.format("/callback %s true 0", addon))
             end
         end
