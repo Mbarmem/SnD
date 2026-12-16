@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: Triple Triad Seller - Sells Triple Triad cards from your inventory
 plugin_dependencies:
 - Lifestream
@@ -46,7 +46,6 @@ PathStartTimeout = 5
 ShopTimeout      = 20
 WindowTimeout    = 60
 UpdateTimeout    = 10
-InventoryPoll    = 1
 SettleDelay      = 0.5
 PollSeconds      = 0.2
 
@@ -124,7 +123,7 @@ function CanStart()
 end
 
 function PrepareTTSeller()
-    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState or not CountTripleTriadCards or not TripleTriadCardIds then
+    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -326,16 +325,18 @@ function ListingMatches(quantity)
     return ExchangeReady() and not IsNodeVisible("TripleTriadCoinExchange", 1, 11) and ReadQuantity() == quantity
 end
 
-function SellStack(quantity, before)
+function SellStack(quantity)
     Wait(SettleDelay)
-    if not before or quantity <= 0 or quantity > before or IsAddonReady("ShopCardDialog") or not ListingMatches(quantity) then
+    if quantity <= 0 or IsAddonReady("ShopCardDialog") or not ListingMatches(quantity) then
         Echo(string.format("The card listing changed before the sale..!!"), LogPrefix)
         LogInfo(string.format("%s The card listing changed before the sale..!!", LogPrefix))
         return false
     end
 
+    local freeSlots = GetInventoryFreeSlotCount()
     SalePending = true
-    Execute("/callback TripleTriadCoinExchange true 0")
+    -- The second value is the first listed card. The game crashes at random without it
+    Execute("/callback TripleTriadCoinExchange true 0 0")
     local opened = WaitForAddon("ShopCardDialog", WindowTimeout)
     if opened then
         Wait(SettleDelay)
@@ -352,21 +353,15 @@ function SellStack(quantity, before)
     Wait(SettleDelay)
     while ExchangeReady() and os.time() < deadline do
         if not IsAddonReady("ShopCardDialog") then
-            local remaining = CountTripleTriadCards()
-            if remaining == before - quantity and ExchangeReady() then
+            -- Selling the whole stack frees its inventory slot
+            if GetInventoryFreeSlotCount() > freeSlots and ExchangeReady() then
                 SalePending = false
                 LogInfo(string.format("%s Sold %d Triple Triad cards..!!", LogPrefix, quantity))
-                return true, remaining
+                return true
             end
-
-            if remaining ~= before then
-                break
-            end
-
-            Wait(InventoryPoll)
-        else
-            Wait(PollSeconds)
         end
+
+        Wait(PollSeconds)
     end
 
     Echo(string.format("Could not confirm the sale of %d cards. Check your inventory before retrying..!!", quantity), LogPrefix)
@@ -375,7 +370,6 @@ function SellStack(quantity, before)
 end
 
 function SellTTCards()
-    local remaining = nil
     while true do
         local ready, quantity = WaitForListing()
         if not ready then
@@ -386,16 +380,10 @@ function SellTTCards()
             return LeaveShop()
         end
 
-        if not remaining then
-            remaining = CountTripleTriadCards()
-        end
-
-        local sold, count = SellStack(quantity, remaining)
-        if not sold then
+        if not SellStack(quantity) then
             return false
         end
 
-        remaining = count
         Wait(PollSeconds)
     end
 end
