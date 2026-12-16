@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Kupo of Fortune - Play available cards near Lizbeth in the Firmament. Enable Kupo of Fortune in YesAlready or scratch each card manually.
 plugin_dependencies:
 - vnavmesh
@@ -57,7 +57,7 @@ PollSeconds      = 0.2
 
 Firmament = 886
 NpcName   = "Lizbeth"
-NpcRange  = 3
+NpcRange  = 5
 MaxCards  = 10
 
 --=========================== FUNCTIONS ==========================--
