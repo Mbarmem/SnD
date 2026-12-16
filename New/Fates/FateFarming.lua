@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.7
+version: 3.2.8
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -1160,17 +1160,8 @@ FatesData = {
 function EnableRunCollection()
     local waitFor  = { "Lifestream", "TextAdvance", "vnavmesh" }
     local rotation = RotationPlugins[ConfigRotationPlugin]
-    local boss     = RotationPlugins[DodgeConfig]
-    local unload   = nil
-    if rotation == "BossMod" or rotation == "BossModReborn" then
-        boss = rotation
-    elseif rotation then
+    if rotation then
         table.insert(waitFor, rotation)
-    end
-
-    if boss then
-        unload = boss == "BossMod" and "BossModReborn" or "BossMod"
-        table.insert(waitFor, boss)
     end
 
     if RunCollection then
@@ -1182,7 +1173,6 @@ function EnableRunCollection()
     CollectionOwned = true
 
     local success, reason = StartCollection(EnableCollection, {
-        unload  = unload,
         waitFor = waitFor,
         timeout = LoadTimeout,
     })
@@ -1520,6 +1510,18 @@ function PrepareFateFarming()
         DodgingPlugin = "BMR"
     elseif RotationPlugin == "VBM" then
         DodgingPlugin = "VBM"
+    elseif DodgingPlugin == "None" and DodgeConfig ~= "none" then
+        if HasPlugin("BossModReborn") then
+            DodgingPlugin = "BMR"
+        elseif HasPlugin("BossMod") then
+            DodgingPlugin = "VBM"
+        end
+
+        if DodgingPlugin ~= "None" then
+            local loaded = DodgingPlugin == "BMR" and "BossModReborn" or "BossMod"
+            Echo(string.format("The selected dodging plugin is not loaded. Using %s..!!", loaded), LogPrefix)
+            LogInfo(string.format("%s The selected dodging plugin is not loaded. Using %s..!!", LogPrefix, loaded))
+        end
     end
 
     if RotationPlugin == "RSR" and not WaitForIpc(RotationStatus, { "bool" }, LoadTimeout) then
@@ -1531,12 +1533,6 @@ function PrepareFateFarming()
     if DodgingPlugin == "BMR" and not WaitUntil(function() return BossModRebornIsAIEnabled() ~= nil end, LoadTimeout, PollSeconds) then
         Echo(string.format("BossModReborn IPC did not load with %s..!!", EnableCollection), LogPrefix)
         LogInfo(string.format("%s BossModReborn IPC did not load with %s..!!", LogPrefix, EnableCollection))
-        return false
-    end
-
-    if DodgingPlugin == "None" and DodgeConfig ~= "none" and DodgeConfig ~= "any" then
-        Echo(string.format("The selected dodging plugin is unavailable..!!"), LogPrefix)
-        LogInfo(string.format("%s The selected dodging plugin is unavailable..!!", LogPrefix))
         return false
     end
 
@@ -3267,7 +3263,7 @@ function Ready()
         return
     end
 
-    if WaitingForFateRewards == nil and Retainers and HasCompletedVentures() and GetInventoryFreeSlotCount() > 1 and not shouldWaitForBonusBuff then
+    if WaitingForFateRewards == nil and Retainers and ARRetainersWaitingToBeProcessed() and GetInventoryFreeSlotCount() > 1 and not shouldWaitForBonusBuff then
         State = CharacterState.processRetainers
         return
     end
@@ -3436,9 +3432,10 @@ function VisitFateShop(name, position, addon, item, index, quantity)
     end
 
     if IsAddonReady("SelectYesno") then
-        local text = GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""
-        local matches = text:lower():find(item:lower(), 1, true) or (item == "Egg of Elpis" and text:lower():find("eggs of elpis", 1, true))
-        if session.requested and not session.confirmed and matches then
+        local text     = GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""
+        local matches  = text:lower():find(item:lower(), 1, true) or (item == "Egg of Elpis" and text:lower():find("eggs of elpis", 1, true))
+        local exchange = addon == "ShopExchangeCurrency" and text:lower():find("bicolor gemstone", 1, true) and text:lower():find("for the following item", 1, true)
+        if session.requested and not session.confirmed and (matches or exchange) then
             session.confirmed = true
             Execute("/callback SelectYesno true 0")
         elseif not session.confirmed and text ~= "" and session.unknownPrompt ~= text then
@@ -3497,7 +3494,7 @@ end
 function ProcessRetainers()
     CurrentFate = nil
 
-    if HasCompletedVentures() and GetInventoryFreeSlotCount() > 1 then
+    if ARRetainersWaitingToBeProcessed() and GetInventoryFreeSlotCount() > 1 then
         if PathfindInProgress() or PathIsRunning() then
             return
         end
@@ -3699,26 +3696,6 @@ function PotionCheck()
         PotionRetryAt = os.time() + SupplyRetrySeconds
         Execute(string.format("/item %s", name))
     end
-end
-
-function HasCompletedVentures()
-    if not IPC.AutoRetainer or not IPC.AutoRetainer.GetOfflineCharacterData then
-        return false
-    end
-
-    local offlineCharacterData = IPC.AutoRetainer.GetOfflineCharacterData(Svc.ClientState.LocalContentId)
-    if not offlineCharacterData or not offlineCharacterData.RetainerData then
-        return false
-    end
-
-    for i = 0, offlineCharacterData.RetainerData.Count - 1 do
-        local retainer = offlineCharacterData.RetainerData[i]
-        if retainer and retainer.HasVenture and retainer.VentureEndsAt and retainer.VentureEndsAt <= os.time() then
-            return true
-        end
-    end
-
-    return false
 end
 
 ----------------------------
@@ -3941,7 +3918,7 @@ function RunFateFarming()
 end
 
 function Finish(success)
-    if not success then
+    if not success or CompanionScriptMode then
         return
     end
 
