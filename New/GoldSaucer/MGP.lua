@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: MGP - Play Triple Triad in Fortemps Manor until stopped, optionally pausing for retainer ventures.
 plugin_dependencies:
 - Lifestream
@@ -67,15 +67,16 @@ Manor      = 433
 --    Targets    --
 -------------------
 
-Guard      = "House Fortemps Guard"
-Opponent   = "House Fortemps Manservant"
-ManorExit  = "Manor Exit"
-Bell       = "Summoning Bell"
-Shard      = "Aethernet Shard"
-NpcRange   = 3
-ExitRange  = 2
-BellRange  = 2
-ShardRange = 5
+Guard          = "House Fortemps Guard"
+Opponent       = "House Fortemps Manservant"
+ManorExit      = "Manor Exit"
+Bell           = "Summoning Bell"
+Shard          = "Aethernet Shard"
+NpcRange       = 3
+ExitRange      = 2
+BellRange      = 2
+ShardRange     = 5
+AetheryteRange = 7
 
 --=========================== FUNCTIONS ==========================--
 
@@ -223,6 +224,12 @@ function Approach(name, range)
     end
 
     local position = Entity.Target.Position
+    if not WaitForNavMesh(LoadTimeout) then
+        Echo(string.format("Navigation is not ready near %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Navigation is not ready near %s..!!", LogPrefix, name))
+        return false
+    end
+
     local deadline = os.time() + MoveTimeout
     while GetDistanceToPoint(position.X, position.Y, position.Z) > range do
         if os.time() >= deadline or IsBetweenAreas() or IsDead() then
@@ -344,7 +351,7 @@ function EnterManor()
                 return false
             end
 
-            if not Approach("Aetheryte", ShardRange) then
+            if not Approach("Aetheryte", AetheryteRange) then
                 return false
             end
         end
