@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.5
+version: 2.1.6
 description: Alexandrite - Farm Mysterious Maps for an ARR relic
 plugin_dependencies:
 - Globetrotter
@@ -317,7 +317,7 @@ function OpenTarget(name, zone, expectedId, expectedPos)
     if not HasTarget(name, false, id, TargetPos) then
         OwnedTarget = name
 
-        if not Target(name, nil, nil, false) then
+        if not Target(name, nil, nil, false, id, TargetPos) then
             Echo(string.format("Could not target %s..!!", name), LogPrefix)
             LogInfo(string.format("%s Could not target %s..!!", LogPrefix, name))
             return false
