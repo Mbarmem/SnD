@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Mini Cactpot - Play remaining daily tickets with Saucy
 plugin_dependencies:
 - Lifestream
@@ -54,7 +54,7 @@ PollSeconds      = 0.2
 
 GoldSaucer = 144
 ModuleName = "MiniCactpot"
-NpcRange   = 3
+NpcRange   = 5
 Broker     = "Mini Cactpot Broker"
 BrokerSpot = { X = -50, Y = 1, Z = 22 }
 Aetheryte  = { X = -1, Y = 3, Z = -1 }
