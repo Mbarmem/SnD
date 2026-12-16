@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Mini Cactpot - Play remaining daily tickets with Saucy
 plugin_dependencies:
 - Lifestream
@@ -317,7 +317,6 @@ function PlayTickets()
         if (LimitReached or LastTicket) and not DialogueOpen() and IsPlayerAvailable() then
             ActiveNpc = nil
             if LimitReached then
-                Echo(string.format("No Mini Cactpot tickets left today..!!"), LogPrefix)
                 LogInfo(string.format("%s No Mini Cactpot tickets left today..!!", LogPrefix))
             end
 
