@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.1
+version: 2.1.2
 description: Triple Triad - Open packs until the target card is in your inventory
 plugin_dependencies:
 - Lifestream
@@ -85,17 +85,27 @@ GoldSaucer   = 144
 ArrivalRange = 1
 Trader       = { name = "Triple Triad Trader", x = -52.42, y = 1.6, z = 15.77 }
 
+---------------------
+--    Shop List    --
+---------------------
+
+ShopCountValue = 4
+ShopMaxItems   = 122
+ShopCostValue  = 456
+ShopItemValue  = 1066
+ShopRowValue   = 1310
+
 -----------------
 --    Packs    --
 -----------------
 
 TTPacks = {
-    Bronze   = { name = "Bronze Triad Card",   id = 10128, row = 36, price =  520 },
-    Silver   = { name = "Silver Triad Card",   id = 10129, row = 37, price = 1150 },
-    Gold     = { name = "Gold Triad Card",     id = 10130, row = 38, price = 2160 },
-    Mythril  = { name = "Mythril Triad Card",  id = 13380, row = 39, price = 8000 },
-    Imperial = { name = "Imperial Triad Card", id = 17702, row = 40, price = 2160 },
-    Dream    = { name = "Dream Triad Card",    id = 28652, row = 41, price = 3240 }
+    Bronze   = { name = "Bronze Triad Card",   id = 10128, price =  520 },
+    Silver   = { name = "Silver Triad Card",   id = 10129, price = 1150 },
+    Gold     = { name = "Gold Triad Card",     id = 10130, price = 2160 },
+    Mythril  = { name = "Mythril Triad Card",  id = 13380, price = 8000 },
+    Imperial = { name = "Imperial Triad Card", id = 17702, price = 2160 },
+    Dream    = { name = "Dream Triad Card",    id = 28652, price = 3240 }
 }
 
 --=========================== FUNCTIONS ==========================--
@@ -358,6 +368,48 @@ function LeaveShop()
     return true
 end
 
+function ShopNumber(addon, index)
+    local value = addon:GetAtkValue(index)
+    return value and tonumber(value.ValueString)
+end
+
+-- New cards and locked cards move the packs, so read the row from the open shop
+function FindPackRow()
+    local addon = Addons.GetAddon("ShopExchangeCurrency")
+    if not addon or not addon.Ready then
+        return nil
+    end
+
+    local count = ShopNumber(addon, ShopCountValue)
+    if not count or count < 1 or count > ShopMaxItems then
+        return nil
+    end
+
+    for i = 0, count - 1 do
+        if ShopNumber(addon, ShopItemValue + i) == SelectedPack.id and ShopNumber(addon, ShopCostValue + i) == SelectedPack.price then
+            return ShopNumber(addon, ShopRowValue + i)
+        end
+    end
+
+    return nil
+end
+
+function WaitForPackRow()
+    local deadline = os.time() + UpdateTimeout
+    while AtShop() and IsAddonReady("ShopExchangeCurrency") and os.time() < deadline do
+        local row = FindPackRow()
+        if row then
+            return row
+        end
+
+        Wait(PollSeconds)
+    end
+
+    Echo(string.format("Could not find %s in the shop..!!", SelectedPack.name), LogPrefix)
+    LogInfo(string.format("%s Could not find %s in the shop..!!", LogPrefix, SelectedPack.name))
+    return nil
+end
+
 function BuyPacks()
     local quantity = math.min(BatchSize, MaxPacks - PacksBought)
     if quantity <= 0 then
@@ -401,6 +453,11 @@ function BuyPacks()
         return false
     end
 
+    local row = WaitForPackRow()
+    if not row then
+        return false
+    end
+
     local balance = GetItemCount(MgpItemId)
     if balance < cost then
         Echo(string.format("Not enough MGP to buy %d packs. Need %d MGP..!!", quantity, cost), LogPrefix)
@@ -409,7 +466,7 @@ function BuyPacks()
     end
 
     PurchasePending = true
-    Execute(string.format("/callback ShopExchangeCurrency true 0 %d %d", SelectedPack.row, quantity))
+    Execute(string.format("/callback ShopExchangeCurrency true 0 %d %d", row, quantity))
     local deadline  = os.time() + ShopTimeout
     local confirmed = false
     while os.time() < deadline and AtShop() do
