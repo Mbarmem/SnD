@@ -4090,19 +4090,35 @@ end
 
 --------------------------------------------------------------------
 
---- Logs the text of a confirmation still open after cleanup
---- @param logPrefix string    the calling script prefix
-function LogPendingPrompt(logPrefix)
-    if not IsAddonReady("SelectYesno") then
-        return
+--- Reads every value of an open addon as text, in order
+--- @param addonName string    the name of the addon to read
+--- @return string[]? texts    value texts, nil if the addon is not ready or its values cannot be read
+function GetAddonTexts(addonName)
+    local addon = Addons.GetAddon(addonName)
+    if not addon or not addon.Exists or not addon.Ready or not luanet or not luanet.import_type then
+        return nil
     end
 
-    local text = GetNodeText("SelectYesno", 15)
-    if not text:find("%S") then
-        text = GetNodeText("SelectYesno", 1, 2)
+    local values     = addon.AtkValues
+    local enumerable = luanet.import_type("System.Collections.IEnumerable")
+    local enumerator = luanet.import_type("System.Collections.IEnumerator")
+    if not values or not enumerable or not enumerator then
+        LogDebug(string.format("[MoLib] GetAddonTexts: values of '%s' unavailable", addonName))
+        return nil
     end
 
-    LogInfo(string.format("%s Unanswered prompt %s..!!", logPrefix, text))
+    local iterator = luanet.ctype(enumerable):GetMethod("GetEnumerator"):Invoke(values, nil)
+    local moveNext = luanet.ctype(enumerator):GetMethod("MoveNext")
+    local current  = luanet.ctype(enumerator):GetProperty("Current")
+    local texts    = {}
+
+    while moveNext:Invoke(iterator, nil) do
+        local value = current:GetValue(iterator)
+        table.insert(texts, tostring(value and value.ValueString or ""))
+    end
+
+    LogDebug(string.format("[MoLib] GetAddonTexts: '%s' -> %d values", addonName, #texts))
+    return texts
 end
 
 --------------------------------------------------------------------
@@ -4676,14 +4692,14 @@ function DFConfirmDuty(destination, accepted)
         return false
     end
 
-    local addon = Addons.GetAddon("ContentsFinderConfirm")
-    if not addon or not addon.Ready or not addon.AtkValues or not luanet or not luanet.each then
+    local texts = GetAddonTexts("ContentsFinderConfirm")
+    if not texts then
         return false
     end
 
     local expected = tostring(name):lower():match("^%s*(.-)%s*$")
-    for value in luanet.each(addon.AtkValues) do
-        local text = tostring(value.ValueString or ""):lower():match("^%s*(.-)%s*$")
+    for _, value in ipairs(texts) do
+        local text = value:lower():match("^%s*(.-)%s*$")
         if text == expected and IsAddonReady("ContentsFinderConfirm") then
             LogDebug(string.format("[MoLib] DFConfirmDuty: accepting %s", expected))
             Execute("/click ContentsFinderConfirm Commence")
@@ -6518,6 +6534,23 @@ end
 --- @overload fun(msg: string): nil
 function LogVerbose(msg, ...)
     Log(msg, LogLevel.Verbose, ...)
+end
+
+--------------------------------------------------------------------
+
+--- Logs the text of a confirmation still open after cleanup
+--- @param logPrefix string    the calling script prefix
+function LogPendingPrompt(logPrefix)
+    if not IsAddonReady("SelectYesno") then
+        return
+    end
+
+    local text = GetNodeText("SelectYesno", 15)
+    if not text:find("%S") then
+        text = GetNodeText("SelectYesno", 1, 2)
+    end
+
+    LogInfo(string.format("%s Unanswered prompt %s..!!", logPrefix, text))
 end
 
 --------------------------------------------------------------------
