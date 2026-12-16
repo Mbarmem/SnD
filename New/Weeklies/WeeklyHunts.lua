@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.5
+version: 2.1.6
 description: Weekly Hunts - Collect missing weekly bills and keep existing marks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -412,7 +412,7 @@ function OpenBoard(board, billIndex)
 
     BoardSession = { board = board, id = id, position = target.Position, targetOwned = not HasTarget(board.boardName, false, id, target.Position) }
 
-    if (BoardSession.targetOwned and not Target(board.boardName, TargetRetries, PollDelay, false)) or not BoardSelected() or not ReadyToInteract(board) then
+    if (BoardSession.targetOwned and not Target(board.boardName, TargetRetries, PollDelay, false, id, target.Position)) or not BoardSelected() or not ReadyToInteract(board) then
         Echo(string.format("Could not target the hunt board in %s safely..!!", board.city), LogPrefix)
         LogInfo(string.format("%s Could not target the hunt board in %s safely..!!", LogPrefix, board.city))
         return false

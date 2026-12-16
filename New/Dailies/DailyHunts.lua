@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.6
+version: 2.0.7
 description: Daily Hunts - Collect missing daily bills and keep existing marks
 plugin_dependencies:
 - Lifestream
@@ -359,7 +359,7 @@ function OpenBoard(board, billIndex)
 
     BoardSession = { board = board, id = id, position = target.Position, targetOwned = not HasTarget(board.boardName, false, id, target.Position) }
 
-    if not Target(board.boardName, TargetRetries, PollDelay, false) or not BoardSelected() or not ReadyToInteract(board) then
+    if not Target(board.boardName, TargetRetries, PollDelay, false, id, target.Position) or not BoardSelected() or not ReadyToInteract(board) then
         Echo(string.format("Could not target the hunt board in %s safely..!!", board.city), LogPrefix)
         LogInfo(string.format("%s Could not target the hunt board in %s safely..!!", LogPrefix, board.city))
         return false
