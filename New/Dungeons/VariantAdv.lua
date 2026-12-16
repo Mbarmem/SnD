@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.7
+version: 2.1.8
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -292,6 +292,22 @@ function ApplyJobPreset()
     return true
 end
 
+function EnableRotation()
+    if CombatState.rotation ~= "off" and not CombatState.rotationPending then
+        return
+    end
+
+    if RotationSolverIsActive() then
+        CombatState.rotation        = "auto LowHP"
+        CombatState.rotationPending = false
+        return
+    end
+
+    if not RotationSolverSetModeWithState(CombatState, "auto LowHP", StepDelay) then
+        LogInfo(string.format("%s Could not enable rotation. Trying again during the fight..!!", LogPrefix))
+    end
+end
+
 -----------------
 --    State    --
 -----------------
@@ -485,6 +501,10 @@ function CharacterState.QueueForDuty()
     end
 
     if not QueueInitialized then
+        if not RotationSolverSetModeWithState(CombatState, "off", StepDelay) then
+            LogInfo(string.format("%s Could not stop RotationSolver. Continuing..!!", LogPrefix))
+        end
+
         if RepairThreshold > 0 and not Repair(RepairThreshold) then
             LogInfo(string.format("%s Repair failed. Retrying before queueing..!!", LogPrefix))
             Wait(Timeouts.RepairRetry)
@@ -539,6 +559,12 @@ function CharacterState.EnterVariant()
         LootFinished   = false
 
         CloseMenus()
+
+        if not IsPlayerAvailable() then
+            return
+        end
+
+        EnableRotation()
         SetState(CharacterState.StartRoute)
         return
     end
@@ -628,6 +654,7 @@ function CharacterState.KillBoss()
     end
 
     DeadStartedAt = nil
+    EnableRotation()
 
     if IsInCombat() then
         CombatStarted    = true
@@ -768,12 +795,6 @@ function RunVariantAdv()
     end
 
     if not ApplyJobPreset() then
-        return false
-    end
-
-    if not ReadyToQueue() or not RotationSolverSetModeWithState(CombatState, "auto LowHP", StepDelay) then
-        Echo(string.format("Could not enable rotation..!!"), LogPrefix)
-        LogInfo(string.format("%s Could not enable rotation..!!", LogPrefix))
         return false
     end
 
