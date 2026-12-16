@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.5
+version: 2.1.6
 description: Island Sanctuary - Visit the workshop, granary, pasture, garden, Furball and exporter
 plugin_dependencies:
 - Lifestream
@@ -555,11 +555,12 @@ function StartVisit(npc)
     return true
 end
 
+-- The game drops the target when a menu without its own window closes, so that visit ends with the menu
 function VisitMenu(npc)
     local selected = false
     local deadline = os.time() + MenuTimeout
     local retryAt  = os.time() + RetryDelay
-    while os.time() < deadline and NpcSelected() and not IsAddonReady("SelectYesno") and not IsAddonReady("SelectIconString") do
+    while os.time() < deadline and OnIsland() and (NpcSelected() or (selected and not npc.addonName)) and not IsAddonReady("SelectYesno") and not IsAddonReady("SelectIconString") do
         if npc.addonName and IsAddonReady(npc.addonName) then
             Wait(MenuDelay)
 
