@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.6
+version: 3.2.7
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -3834,7 +3834,7 @@ function RunFateFarming()
         end
     end
 
-    if not IPC.TextAdvance or not IPC.TextAdvance.IsInExternalControl or not IPC.TextAdvance.EnableExternalControl or not IPC.TextAdvance.DisableExternalControl then
+    if not HasPlugin("TextAdvance") or not IPC.TextAdvance or not IPC.TextAdvance.IsInExternalControl then
         Echo(string.format("TextAdvance control is unavailable..!!"), LogPrefix)
         LogInfo(string.format("%s TextAdvance control is unavailable..!!", LogPrefix))
         return false

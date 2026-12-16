@@ -736,7 +736,7 @@ end
 --    Custom    --
 --==============--
 
---- Short names accepted by GetIpcSubscriber, mapped to the .NET types they stand for
+--- Short names accepted by GetIpcSubscriber, mapped to .NET type names or reflected types
 IpcTypes = {
     bool   = "System.Boolean",
     int    = "System.Int32",
@@ -752,22 +752,26 @@ IpcSubscribers = {}
 
 --------------------------------------------------------------------
 
---- Builds a .NET Type[] from a list of short or full type names
---- @param typeNames string[]    e.g. { int, bool }
+--- Builds a .NET Type[] from a list of type names, a short name may stand for a reflected type
+--- @param typeNames string[]    short names from IpcTypes or full .NET names, e.g. { int, bool }
 --- @return userdata? types      the Type[] array, or nil if a name could not be resolved
 function BuildTypeArray(typeNames)
     local typeType = luanet.ctype(luanet.import_type("System.Type"))
     local array    = luanet.import_type("System.Array").CreateInstance(typeType, #typeNames)
 
     for i, typeName in ipairs(typeNames) do
-        local fullName = IpcTypes[typeName] or typeName
-        local proxy    = luanet.import_type(fullName)
-        if not proxy then
-            LogDebug(string.format("[MoLib] BuildTypeArray: unknown type '%s'", fullName))
-            return nil
-        end
+        local known = IpcTypes[typeName] or typeName
+        if type(known) == "userdata" then
+            array:SetValue(known, i - 1)
+        else
+            local proxy = luanet.import_type(known)
+            if not proxy then
+                LogDebug(string.format("[MoLib] BuildTypeArray: unknown type '%s'", known))
+                return nil
+            end
 
-        array:SetValue(luanet.ctype(proxy), i - 1)
+            array:SetValue(luanet.ctype(proxy), i - 1)
+        end
     end
 
     return array
@@ -2645,6 +2649,15 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks whether TextAdvance control is in the requested state
+--- @param enabled boolean    true for control held with TextAdvance enabled, false for control free
+--- @return boolean ready     true when the state matches
+function TextAdvanceControlIs(enabled)
+    return IPC.TextAdvance.IsInExternalControl() == enabled and (not enabled or TextAdvanceIsEnabled() == true)
+end
+
+--------------------------------------------------------------------
+
 --- Acquires or releases temporary TextAdvance control for a named caller
 --- @param owner string        caller identifier
 --- @param enabled boolean     true to acquire, false to release
@@ -2652,26 +2665,39 @@ end
 --- @return boolean success    true when the requested change is confirmed
 --- @overload fun(owner: string, enabled: boolean): boolean
 function TextAdvanceSetControl(owner, enabled, timeout)
-    local function ready()
-        return IPC.TextAdvance.IsInExternalControl() == enabled and (not enabled or TextAdvanceIsEnabled() == true)
-    end
-
-    if (timeout or 5) <= 0 then
-        return ready()
+    timeout = timeout or 5
+    if timeout <= 0 then
+        return TextAdvanceControlIs(enabled)
     end
 
     if enabled then
         local config = GetLoadedPluginType("SomethingNeedDoing", "SomethingNeedDoing.External.TextAdvance+ExternalTerritoryConfig")
-        if not config or IPC.TextAdvance.IsInExternalControl() ~= false or not IPC.TextAdvance.EnableExternalControl(owner, Activator.CreateInstance(config)) then
+        if not config or IPC.TextAdvance.IsInExternalControl() ~= false then
             LogDebug("[MoLib] TextAdvanceSetControl: request declined")
             return false
         end
-    elseif IPC.TextAdvance.IsInExternalControl() and not IPC.TextAdvance.DisableExternalControl(owner) then
+
+        if IpcTypes.advanceConfig ~= config then
+            IpcTypes.advanceConfig = config
+            IpcSubscribers["TextAdvance.EnableExternalControl|string,advanceConfig,bool"] = nil
+        end
+
+        if not CallIpc("TextAdvance.EnableExternalControl", { "string", "advanceConfig", "bool" }, owner, Activator.CreateInstance(config)) then
+            LogDebug("[MoLib] TextAdvanceSetControl: request declined")
+            return false
+        end
+    elseif IPC.TextAdvance.IsInExternalControl() and not CallIpc("TextAdvance.DisableExternalControl", { "string", "bool" }, owner) then
         LogDebug("[MoLib] TextAdvanceSetControl: release declined")
         return false
     end
 
-    local success = WaitUntil(ready, timeout or 5, 0.1)
+    local deadline = os.time() + timeout
+    local success  = TextAdvanceControlIs(enabled)
+    while not success and os.time() < deadline do
+        Wait(0.1)
+        success = TextAdvanceControlIs(enabled)
+    end
+
     LogDebug(string.format("[MoLib] TextAdvanceSetControl: %s -> %s", owner, tostring(success)))
     return success
 end
