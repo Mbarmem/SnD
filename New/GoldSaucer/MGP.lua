@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.2
+version: 2.0.3
 description: MGP - Play Triple Triad in Fortemps Manor until stopped, optionally pausing for retainer ventures.
 plugin_dependencies:
 - Lifestream
@@ -72,7 +72,9 @@ Opponent   = "House Fortemps Manservant"
 ManorExit  = "Manor Exit"
 Bell       = "Summoning Bell"
 Shard      = "Aethernet Shard"
-NpcRange   = 2
+NpcRange   = 3
+ExitRange  = 2
+BellRange  = 2
 ShardRange = 5
 
 --=========================== FUNCTIONS ==========================--
@@ -307,8 +309,8 @@ function TravelTo(destination, zoneId, target)
     end
 end
 
-function UseManorDoor(name, zoneId, target)
-    if not Approach(name, NpcRange) then
+function UseManorDoor(name, zoneId, target, range)
+    if not Approach(name, range) then
         return false
     end
 
@@ -352,7 +354,7 @@ function EnterManor()
         end
     end
 
-    return UseManorDoor(Guard, Manor, Opponent)
+    return UseManorDoor(Guard, Manor, Opponent, NpcRange)
 end
 
 ------------------------
@@ -415,11 +417,11 @@ end
 ---------------------
 
 function ProcessRetainers()
-    if not UseManorDoor(ManorExit, Pillars, Shard) or not Approach(Shard, ShardRange) then
+    if not UseManorDoor(ManorExit, Pillars, Shard, ExitRange) or not Approach(Shard, ShardRange) then
         return false
     end
 
-    if not TravelTo("The Jeweled Crozier", Pillars, Bell) or not Approach(Bell, NpcRange) then
+    if not TravelTo("The Jeweled Crozier", Pillars, Bell) or not Approach(Bell, BellRange) then
         return false
     end
 
