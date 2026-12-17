@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 0.4.5
+version: 0.4.6
 description: Blue Leveling - Follow a solo Blue Mage and help after an enemy targets them
 plugin_dependencies:
 - RotationSolver
@@ -106,7 +106,7 @@ function StopMoving()
         return
     end
 
-    if PathStartUntil or PathfindInProgress() or PathIsRunning() then
+    if PathStartUntil or not PathIsIdle() then
         PathStopUntil = os.time() + StopTimeout
         PathStop()
     end
@@ -167,7 +167,7 @@ function OnCleanup()
         end
     end
 
-    if PathStopUntil and not WaitUntil(function() return not PathfindInProgress() and not PathIsRunning() end, StopTimeout, PollSeconds) then
+    if PathStopUntil and not WaitForPathRunning(StopTimeout, PollSeconds, PathIsIdle) then
         Echo(string.format("Check vnavmesh. Movement did not stop during cleanup..!!"), LogPrefix)
         LogInfo(string.format("%s Check vnavmesh. Movement did not stop during cleanup..!!", LogPrefix))
     end
@@ -190,9 +190,7 @@ function CanAssist()
         return false
     end
 
-    local calculating = PathfindInProgress()
-    local moving      = PathIsRunning()
-    local pathActive  = calculating or moving
+    local pathActive = not PathIsIdle()
     if not pathActive then
         PathStopUntil = nil
     elseif PathStopUntil and os.time() >= PathStopUntil then
@@ -243,7 +241,7 @@ function CanAssist()
 end
 
 function PrepareBlueLeveling()
-    if type(IsPlayerMoving) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(DFGetQueueState) ~= "function" or type(Dismount) ~= "function" or type(VnavmeshIsReady) ~= "function" or type(WaitUntil) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetAoE) ~= "function" or type(RotationSolverGetAoE) ~= "function" then
+    if type(IsPlayerMoving) ~= "function" or type(WaitForPathRunning) ~= "function" or type(PathIsIdle) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(DFGetQueueState) ~= "function" or type(Dismount) ~= "function" or type(VnavmeshIsReady) ~= "function" or type(WaitUntil) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetAoE) ~= "function" or type(RotationSolverGetAoE) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
