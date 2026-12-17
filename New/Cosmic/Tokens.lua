@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.8
+version: 2.0.9
 description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
@@ -306,7 +306,7 @@ end
 
 function ReadyForWork()
     local dialogue = IsAddonReady("SelectString") or IsAddonReady("SelectYesno") or IsAddonReady("Talk")
-    return InSector() and IsPlayerAvailable() and Player and Player.Job ~= nil and not IsPlayerCasting() and not MissionOpen() and not PathIsRunning() and not PathfindInProgress() and not dialogue
+    return InSector() and IsPlayerAvailable() and Player and Player.Job ~= nil and not IsPlayerCasting() and not MissionOpen() and PathIsIdle() and not dialogue
 end
 
 function NormalizeJobText(job)
@@ -437,9 +437,7 @@ function MoveNear(position, range, destination, retrying)
         return false
     end
 
-    local stopped = WaitUntil(function()
-        return not PathIsRunning() and not PathfindInProgress()
-    end, MovementTimeout, FastPollDelay)
+    local stopped = WaitUntil(PathIsIdle, MovementTimeout, FastPollDelay)
     if not stopped or not InSector() or GetDistanceToPoint(position.X, position.Y, position.Z) > range then
         if retrying then
             LogDebug(string.format("%s Could not confirm arrival at %s. Retrying approach (%d/%d)..!!", LogPrefix, destination, VendorFailures + 1, VendorAttempts))
@@ -1033,7 +1031,7 @@ function RunTokenCycle()
 end
 
 function RunTokens()
-    if type(GetPlayerPosition) ~= "function" or type(FindNearestObjectByName) ~= "function" or type(GetNPCName) ~= "function" or type(GetEorzeaTime) ~= "function" or type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function" or type(SwitchJob) ~= "function" or type(WaitUntil) ~= "function" or type(InteractTarget) ~= "function" then
+    if type(GetPlayerPosition) ~= "function" or type(PathIsIdle) ~= "function" or type(FindNearestObjectByName) ~= "function" or type(GetNPCName) ~= "function" or type(GetEorzeaTime) ~= "function" or type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function" or type(SwitchJob) ~= "function" or type(WaitUntil) ~= "function" or type(InteractTarget) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
