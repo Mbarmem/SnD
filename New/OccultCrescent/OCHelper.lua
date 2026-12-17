@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Occult Crescent - Automates CE farming in South Horn
 plugin_dependencies:
 - BOCCHI
@@ -142,8 +142,8 @@ function StopCrystalPath()
     end
 
     if not PathIdle() then
-        PathStop()
-        if not WaitUntil(PathIdle, StopTimeout, PollSeconds) then
+        PathStopIfStarted(PathStarted, true)
+        if not WaitForPathRunning(StopTimeout, PollSeconds, PathIdle) then
             if not PathStopFailed then
                 PathStopFailed = true
                 Echo(string.format("Could not stop the path to the Knowledge Crystal..!!"), LogPrefix)
@@ -239,16 +239,16 @@ function PlayerReady(approaching)
     return (IsPlayerAvailable() or moving) and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsPlayerCasting() and DutyReady()
 end
 
-function MovementIdle()
-    return LifestreamIsBusy() == false and PathIdle() and RouteIdle()
+function CrystalMovementIdle()
+    return IsMovementIdle(true) and RouteIdle()
 end
 
 function SouthHornReady()
-    return IsInZone(SouthHorn) and PlayerReady() and MovementIdle() and BuffMacroIdle()
+    return IsInZone(SouthHorn) and PlayerReady() and CrystalMovementIdle() and BuffMacroIdle()
 end
 
 function NeedsRecovery()
-    return IsBetweenAreas() or IsDead() or IsInCombat() or PathIsRunning() or PathfindInProgress()
+    return IsBetweenAreas() or IsDead() or IsInCombat() or not PathIsIdle()
 end
 
 function WaitForRecovery(recoveryDeadline)
@@ -323,7 +323,7 @@ function CanStartActivity()
         return false
     end
 
-    if not MovementIdle() then
+    if not CrystalMovementIdle() then
         Echo(string.format("Finish the current trip or Visland route before starting OCHelper..!!"), LogPrefix)
         LogInfo(string.format("%s Finish the current trip or Visland route before starting OCHelper..!!", LogPrefix))
         return false
@@ -378,7 +378,7 @@ function PrepareOCHelper()
         "ExecuteStanceAction", "ExecuteAction", "TravelWithRetry", "Teleport", "LifestreamIsBusy",
         "WaitForPlayer", "WaitUntil", "IsPlayerAvailable", "IsPlayerMoving", "IsPlayerCasting", "IsBetweenAreas",
         "IsInCombat", "IsDead", "IsInZone", "IsInDutyQueue", "IsBoundByDuty", "IsOutsideDuty", "DFGetQueueState",
-        "CanLeaveInstance", "LeaveInstance", "PathIsRunning", "PathfindInProgress",
+        "IsMovementIdle", "CanLeaveInstance", "LeaveInstance", "PathIsRunning", "PathIsIdle", "PathfindInProgress",
         "IsVislandRouteRunning", "IsVislandRoutePaused", "HasStatusId", "Wait", "Execute"
     }
 
@@ -386,7 +386,7 @@ function PrepareOCHelper()
         local buffHelpers = {
             "GetMacroRunState", "IsActiveMacroState", "RunMacroAndWait", "IsMacroRunning", "StopRunningMacros",
             "GetPlayerPosition", "GetDistanceToPoint", "GetStatusTimeRemaining", "Dismount", "IsMounted",
-            "VnavmeshIsReady", "PathfindAndMoveTo", "PathStop"
+            "PathStopIfStarted", "WaitForPathRunning", "VnavmeshIsReady", "PathfindAndMoveTo", "PathStop"
         }
 
         for _, name in ipairs(buffHelpers) do
@@ -445,7 +445,7 @@ function MoveToOC(keepFarming)
 
         local reached = TravelWithRetry(destination, arrived, LogPrefix, { canContinue = canContinue, attempts = TravelAttempts, readyTimeout = LoadTimeout })
         if not reached and not arrived() and not NeedsRecovery() then
-            if not keepFarming or not canContinue() or not MovementIdle() then
+            if not keepFarming or not canContinue() or not CrystalMovementIdle() then
                 Echo(string.format("Could not reach %s. Check travel, duties and queues..!!", destination), LogPrefix)
                 LogInfo(string.format("%s Could not reach %s. Check travel, duties and queues..!!", LogPrefix, destination))
                 return false
