@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Poetics Dump - Buy Unidentifiable Ore and exchange it for Grade 3 Thanalan Topsoil in Idyllshire.
 plugin_dependencies:
 - Lifestream
@@ -76,13 +76,6 @@ ShopRange    = 5
 OreShop     = { name = "Hismena", menu = 6, addon = "ShopExchangeCurrency", prompt = "SelectYesno" }
 TopsoilShop = { name = "Bertana", menu = 5, row = 1, addon = "ShopExchangeItem",     prompt = "ShopExchangeItemDialog" }
 
--- Where the open currency shop window keeps its list
-ShopCountValue = 4
-ShopCostValue  = 456
-ShopItemValue  = 1066
-ShopRowValue   = 1310
-ShopMaxItems   = 122
-
 --=========================== FUNCTIONS ==========================--
 
 -------------------
@@ -91,10 +84,9 @@ ShopMaxItems   = 122
 
 function StopMoving()
     if Moving then
-        Moving = false
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -145,16 +137,12 @@ end
 --    Prepare    --
 -------------------
 
-function CanTravel()
-    return not IsDead() and not IsInCombat() and not IsBoundByDuty() and DFGetQueueState() == "None"
-end
-
 function ShopOpen()
     return IsAddonReady("SelectIconString") or IsAddonReady(OreShop.addon) or IsAddonReady(TopsoilShop.addon) or IsAddonReady(OreShop.prompt) or IsAddonReady(TopsoilShop.prompt)
 end
 
 function CanStart()
-    return CanTravel() and not IsBetweenAreas() and not IsPlayerCasting() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning() and not ShopOpen()
+    return CanTravel() and not IsBetweenAreas() and not IsPlayerCasting() and IsMovementIdle() and not ShopOpen()
 end
 
 function CanBuyOre(balance)
@@ -168,7 +156,7 @@ function PreparePoeticsDump()
         return false
     end
 
-    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState then
+    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState or not IsMovementIdle or not PathIsIdle then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -217,11 +205,11 @@ function MoveToShops()
         end
 
         local readyBy = os.time() + LoadTimeout
-        while not IPC.vnavmesh.IsReady() and os.time() < readyBy and IsInZone(Idyllshire) do
+        while not VnavmeshIsReady() and os.time() < readyBy and IsInZone(Idyllshire) do
             Wait(PollSeconds)
         end
 
-        if not IPC.vnavmesh.IsReady() or not IsInZone(Idyllshire) or not CanStart() then
+        if not VnavmeshIsReady() or not IsInZone(Idyllshire) or not CanStart() then
             Echo(string.format("Navigation unavailable in Idyllshire..!!"), LogPrefix)
             LogInfo(string.format("%s Navigation unavailable in Idyllshire..!!", LogPrefix))
             return false
@@ -232,7 +220,7 @@ function MoveToShops()
         Moving = true
         PathfindAndMoveTo(ShopPosition.x, ShopPosition.y, ShopPosition.z, false)
         while os.time() < deadline and CanTravel() and IsInZone(Idyllshire) and not IsBetweenAreas() and not AtShops(ArrivalRange) do
-            if os.time() >= started + PathStartTimeout and not PathfindInProgress() and not PathIsRunning() then
+            if os.time() >= started + PathStartTimeout and PathIsIdle() then
                 break
             end
             Wait(PollSeconds)
@@ -246,11 +234,7 @@ function MoveToShops()
         return false
     end
 
-    local deadline = os.time() + DismountTimeout
-    while IsMounted() and os.time() < deadline and AtShops() do
-        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-        Wait(ActionDelay)
-    end
+    Dismount(DismountTimeout, ActionDelay, AtShops)
 
     if IsMounted() or not WaitForPlayer(LoadTimeout) or not AtShops() or not CanStart() then
         Echo(string.format("Could not prepare to trade in Idyllshire..!!"), LogPrefix)
@@ -334,41 +318,15 @@ function LeaveShop()
     return true
 end
 
-function ShopNumber(addon, index)
-    local value = addon:GetAtkValue(index)
-    return value and tonumber(value.ValueString)
-end
-
 -- The game hides items the character has not unlocked, so the row of the ore differs between characters
-function FindOreRow()
-    local addon = Addons.GetAddon(OreShop.addon)
-    if not addon or not addon.Ready then
-        return nil
-    end
-
-    local count = ShopNumber(addon, ShopCountValue)
-    if not count or count < 1 or count > ShopMaxItems then
-        return nil
-    end
-
-    for i = 0, count - 1 do
-        if ShopNumber(addon, ShopItemValue + i) == OreItemId and ShopNumber(addon, ShopCostValue + i) == OrePrice then
-            return ShopNumber(addon, ShopRowValue + i)
-        end
-    end
-
-    return nil
+function CanReadOreRow()
+    return IsAddonReady(OreShop.addon) and HasTarget(OreShop.name)
 end
 
 function WaitForOreRow()
-    local deadline = os.time() + UpdateTimeout
-    while IsAddonReady(OreShop.addon) and HasTarget(OreShop.name) and os.time() < deadline do
-        local row = FindOreRow()
-        if row then
-            return row
-        end
-
-        Wait(PollSeconds)
+    local row = WaitForCurrencyShopRow(OreShop.addon, OreItemId, OrePrice, CanReadOreRow, UpdateTimeout, PollSeconds)
+    if row then
+        return row
     end
 
     Echo(string.format("Could not find Unidentifiable Ore in the shop at %s..!!", OreShop.name), LogPrefix)
@@ -464,7 +422,7 @@ function RunPoeticsDump()
         return false
     end
 
-    if IPC.TextAdvance.IsEnabled() == false then
+    if TextAdvanceIsEnabled() == false then
         TextAdvanceStarted = true
         Execute("/at y")
     end
