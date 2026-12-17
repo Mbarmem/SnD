@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Chocobo Racing - A barebones script for weeklies
 plugin_dependencies:
 - SkipCutscene
@@ -89,13 +89,6 @@ end
 --    Cleanup    --
 -------------------
 
-function ReleaseA()
-    if HoldingA then
-        Execute("/release A")
-        HoldingA = false
-    end
-end
-
 function WithdrawRace()
     if not QueueRequested then
         return
@@ -109,7 +102,10 @@ end
 
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
-    ReleaseA()
+    if ReleaseHeldKey then
+        HoldingA = ReleaseHeldKey("A", HoldingA)
+    end
+
     WithdrawRace()
 
     if not EndCollection() then
@@ -133,7 +129,7 @@ function CanQueueRace()
         return false
     end
 
-    if not DFGetQueueState or not DFCancelQueue then
+    if not DFGetQueueState or not DFCancelQueue or not ReleaseHeldKey then
         Echo(string.format("Refresh the MoLib dependency before starting Chocobo Racing..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency before starting Chocobo Racing..!!", LogPrefix))
         return false
@@ -253,7 +249,7 @@ function PlayRace()
         while CanSendRaceInput() and os.time() < holdUntil do
             Wait(PollSeconds)
         end
-        ReleaseA()
+        HoldingA = ReleaseHeldKey("A", HoldingA)
     end
 
     deadline = os.time() + ResultTimeout
