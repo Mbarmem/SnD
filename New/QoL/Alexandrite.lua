@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.6
+version: 2.1.7
 description: Alexandrite - Farm Mysterious Maps for an ARR relic
 plugin_dependencies:
 - Globetrotter
@@ -93,11 +93,9 @@ ChestRange        = 15
 
 function StopMoving()
     if Moving then
-        Moving = false
-
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -180,7 +178,7 @@ function MenuOpen()
 end
 
 function Ready()
-    return CanTravel() and IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning() and not MenuOpen()
+    return CanTravel() and IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and IsMovementIdle() and not MenuOpen()
 end
 
 function PrepareAlexandrite()
@@ -190,7 +188,7 @@ function PrepareAlexandrite()
         return false
     end
 
-    if type(RotationSolverSetModeWithState) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(MatchesEntity) ~= "function" or type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function" or type(Teleport) ~= "function" or type(Dismount) ~= "function" or type(PathfindAndMoveTo) ~= "function" or type(DFGetQueueState) ~= "function" or type(VnavmeshMoveToFlag) ~= "function" or type(VnavmeshIsReady) ~= "function" then
+    if type(RotationSolverSetModeWithState) ~= "function" or type(PathStopIfStarted) ~= "function" or type(IsMovementIdle) ~= "function" or type(PathIsIdle) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(MatchesEntity) ~= "function" or type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function" or type(Teleport) ~= "function" or type(Dismount) ~= "function" or type(PathfindAndMoveTo) ~= "function" or type(DFGetQueueState) ~= "function" or type(VnavmeshMoveToFlag) ~= "function" or type(VnavmeshIsReady) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -273,7 +271,7 @@ function ReachPoint(zone, point, range, name)
         end
 
         while os.time() < deadline and AtDestination(zone) and not NearPoint(point, range) do
-            if os.time() >= startBy and not PathfindInProgress() and not PathIsRunning() then
+            if os.time() >= startBy and PathIsIdle() then
                 break
             end
 
