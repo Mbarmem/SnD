@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.6
+version: 2.0.7
 description: Dungeon Farm - Level jobs with AutoDuty and update their gearsets
 plugin_dependencies:
 - AutoDuty
@@ -258,20 +258,12 @@ Dungeons = {
 --    Cleanup    --
 -------------------
 
-function DutyIdle()
-    return not AutoDutyIsRunning() and not AutoDutyIsNavigating()
-end
-
-function DutyStopped()
-    return DutyIdle() and AutoDutyIsStopped()
-end
-
 function StopDungeon()
     if Started then
         local remaining = StartDeadline - os.time()
-        if not DutyStopped() or (remaining > 0 and WaitUntil(function() return not DutyStopped() end, remaining, DutyPollDelay)) then
+        if not AutoDutyIsIdle() or (remaining > 0 and WaitUntil(function() return not AutoDutyIsIdle() end, remaining, DutyPollDelay)) then
             AutoDutyStop()
-            if not WaitUntil(DutyStopped, CleanupTimeout, DutyPollDelay) then
+            if not WaitUntil(AutoDutyIsIdle, CleanupTimeout, DutyPollDelay) then
                 Echo(string.format("Could not stop AutoDuty..!!"), LogPrefix)
                 LogInfo(string.format("%s Could not stop AutoDuty..!!", LogPrefix))
             end
@@ -313,11 +305,11 @@ end
 -------------------
 
 function CanPrepareJob()
-    return IsOutsideDuty() and DutyStopped() and RotationSolverIsActive() == false and not IsAddonReady("SelectYesno") and not IsAddonReady("ContentsFinderConfirm") and not IsAddonReady("Repair")
+    return IsOutsideDuty() and AutoDutyIsIdle() and RotationSolverIsActive() == false and not IsAddonReady("SelectYesno") and not IsAddonReady("ContentsFinderConfirm") and not IsAddonReady("Repair")
 end
 
 function PrepareLevelFarmer()
-    local missingDuty = type(DFGetQueueState) ~= "function" or type(IsOutsideDuty) ~= "function" or type(DFIsDutyComplete) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(WaitUntil) ~= "function" or type(Repair) ~= "function"
+    local missingDuty = type(DFGetQueueState) ~= "function" or type(IsOutsideDuty) ~= "function" or type(DFIsDutyComplete) ~= "function" or type(AutoDutyIsIdle) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(WaitUntil) ~= "function" or type(Repair) ~= "function"
     local missingGear = type(GetNodeText) ~= "function" or type(FindJobGearset) ~= "function" or type(EquipGearset) ~= "function" or type(IsGearsetActive) ~= "function" or type(SaveGearset) ~= "function"
     local missingMode = type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(IsYesAlreadyRunning) ~= "function" or type(SetYesAlready) ~= "function"
     local missingRun  = type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsRunning) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function"
@@ -406,7 +398,7 @@ function ConfirmGearPrompt()
         if text:find("%S") then
             if not text:lower():gsub("%s+", " "):find("registered to this gear set", 1, true) then
                 LogInfo(string.format("%s Unrecognized gear prompt %s..!!", LogPrefix, text))
-            elseif IsOutsideDuty() and DutyStopped() and RotationSolverIsActive() == false then
+            elseif IsOutsideDuty() and AutoDutyIsIdle() and RotationSolverIsActive() == false then
                 Execute("/callback SelectYesno true 0")
                 Wait(PromptDelay)
             end
@@ -504,7 +496,7 @@ function WaitForDungeon(dungeon)
             if DFIsDutyComplete() then
                 completed = true
             end
-        elseif IsOutsideDuty() and DutyStopped() then
+        elseif IsOutsideDuty() and AutoDutyIsIdle() then
             Started = false
             if completed then
                 return true
@@ -561,7 +553,7 @@ function RunDungeon(dungeon, job, gearset)
         return false
     end
 
-    if not IsGearsetActive(gearset) or RotationSolverIsActive() ~= false or DutyStopped() then
+    if not IsGearsetActive(gearset) or RotationSolverIsActive() ~= false or AutoDutyIsIdle() then
         Echo(string.format("Check AutoDuty, RotationSolver and the gearset after entry..!!"), LogPrefix)
         LogInfo(string.format("%s Check AutoDuty, RotationSolver and the gearset after entry..!!", LogPrefix))
         return false
