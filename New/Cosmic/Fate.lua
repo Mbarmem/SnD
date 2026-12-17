@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.5
+version: 2.0.6
 description: Cosmic Exploration - Repeat three FATE interactions until stopped
 plugin_dependencies:
 - vnavmesh
@@ -96,7 +96,7 @@ function ValidTargetName(name)
 end
 
 function PrepareFate()
-    if type(InteractTarget) ~= "function" then
+    if type(InteractTarget) ~= "function" or type(PathIsIdle) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -119,7 +119,7 @@ function PrepareFate()
         Waypoint = { x = tonumber(x), y = tonumber(y), z = tonumber(z) }
     end
 
-    if not WaitForPlayer(LoadTimeout) or IsBetweenAreas() or IsDead() or IsInCombat() or PathIsRunning() or PathfindInProgress() then
+    if not WaitForPlayer(LoadTimeout) or IsBetweenAreas() or IsDead() or IsInCombat() or not PathIsIdle() then
         Echo(string.format("Check player readiness and stop any active path before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Check player readiness and stop any active path before starting..!!", LogPrefix))
         return false
@@ -138,7 +138,7 @@ function CanContinue()
 end
 
 function ApproachTarget(name, useWaypoint, allowBusy)
-    if not WaitForNavMesh(LoadTimeout) or not CanContinue() or IsPlayerCasting() or (not allowBusy and not IsPlayerAvailable()) or PathIsRunning() or PathfindInProgress() then
+    if not WaitForNavMesh(LoadTimeout) or not CanContinue() or IsPlayerCasting() or (not allowBusy and not IsPlayerAvailable()) or not PathIsIdle() then
         Echo(string.format("Player or navigation unavailable before moving to %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Player or navigation unavailable before moving to %s..!!", LogPrefix, name))
         return false
@@ -195,7 +195,7 @@ function UseTarget(name, step, carrying)
         return false
     end
 
-    if (not allowBusy and not WaitForPlayer(LoadTimeout)) or not CanContinue() or IsPlayerCasting() or PathIsRunning() or PathfindInProgress() then
+    if (not allowBusy and not WaitForPlayer(LoadTimeout)) or not CanContinue() or IsPlayerCasting() or not PathIsIdle() then
         Echo(string.format("Player or movement state changed before interacting with %s..!!", name), LogPrefix)
         LogInfo(string.format("%s Player or movement state changed before interacting with %s..!!", LogPrefix, name))
         return false
@@ -222,7 +222,7 @@ function UseTarget(name, step, carrying)
 
             if IsPlayerCasting() or IsOccupiedInQuestEvent() or IsAddonReady("Talk") or IsAddonReady("SelectYesno") or IsAddonReady("SelectString") or IsAddonReady("SelectIconString") then
                 retryAt = nil
-            elseif retryAt and os.time() >= retryAt and not PathIsRunning() and not PathfindInProgress() then
+            elseif retryAt and os.time() >= retryAt and PathIsIdle() then
                 if not InteractTarget(name, id, TargetRange, position) then
                     break
                 end
