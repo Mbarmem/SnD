@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.3
+version: 1.0.4
 description: Multi-account AutoDuty - Lead dungeon runs or monitor party offers until stopped
 plugin_dependencies:
 - AutoDuty
@@ -124,10 +124,6 @@ RaisePrompt = "Accept Raise from"
 --    Cleanup    --
 -------------------
 
-function DutyStopped()
-    return not AutoDutyIsRunning() and not AutoDutyIsNavigating() and AutoDutyIsStopped()
-end
-
 function RestoreYesAlready()
     if YesAlreadyPaused then
         SetYesAlready(true)
@@ -140,7 +136,7 @@ end
 function StopOwnedDuty()
     if DutyStarted then
         local remaining = StartDeadline - os.time()
-        if not DutyStopped() or (remaining > 0 and WaitUntil(function() return not DutyStopped() end, remaining, PollDelay)) then
+        if not AutoDutyIsIdle() or (remaining > 0 and WaitUntil(function() return not AutoDutyIsIdle() end, remaining, PollDelay)) then
             AutoDutyStop()
         end
     end
@@ -156,7 +152,7 @@ function StopOwnedDuty()
     end
 
     if DutyStarted then
-        DutyStarted = not WaitUntil(DutyStopped, StartTimeout, PollDelay)
+        DutyStarted = not WaitUntil(AutoDutyIsIdle, StartTimeout, PollDelay)
     end
 
     local rotation = RotationSolverSetModeWithState(CombatState, "off", PollDelay)
@@ -188,7 +184,7 @@ function RunsText()
 end
 
 function ReadyToQueue()
-    return IsOutsideDuty() and not IsDead() and DutyStopped() and CombatPluginsIdle() and not IsAddonReady("ContentsFinderConfirm")
+    return IsOutsideDuty() and not IsDead() and AutoDutyIsIdle() and CombatPluginsIdle() and not IsAddonReady("ContentsFinderConfirm")
 end
 
 function InConfiguredDuty()
@@ -196,11 +192,11 @@ function InConfiguredDuty()
 end
 
 function StartCombat()
-    if not InConfiguredDuty() or not CombatPluginsIdle() or (not PrimaryPlayer and not DutyStopped()) then
+    if not InConfiguredDuty() or not CombatPluginsIdle() or (not PrimaryPlayer and not AutoDutyIsIdle()) then
         return false
     end
 
-    if not BossModRebornSetAIWithState(CombatState, true, PollDelay) or not InConfiguredDuty() or (not PrimaryPlayer and not DutyStopped()) then
+    if not BossModRebornSetAIWithState(CombatState, true, PollDelay) or not InConfiguredDuty() or (not PrimaryPlayer and not AutoDutyIsIdle()) then
         return false
     end
 
@@ -318,7 +314,7 @@ function MonitorPrimary()
             end
         end
 
-        if DutyStopped() and not IsBetweenAreas() then
+        if AutoDutyIsIdle() and not IsBetweenAreas() then
             break
         end
 
@@ -334,9 +330,9 @@ function RunPrimaryDuty()
     QueueRequested = true
     AutoDutyRun(ZoneID, 1, true)
 
-    local started   = WaitUntil(function() return not DutyStopped() or InConfiguredDuty() or not HasPartySize(RequiredPartySize) end, StartTimeout, PollDelay)
+    local started   = WaitUntil(function() return not AutoDutyIsIdle() or InConfiguredDuty() or not HasPartySize(RequiredPartySize) end, StartTimeout, PollDelay)
     local entered   = started and EnterConfiguredDuty()
-    local combat    = entered and not DutyStopped() and StartCombat()
+    local combat    = entered and not AutoDutyIsIdle() and StartCombat()
     local completed = combat and MonitorPrimary()
     local stopped   = StopOwnedDuty()
     if not stopped or not ConfirmExit() then
@@ -437,7 +433,7 @@ function MonitorSecondary()
     local gearFine = true
     while os.time() < deadline and (IsBoundByDuty() or IsBetweenAreas()) do
         if not IsBetweenAreas() then
-            if not IsInZone(ZoneID) or not DutyStopped() then
+            if not IsInZone(ZoneID) or not AutoDutyIsIdle() then
                 Echo(string.format("The duty changed or another AutoDuty run started..!!"), LogPrefix)
                 LogInfo(string.format("%s The duty changed or another AutoDuty run started..!!", LogPrefix))
                 return false
@@ -527,7 +523,7 @@ function RunSecondary()
                     deadline = nil
                 end
             elseif not accepted and not IsBetweenAreas() and not IsBoundByDuty() and not IsDead() and HasPartySize(RequiredPartySize) then
-                if not DutyStopped() or not CombatPluginsIdle() then
+                if not AutoDutyIsIdle() or not CombatPluginsIdle() then
                     Echo(string.format("Check AutoDuty and combat plugins before accepting a duty..!!"), LogPrefix)
                     LogInfo(string.format("%s Check AutoDuty and combat plugins before accepting a duty..!!", LogPrefix))
                     return false
@@ -556,7 +552,7 @@ end
 
 function RunMultiAD()
     local missingPlayer = type(WaitForPlayer) ~= "function" or type(Repair) ~= "function" or type(NeedsRepair) ~= "function" or type(LeaveInstance) ~= "function" or type(CanLeaveInstance) ~= "function"
-    local missingDuty   = type(WaitUntil) ~= "function" or type(IsOutsideDuty) ~= "function" or type(DFGetQueueState) ~= "function" or type(HasPartySize) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyIsRunning) ~= "function"
+    local missingDuty   = type(WaitUntil) ~= "function" or type(IsOutsideDuty) ~= "function" or type(DFGetQueueState) ~= "function" or type(HasPartySize) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsIdle) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyIsRunning) ~= "function"
     local missingCombat = type(RotationSolverSetModeWithState) ~= "function" or type(BossModRebornSetAIWithState) ~= "function" or type(BossModRebornIsAIEnabled) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(CombatPluginsIdle) ~= "function"
     local missingLeader = PrimaryPlayer and (type(WaitForRequiredParty) ~= "function" or type(DFIsDutyComplete) ~= "function" or type(DFCancelQueue) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function")
     local missingMember = not PrimaryPlayer and (type(DFConfirmDuty) ~= "function" or type(GetAddonTexts) ~= "function" or type(IsYesAlreadyRunning) ~= "function" or type(SetYesAlready) ~= "function")
