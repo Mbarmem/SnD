@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: Materia Infusion - Script for ARR Relic Materia Infusion
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -140,16 +140,9 @@ ItemIndex = {
 --    Cleanup    --
 -------------------
 
-function ReleaseControl()
-    if ControlHeld then
-        Execute("/release CONTROL")
-        ControlHeld = false
-    end
-end
-
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
-    ReleaseControl()
+    ControlHeld = ReleaseHeldKey("CONTROL", ControlHeld)
 end
 
 -------------------
@@ -179,7 +172,7 @@ function ReadInfusedCount(scrollId, previousCount)
         ControlHeld = true
         Execute("/hold CONTROL")
         Execute("/send KEY_1")
-        ReleaseControl()
+        ControlHeld = ReleaseHeldKey("CONTROL", ControlHeld)
 
         if not WaitForAddon("RelicSphereScroll", ScrollTimeout) then
             Echo(string.format("Timed out opening the Sphere Scroll..!!"), LogPrefix)
