@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: Zadnor - Automates Bozjan Cluster farming in Zadnor
 plugin_dependencies:
 - BossModReborn
@@ -94,7 +94,7 @@ end
 ----------------
 
 function CanEnterZadnor()
-    return IsInZone(Zones.Gangos.Id) and IsOutsideDuty() and IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsPlayerCasting() and not LifestreamIsBusy() and not PathIsRunning() and not PathfindInProgress()
+    return IsInZone(Zones.Gangos.Id) and IsOutsideDuty() and IsSettled() and PathIsIdle()
 end
 
 function EnterZadnor()
@@ -166,7 +166,7 @@ function ReachAetheryte()
 end
 
 function ReachFarm()
-    if not WaitForPlayer(LoadTimeout) or not IsInZone(Zones.Zadnor.Id) or IsBetweenAreas() or IsDead() or IsInCombat() or LifestreamIsBusy() or PathIsRunning() or PathfindInProgress() then
+    if not WaitForPlayer(LoadTimeout) or not IsInZone(Zones.Zadnor.Id) or IsBetweenAreas() or IsDead() or IsInCombat() or not IsMovementIdle() then
         return false
     end
 
@@ -212,13 +212,13 @@ end
 ----------------
 
 function RunClusterFarm()
-    if type(Teleport) ~= "function" or type(WaitUntil) ~= "function" or type(BossModRebornIsAIEnabled) ~= "function" or type(CombatPluginsIdle) ~= "function" or type(ExecuteStanceAction) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(BossModRebornSetAIWithState) ~= "function" or type(IsOutsideDuty) ~= "function" or type(WaitForNavMesh) ~= "function" then
+    if type(Teleport) ~= "function" or type(IsMovementIdle) ~= "function" or type(PathIsIdle) ~= "function" or type(IsSettled) ~= "function" or type(WaitUntil) ~= "function" or type(BossModRebornIsAIEnabled) ~= "function" or type(CombatPluginsIdle) ~= "function" or type(ExecuteStanceAction) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(BossModRebornSetAIWithState) ~= "function" or type(IsOutsideDuty) ~= "function" or type(WaitForNavMesh) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
     end
 
-    if (IsInZone(Zones.Gangos.Id) and not IsOutsideDuty()) or not CombatPluginsIdle() or PathIsRunning() or PathfindInProgress() or LifestreamIsBusy() or (not IsInZone(Zones.Gangos.Id) and not IsInZone(Zones.Zadnor.Id)) then
+    if (IsInZone(Zones.Gangos.Id) and not IsOutsideDuty()) or not CombatPluginsIdle() or not IsMovementIdle() or (not IsInZone(Zones.Gangos.Id) and not IsInZone(Zones.Zadnor.Id)) then
         Echo(string.format("Start in Gangos or Zadnor with movement, AI and rotation idle..!!"), LogPrefix)
         LogInfo(string.format("%s Start in Gangos or Zadnor with movement, AI and rotation idle..!!", LogPrefix))
         return false
