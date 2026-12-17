@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.8
+version: 2.1.9
 description: Forager - Script for Fishing Gatherer Scrips
 plugin_dependencies:
 - AutoHook
@@ -112,7 +112,7 @@ GathererScripId   = nil ---@type integer
 PreviousPreset    = nil ---@type string?
 PresetChanged     = false
 HookStarted       = false
-HookWasEnabled    = false
+HookState         = { wasEnabled = false }
 FishingStarted    = false
 Moving            = false
 SpotRetryNotified = false
@@ -299,11 +299,9 @@ HubCities = {
 
 function StopMoving()
     if Moving then
-        Moving = false
-
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -356,17 +354,12 @@ function CloseBell()
     end
 end
 
-function RestoreAutoHook()
-    if HookWasEnabled then
-        HookWasEnabled = false
-        SetAutoHookState(true)
-    end
-end
-
 function OnCleanup()
     StopMoving()
     StopFishing()
-    RestoreAutoHook()
+
+    AutoHookRestore(HookState)
+
     CloseShop()
     CloseBell()
 
@@ -378,16 +371,6 @@ end
 -------------------
 --    Prepare    --
 -------------------
-
-function ReleaseAutoHook()
-    if AutoHookIsEnabled() ~= true then
-        return
-    end
-
-    HookWasEnabled = true
-    SetAutoHookState(false)
-    WaitUntil(function() return AutoHookIsEnabled() == false end, JobTimeout, PollSeconds)
-end
 
 function PrepareSettings()
     for _, fish in ipairs(FishTable) do
@@ -430,9 +413,9 @@ function PrepareSettings()
         return false
     end
 
-    local missingAutoHook  = type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookCountPresets) ~= "function"
+    local missingAutoHook  = type(AutoHookDisable) ~= "function" or type(PathStopIfStarted) ~= "function" or type(WaitForNavMesh) ~= "function" or type(GetPlayerPosition) ~= "function" or type(AutoHookRestore) ~= "function" or type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookCountPresets) ~= "function"
     local missingRetainers = (DoAutoRetainers or GrandCompanyTurnIn) and type(ARIsBusy) ~= "function"
-    if type(TravelWithRetry) ~= "function" or (DoAutoRetainers and type(InteractTarget) ~= "function") or missingAutoHook or missingRetainers then
+    if type(TravelWithRetry) ~= "function" or type(PathIsIdle) ~= "function" or type(IsMovementIdle) ~= "function" or type(CanTravel) ~= "function" or (DoAutoRetainers and type(InteractTarget) ~= "function") or missingAutoHook or missingRetainers then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -457,13 +440,13 @@ function PrepareSettings()
 end
 
 function CanStartFishing()
-    if IsBoundByDuty() or DFGetQueueState() ~= "None" or IsDead() or IsInCombat() then
+    if not CanTravel() then
         Echo(string.format("Leave combat, the duty or the queue before fishing..!!"), LogPrefix)
         LogInfo(string.format("%s Leave combat, the duty or the queue before fishing..!!", LogPrefix))
         return false
     end
 
-    if IsFishing() or IsGathering() or IsOccupiedSummoningBell() or IsAddonReady("RetainerList") or PathfindInProgress() or PathIsRunning() or LifestreamIsBusy() then
+    if IsFishing() or IsGathering() or IsOccupiedSummoningBell() or IsAddonReady("RetainerList") or not IsMovementIdle() then
         Echo(string.format("Finish gathering, movement or retainer activity before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Finish gathering, movement or retainer activity before starting..!!", LogPrefix))
         return false
@@ -485,7 +468,7 @@ function CanStartFishing()
 end
 
 function EnsureFisher()
-    if not WaitForPlayer(LoadTimeout) or IsBoundByDuty() or DFGetQueueState() ~= "None" or IsDead() or IsInCombat() or IsBetweenAreas() then
+    if not WaitForPlayer(LoadTimeout) or not CanTravel() or IsBetweenAreas() then
         Echo(string.format("Player unavailable for fishing..!!"), LogPrefix)
         LogInfo(string.format("%s Player unavailable for fishing..!!", LogPrefix))
         return false
@@ -544,7 +527,7 @@ function ReportMovementFailure(reason, retrySpot)
 end
 
 function WalkTo(point, range, fly, retrySpot)
-    if not WaitForPlayer(LoadTimeout) or PathfindInProgress() or PathIsRunning() or IsBetweenAreas() or LifestreamIsBusy() then
+    if not WaitForPlayer(LoadTimeout) or not PathIsIdle() or IsBetweenAreas() or LifestreamIsBusy() then
         ReportMovementFailure("Player or navigation unavailable before moving", retrySpot)
         return false
     end
@@ -565,13 +548,13 @@ function WalkTo(point, range, fly, retrySpot)
     while os.time() < deadline do
         Wait(PollSeconds)
 
-        local landing = fly and (PathfindInProgress() or PathIsRunning())
+        local landing = fly and not PathIsIdle()
         if not landing and GetDistanceToPoint(point.x, point.y, point.z) <= range then
             StopMoving()
             return true
         end
 
-        if not PathfindInProgress() and not PathIsRunning() and os.time() >= started + PathStartTimeout then
+        if PathIsIdle() and os.time() >= started + PathStartTimeout then
             break
         end
 
@@ -1056,15 +1039,10 @@ function MoveToFishingSpot()
         ResetAt = os.time() + ResetHardAmissAfter * 60
     end
 
-    local deadline = os.time() + LoadTimeout
-    while not IPC.vnavmesh.IsReady() do
-        if os.time() >= deadline then
-            Echo(string.format("Timed out waiting for vnavmesh..!!"), LogPrefix)
-            LogInfo(string.format("%s Timed out waiting for vnavmesh..!!", LogPrefix))
-            return false
-        end
-
-        Wait(PollSeconds)
+    if not WaitForNavMesh(LoadTimeout, PollSeconds) then
+        Echo(string.format("Timed out waiting for vnavmesh..!!"), LogPrefix)
+        LogInfo(string.format("%s Timed out waiting for vnavmesh..!!", LogPrefix))
+        return false
     end
 
     local spot = SelectFishingSpot()
@@ -1083,19 +1061,12 @@ function MoveToFishingSpot()
         end
     end
 
-    deadline = os.time() + StopTimeout
-
-    while IsMounted() do
-        if os.time() >= deadline then
-            ReportMovementFailure("Could not dismount at the fishing spot", true)
-            return true, false
-        end
-
-        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-        Wait(ActionDelay)
+    if not Dismount(StopTimeout, ActionDelay) then
+        ReportMovementFailure("Could not dismount at the fishing spot", true)
+        return true, false
     end
 
-    if not WaitForPlayer(LoadTimeout) or PathIsRunning() or PathfindInProgress() or not IsInZone(SelectedFish.zoneId) then
+    if not WaitForPlayer(LoadTimeout) or not PathIsIdle() or not IsInZone(SelectedFish.zoneId) then
         Echo(string.format("Player or navigation unavailable at the fishing spot..!!"), LogPrefix)
         LogInfo(string.format("%s Player or navigation unavailable at the fishing spot..!!", LogPrefix))
         return false
@@ -1105,7 +1076,7 @@ function MoveToFishingSpot()
 end
 
 function CastTowardWater()
-    if not PathfindInProgress() and not PathIsRunning() then
+    if PathIsIdle() then
         local point = SelectedFish.fishingSpots.pointToFace
         Moving = true
         PathMoveTo({ point.x, point.y, point.z })
@@ -1167,7 +1138,7 @@ function FishAtSpot()
     local moveAt   = os.time() + MoveSpotsAfter * 60
     local deadline = os.time() + FishingTimeout
     local checkAt  = os.time() + StuckTimeout
-    local previous = Player.Entity.Position
+    local previous = GetPlayerPosition()
     while not FishAmiss and os.time() < moveAt and os.time() < ResetAt do
         if GetInventoryFreeSlotCount() <= MinInventoryFreeSlots or GetItemCount(BaitId) == 0 then
             break
@@ -1177,20 +1148,20 @@ function FishAtSpot()
             StopMoving()
             deadline = os.time() + FishingTimeout
             checkAt  = os.time() + StuckTimeout
-            previous = Player.Entity.Position
+            previous = GetPlayerPosition()
             Wait(ActionDelay)
         elseif os.time() >= deadline then
             Echo(string.format("Could not start fishing. Check the bait and AutoHook preset..!!"), LogPrefix)
             LogInfo(string.format("%s Could not start fishing. Check the bait and AutoHook preset..!!", LogPrefix))
             return false
         elseif os.time() >= checkAt then
-            if GetDistanceToPoint(previous.X, previous.Y, previous.Z) < 2 then
+            if previous and GetDistanceToPoint(previous.X, previous.Y, previous.Z) < 2 then
                 LogInfo(string.format("%s Could not cast here. Trying another spot..!!", LogPrefix))
                 break
             end
 
             checkAt  = os.time() + StuckTimeout
-            previous = Player.Entity.Position
+            previous = GetPlayerPosition()
         else
             CastTowardWater()
         end
@@ -1281,7 +1252,7 @@ function RunFishingScrips()
         return false
     end
 
-    ReleaseAutoHook()
+    AutoHookDisable(HookState, JobTimeout, PollSeconds)
 
     if not CanStartFishing() then
         return false
