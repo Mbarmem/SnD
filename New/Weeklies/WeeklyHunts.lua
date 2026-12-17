@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.7
+version: 2.1.8
 description: Weekly Hunts - Collect missing weekly bills and keep existing marks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -295,11 +295,11 @@ function MenusOpen()
 end
 
 function CanReachBoard()
-    return CanTravel() and not IsInDutyQueue() and not PathIsRunning() and not PathfindInProgress() and not MenusOpen()
+    return CanTravel() and not IsInDutyQueue() and PathIsIdle() and not MenusOpen()
 end
 
 function PrepareHunts()
-    if type(StartCollection) ~= "function" or type(EndCollection) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(TravelWithRetry) ~= "function" or type(WaitUntil) ~= "function" or type(LifestreamAbort) ~= "function" then
+    if type(StartCollection) ~= "function" or type(EndCollection) ~= "function" or type(CanTravel) ~= "function" or type(IsMovementIdle) ~= "function" or type(InteractTarget) ~= "function" or type(TravelWithRetry) ~= "function" or type(WaitForPathRunning) ~= "function" or type(PathIsIdle) ~= "function" or type(WaitUntil) ~= "function" or type(LifestreamAbort) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -367,7 +367,7 @@ function ReachBoard(board)
         end
     end
 
-    local stopped = WaitUntil(function() return not PathIsRunning() and not PathfindInProgress() end, MoveTimeout, PollDelay)
+    local stopped = WaitForPathRunning(MoveTimeout, PollDelay, PathIsIdle)
     if not stopped or not AtBoard(board) or not CanReachBoard() or LifestreamIsBusy() then
         Echo(string.format("Could not confirm arrival at the hunt board in %s..!!", board.city), LogPrefix)
         LogInfo(string.format("%s Could not confirm arrival at the hunt board in %s..!!", LogPrefix, board.city))
@@ -458,7 +458,7 @@ function RequestBill(board, billIndex)
             return "Not available"
         end
 
-        if not session.interacted or LifestreamIsBusy() or PathIsRunning() or PathfindInProgress() then
+        if not session.interacted or not IsMovementIdle() then
             return nil
         end
 
