@@ -6,3 +6,6 @@ Legacy/
 
 # ⚙ Ignore local Lua Language Server config
 .luarc.json
+
+# ⚙ Ignore local VS Code settings
+.vscode/
