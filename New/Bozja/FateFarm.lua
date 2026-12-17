@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.4
+version: 2.1.5
 description: Bozja and Zadnor - Farms skirmishes in selected areas and alerts you to critical engagement triggers
 plugin_dependencies:
 - BossModReborn
@@ -248,8 +248,9 @@ CriticalEngagements = {
 
 function StopApproach()
     if PathStarted then
+        local owned = PathStarted
         PathStarted = false
-        PathStop()
+        PathStopIfStarted(owned, true)
     end
 end
 
@@ -355,7 +356,7 @@ end
 
 function CanTravelToFarm()
     local free = IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsPlayerCasting()
-    return free and IsOutsideDuty() and not LifestreamIsBusy() and not PathIsRunning() and not PathfindInProgress()
+    return free and IsOutsideDuty() and IsMovementIdle()
 end
 
 function MoveToZone()
@@ -622,7 +623,7 @@ end
 --------------------
 
 function MoveToStart(point)
-    if PathIsRunning() or PathfindInProgress() then
+    if not PathIsIdle() then
         return RetryActivity("start navigation while another path is active")
     end
 
@@ -796,7 +797,7 @@ function RunToAndWaitFate(fate)
     LogDebug(string.format("%s Heading to %s (%.0f yalms, %d%%)..!!", LogPrefix, fate.Name, distance, FateProgress(fate)))
 
     if not fate.InFate or distance > CenterRange then
-        if PathIsRunning() or PathfindInProgress() or not WaitForNavMesh(math.min(PathTimeout, FarmDeadline - os.time())) then
+        if not PathIsIdle() or not WaitForNavMesh(math.min(PathTimeout, FarmDeadline - os.time())) then
             return RetryActivity("start navigation to the FATE")
         end
 
@@ -820,7 +821,7 @@ function RunToAndWaitFate(fate)
         return true
     end
 
-    if not WaitUntil(function() return not PathIsRunning() and not PathfindInProgress() and CanAct() end, math.min(PathTimeout, FarmDeadline - os.time()), PollDelay) then
+    if not WaitUntil(function() return PathIsIdle() and CanAct() end, math.min(PathTimeout, FarmDeadline - os.time()), PollDelay) then
         return RetryActivity("confirm movement stopped at the FATE")
     end
 
@@ -876,7 +877,7 @@ function FarmStep()
         return ReportCombatFailure()
     end
 
-    if not CanAct() or IsInCombat() or PathIsRunning() or PathfindInProgress() or LifestreamIsBusy() then
+    if not CanAct() or IsInCombat() or not IsMovementIdle() then
         return true
     end
 
@@ -956,8 +957,8 @@ end
 function RunFateFarm()
     local missingCombat = type(CombatPluginsIdle) ~= "function" or type(ExecuteStanceAction) ~= "function"
     local missingModes  = type(RotationSolverSetModeWithState) ~= "function" or type(BossModRebornSetAIWithState) ~= "function"
-    local missingTravel = type(IsOutsideDuty) ~= "function" or type(TravelWithRetry) ~= "function" or type(Teleport) ~= "function"
-    local missingWaits  = type(WaitUntil) ~= "function" or type(WaitForNavMesh) ~= "function"
+    local missingTravel = type(IsOutsideDuty) ~= "function" or type(IsMovementIdle) ~= "function" or type(PathIsIdle) ~= "function" or type(TravelWithRetry) ~= "function" or type(Teleport) ~= "function"
+    local missingWaits  = type(WaitUntil) ~= "function" or type(WaitForNavMesh) ~= "function" or type(PathStopIfStarted) ~= "function"
     if missingCombat or missingModes or missingTravel or missingWaits or type(BossModRebornIsAIEnabled) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
@@ -974,7 +975,7 @@ function RunFateFarm()
         return false
     end
 
-    if not CombatPluginsIdle() or PathIsRunning() or PathfindInProgress() or LifestreamIsBusy() then
+    if not CombatPluginsIdle() or not IsMovementIdle() then
         Echo(string.format("Start with rotation, AI, navigation and Lifestream idle..!!"), LogPrefix)
         LogInfo(string.format("%s Start with rotation, AI, navigation and Lifestream idle..!!", LogPrefix))
         return false
