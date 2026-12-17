@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.1.6
+version: 1.1.7
 description: Forager - SiderealWhale - Unattended Sidereal Whale campaign (Ultima Thule, Limne 3-b)
 plugin_dependencies:
 - AutoHook
@@ -72,7 +72,7 @@ Finished       = false
 Moving         = false
 TravelStarted  = false
 HookStarted    = false
-HookWasEnabled = false
+HookState      = { wasEnabled = false }
 PresetChanged  = false
 PreviousPreset = nil
 NamedPresets   = {}
@@ -222,11 +222,9 @@ WhaleSpot = {
 
 function StopMoving()
     if Moving then
-        Moving = false
-
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -248,13 +246,6 @@ function StopFishing()
     end
 end
 
-function RestoreAutoHook()
-    if HookWasEnabled then
-        HookWasEnabled = false
-        SetAutoHookState(true)
-    end
-end
-
 function OnCleanup()
     StopMoving()
 
@@ -267,7 +258,8 @@ function OnCleanup()
     end
 
     StopFishing()
-    RestoreAutoHook()
+
+    AutoHookRestore(HookState)
 end
 
 -------------------
@@ -275,7 +267,7 @@ end
 -------------------
 
 function CanPrepareFishing()
-    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and not IsPlayerCasting() and not IsGathering() and not IsFishing() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning()
+    return IsSettled() and not IsInDutyQueue() and not IsGathering() and not IsFishing() and PathIsIdle()
 end
 
 function HasCoordinates(spot)
@@ -300,19 +292,9 @@ function ValidateSpots()
     return true
 end
 
-function ReleaseAutoHook()
-    if AutoHookIsEnabled() ~= true then
-        return
-    end
-
-    HookWasEnabled = true
-    SetAutoHookState(false)
-    WaitUntil(function() return AutoHookIsEnabled() == false end, JobTimeout, PollSeconds)
-end
-
 function PrepareSiderealWhale()
-    local missingTravel   = type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function"
-    local missingAutoHook = type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookGetPresetNames) ~= "function"
+    local missingTravel   = type(TravelWithRetry) ~= "function" or type(PathIsIdle) ~= "function" or type(LifestreamAbort) ~= "function"
+    local missingAutoHook = type(AutoHookDisable) ~= "function" or type(PathStopIfStarted) ~= "function" or type(VnavmeshIsReady) ~= "function" or type(IsSettled) ~= "function" or type(AutoHookRestore) ~= "function" or type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookGetPresetNames) ~= "function"
     if missingTravel or type(IsOnJob) ~= "function" or missingAutoHook then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
@@ -325,7 +307,7 @@ function PrepareSiderealWhale()
         return false
     end
 
-    ReleaseAutoHook()
+    AutoHookDisable(HookState, JobTimeout, PollSeconds)
 
     if AutoHookIsEnabled() ~= false then
         Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
@@ -614,7 +596,7 @@ function MoveToPoint(x, y, z, fly)
             break
         end
 
-        if os.time() >= started + PathStartTimeout and not PathfindInProgress() and not PathIsRunning() then
+        if os.time() >= started + PathStartTimeout and PathIsIdle() then
             break
         end
     end
@@ -624,22 +606,12 @@ function MoveToPoint(x, y, z, fly)
 end
 
 function DismountAtSpot()
-    local deadline = os.time() + DismountTimeout
-    while IsMounted() do
-        if os.time() >= deadline or not AtFishingZone() then
-            return false
-        end
-
-        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-        Wait(ActionDelay)
-    end
-
-    return true
+    return Dismount(DismountTimeout, ActionDelay, AtFishingZone)
 end
 
 function MoveToSpot(spot)
     local deadline = os.time() + LoadTimeout
-    while not IPC.vnavmesh.IsReady() do
+    while not VnavmeshIsReady() do
         if os.time() >= deadline or not AtFishingZone() then
             return false
         end
