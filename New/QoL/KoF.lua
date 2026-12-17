@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Kupo of Fortune - Play available cards near Lizbeth in the Firmament. Enable Kupo of Fortune in YesAlready or scratch each card manually.
 plugin_dependencies:
 - vnavmesh
@@ -68,10 +68,9 @@ MaxCards  = 10
 
 function StopMoving()
     if Moving then
-        Moving = false
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -92,7 +91,7 @@ end
 -------------------
 
 function InFirmament()
-    return not IsBetweenAreas() and IsInZone(Firmament) and not IsDead() and not IsInCombat() and not IsBoundByDuty() and DFGetQueueState() == "None"
+    return not IsBetweenAreas() and IsInZone(Firmament) and CanTravel()
 end
 
 function DialogueOpen()
@@ -100,11 +99,11 @@ function DialogueOpen()
 end
 
 function CanStart()
-    return InFirmament() and IsPlayerAvailable() and not IsPlayerCasting() and not DialogueOpen() and not PathfindInProgress() and not PathIsRunning()
+    return InFirmament() and IsPlayerAvailable() and not IsPlayerCasting() and not DialogueOpen() and PathIsIdle()
 end
 
 function PrepareKoF()
-    if not DFGetQueueState or not WaitForPlayer then
+    if not DFGetQueueState or not WaitForPlayer or not PathIsIdle or not CanTravel then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -157,11 +156,11 @@ function MoveToLizbeth()
     end
 
     local deadline = os.time() + MoveTimeout
-    while CanStart() and not IPC.vnavmesh.IsReady() and os.time() < deadline do
+    while CanStart() and not VnavmeshIsReady() and os.time() < deadline do
         Wait(PollSeconds)
     end
 
-    if not CanStart() or not IPC.vnavmesh.IsReady() or not HasTarget(NpcName, false, TargetId) or os.time() >= deadline then
+    if not CanStart() or not VnavmeshIsReady() or not HasTarget(NpcName, false, TargetId) or os.time() >= deadline then
         Echo(string.format("Cannot start navigation to Lizbeth..!!"), LogPrefix)
         LogInfo(string.format("%s Cannot start navigation to Lizbeth..!!", LogPrefix))
         return false
@@ -178,7 +177,7 @@ function MoveToLizbeth()
     Moving = true
     PathfindAndMoveTo(position.X, position.Y, position.Z, false)
     while InFirmament() and HasTarget(NpcName, false, TargetId) and not AtLizbeth() and os.time() < deadline do
-        if os.time() >= startBy and not PathfindInProgress() and not PathIsRunning() then
+        if os.time() >= startBy and PathIsIdle() then
             break
         end
 
