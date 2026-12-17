@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.4
+version: 2.1.5
 description: Cosmic Exploration - Fish and craft for missions in Sinus Ardorum
 plugin_dependencies:
 - Artisan
@@ -51,7 +51,7 @@ LogPrefix        = "[HybridFishing]"
 
 IceState        = { started = false, reported = false }
 HookStarted     = false
-HookWasEnabled  = false
+HookState       = { wasEnabled = false }
 FishingStarted  = false
 CraftStarted    = false
 NotebookOpened  = false
@@ -194,13 +194,6 @@ function ReleaseIce()
     return false
 end
 
-function RestoreAutoHook()
-    if HookWasEnabled then
-        HookWasEnabled = false
-        SetAutoHookState(true)
-    end
-end
-
 function OnCleanup()
     ReleaseIce()
 
@@ -225,7 +218,7 @@ function OnCleanup()
         LogInfo(string.format("%s Check AutoHook, fishing and your selected preset..!!", LogPrefix))
     end
 
-    RestoreAutoHook()
+    AutoHookRestore(HookState)
 end
 
 -------------------
@@ -245,7 +238,7 @@ function ReadyToFish()
 end
 
 function PluginsReady()
-    return not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning() and ArtisanIsIdle() and AutoHookIsEnabled() == false
+    return IsMovementIdle() and ArtisanIsIdle() and AutoHookIsEnabled() == false
 end
 
 function MissionWindowsClear()
@@ -263,16 +256,6 @@ function CanEnterSector()
 
     local state = DFGetQueueState()
     return state == "None" or state == "InContent"
-end
-
-function ReleaseAutoHook()
-    if AutoHookIsEnabled() ~= true then
-        return
-    end
-
-    HookWasEnabled = true
-    SetAutoHookState(false)
-    WaitUntil(function() return AutoHookIsEnabled() == false end, StartTimeout, PollDelay)
 end
 
 function PrepareSettings()
@@ -294,7 +277,7 @@ function PrepareSettings()
         return false
     end
 
-    ReleaseAutoHook()
+    AutoHookDisable(HookState, StartTimeout, PollDelay)
 
     if not ReadyToFish() or not PluginsReady() or IceIsRunning() ~= false then
         Echo(string.format("Start on Fisher with movement, ICE, AutoHook and Artisan idle..!!"), LogPrefix)
@@ -703,9 +686,9 @@ end
 
 function RunHybridFishing()
     local missingIce     = type(IceIsRunning) ~= "function" or type(IceStart) ~= "function" or type(IceStop) ~= "function"
-    local missingFishing = type(AutoHookIsEnabled) ~= "function" or type(AutoHookStartFishing) ~= "function" or type(ArtisanIsIdle) ~= "function"
+    local missingFishing = type(AutoHookDisable) ~= "function" or type(AutoHookRestore) ~= "function" or type(AutoHookIsEnabled) ~= "function" or type(AutoHookStartFishing) ~= "function" or type(ArtisanIsIdle) ~= "function"
     local missingPresets = type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookCountPresets) ~= "function"
-    local missingTravel  = type(TravelWithRetry) ~= "function" or type(IsOutsideDuty) ~= "function" or type(WaitUntil) ~= "function"
+    local missingTravel  = type(TravelWithRetry) ~= "function" or type(IsMovementIdle) ~= "function" or type(IsOutsideDuty) ~= "function" or type(WaitUntil) ~= "function"
     local missingJobs    = type(GetClassJobId) ~= "function" or type(SwitchJob) ~= "function"
     if missingIce or missingFishing or missingPresets or missingTravel or missingJobs then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
