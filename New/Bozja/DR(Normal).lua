@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.4
+version: 1.0.5
 description: Delubrum Reginae - Coordinates party entry, boss fights and recovery after wipes
 plugin_dependencies:
 - AntiAfkKick-Dalamud
@@ -362,9 +362,7 @@ Route = {
 
 function StopRoutePath()
     if RoutePathStarted then
-        if PathIsRunning() or PathfindInProgress() then
-            PathStop()
-        end
+        PathStopIfStarted(RoutePathStarted)
 
         RoutePathStarted = false
     end
@@ -375,7 +373,7 @@ function StartRoutePath(x, y, z, directional)
         return AbortRun("Cannot start a route outside Delubrum Reginae")
     end
 
-    if not RoutePathStarted and (PathIsRunning() or PathfindInProgress()) then
+    if not RoutePathStarted and not PathIsIdle() then
         return AbortRun("Another path is already active")
     end
 
@@ -488,7 +486,7 @@ function LoadAccounts()
 end
 
 function Setup()
-    if not IsOutsideDuty() or PathIsRunning() or PathfindInProgress() or IsAddonReady("ContentsFinderConfirm") or IsAddonReady("SelectYesno") then
+    if not IsOutsideDuty() or not PathIsIdle() or IsAddonReady("ContentsFinderConfirm") or IsAddonReady("SelectYesno") then
         return AbortRun("Start outside a duty with no queue, movement or confirmation open")
     end
 
@@ -1060,11 +1058,6 @@ end
 --    Party    --
 -----------------
 
-function Dist3(ax, ay, az, bx, by, bz)
-    local dx, dy, dz = ax - bx, ay - by, az - bz
-    return math.sqrt(dx * dx + dy * dy + dz * dz)
-end
-
 function TeammateInfo(lname)
     local pattern   = "^" .. lname:gsub("%W", "%%%0") .. "$"
     local obj, dist = FindNearestObjectByName(pattern)
@@ -1119,7 +1112,7 @@ function StragglerBehind(nextWp, gap)
             local hp, obj, distToMe = TeammateInfo(lname)
             if hp ~= nil and hp > 0 and obj and distToMe and distToMe > gap then
                 local pos = obj.Position
-                if pos and Dist3(pos.X, pos.Y, pos.Z, nextWp[1], nextWp[2], nextWp[3]) > myToNext + ConvoyMargin then
+                if pos and DistanceBetween(pos.X, pos.Y, pos.Z, nextWp[1], nextWp[2], nextWp[3]) > myToNext + ConvoyMargin then
                     return true
                 end
             end
@@ -1254,7 +1247,7 @@ function MoveToWaypoint(x, y, z)
             return
         end
 
-        if not PathIsRunning() and not PathfindInProgress() then
+        if PathIsIdle() then
             if d and d <= StopDistance + WaypointMargin then
                 StopRoutePath()
                 return
@@ -1362,7 +1355,7 @@ function DoTransition(dir, start, destination)
                 break
             end
 
-            if not PathIsRunning() and not PathfindInProgress() then
+            if PathIsIdle() then
                 StartRoutePath(start[1], start[2], start[3], false)
             end
 
@@ -1491,7 +1484,7 @@ function DoPadTransition(start, dir, landing)
                 break
             end
 
-            if not PathIsRunning() and not PathfindInProgress() then
+            if PathIsIdle() then
                 StartRoutePath(start[1], start[2], start[3], false)
             end
 
@@ -2333,7 +2326,7 @@ end
 
 function RunDRNormal()
     local missingDuty   = type(DFIsDutyComplete) ~= "function" or type(DFConfirmDuty) ~= "function" or type(GetAddonTexts) ~= "function" or type(IsOutsideDuty) ~= "function"
-    local missingWaits  = type(WaitForRequiredParty) ~= "function" or type(WaitUntil) ~= "function"
+    local missingWaits  = type(WaitForRequiredParty) ~= "function" or type(PathIsIdle) ~= "function" or type(IsInZone) ~= "function" or type(DistanceBetween) ~= "function" or type(PathStopIfStarted) ~= "function" or type(WaitUntil) ~= "function"
     local missingCombat = type(CombatPluginsIdle) ~= "function" or type(RotationSolverSetModeWithState) ~= "function"
     local missingAI     = type(BossModRebornIsAIEnabled) ~= "function" or type(BossModRebornSetAIWithState) ~= "function"
     if missingDuty or missingWaits or missingCombat or missingAI then
@@ -2410,7 +2403,7 @@ function RunDRNormal()
 
             local cleared = RunInstance()
 
-            if not StopScript and (StopFlag or IsBoundByDuty() or GetZoneID() == ZoneID) and not LeaveDuty() then
+            if not StopScript and (StopFlag or IsBoundByDuty() or IsInZone(ZoneID)) and not LeaveDuty() then
                 break
             end
 
