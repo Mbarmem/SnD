@@ -513,7 +513,7 @@ function MerchantDutySelected()
     end
 
     local value = addon:GetAtkValue(FinderTitleValue)
-    local title = type(value) == "userdata" and value.ValueString or ""
+    local title = type(value) ~= "number" and value and tostring(value.ValueString or "") or ""
     return title:find(DutyTitle, 1, true) ~= nil and title:find(DutyMode, 1, true) ~= nil
 end
 
