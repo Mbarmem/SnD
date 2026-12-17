@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.11
+version: 2.1.13
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -115,6 +115,13 @@ FinderCommand = "/maincommand 94"
 SelectTab     = "/callback VVDFinder true 1 1"
 SelectDuty    = "/callback VVDFinder true 7 11 7"
 RegisterDuty  = "/callback VVDFinder true 12"
+SelectRetries = 3
+
+FinderTabValue   = 3
+FinderTitleValue = 129
+AdvancedTab      = 1
+DutyTitle        = "The Merchant's Tale"
+DutyMode         = "(Advanced)"
 
 -------------------
 --    Objects    --
@@ -158,13 +165,6 @@ MeleeJobIds = {
 -------------------
 --    Cleanup    --
 -------------------
-
-function ReleaseControl()
-    if ControlHeld then
-        Execute("/release CONTROL")
-        ControlHeld = false
-    end
-end
 
 function WithdrawQueue()
     if not QueueRequested then
@@ -228,7 +228,8 @@ function RestorePreset()
 end
 
 function OnCleanup()
-    ReleaseControl()
+    ControlHeld = ReleaseHeldKey("CONTROL", ControlHeld)
+
     WithdrawQueue()
     CloseMenus()
 
@@ -368,12 +369,8 @@ function InMerchantDuty()
     return not IsBetweenAreas() and IsBoundByDuty() and IsInZone(MerchantZoneId)
 end
 
-function MovementIdle()
-    return not PathIsRunning() and not PathfindInProgress() and not LifestreamIsBusy()
-end
-
 function ReadyToQueue()
-    return IsOutsideDuty() and CanTravel() and IsPlayerAvailable() and not IsPlayerCasting() and MovementIdle() and not IsAddonReady("ContentsFinderConfirm") and not IsAddonReady("SelectYesno")
+    return IsOutsideDuty() and CanTravel() and IsPlayerAvailable() and not IsPlayerCasting() and IsMovementIdle() and not IsAddonReady("ContentsFinderConfirm") and not IsAddonReady("SelectYesno")
 end
 
 function IsInArena()
@@ -463,14 +460,14 @@ function GoHome()
 end
 
 function Approach(name, range, timeout)
-    if not InMerchantDuty() or not MovementIdle() or not Target(name, TargetRetries, PollDelay, false) then
+    if not InMerchantDuty() or not IsMovementIdle() or not Target(name, TargetRetries, PollDelay, false) then
         return nil
     end
 
     local target   = Entity.Target
     local id       = target and target.EntityId
     local position = target and target.Position
-    if type(id) ~= "number" or id <= 0 or target.Name ~= name or not position or type(position.X) ~= "number" or type(position.Y) ~= "number" or type(position.Z) ~= "number" or not InMerchantDuty() or not MovementIdle() then
+    if type(id) ~= "number" or id <= 0 or target.Name ~= name or not position or type(position.X) ~= "number" or type(position.Y) ~= "number" or type(position.Z) ~= "number" or not InMerchantDuty() or not IsMovementIdle() then
         return nil
     end
 
@@ -493,12 +490,52 @@ function UseObject(name, timeout)
     end
 
     Wait(ActionDelay)
-    return InMerchantDuty() and not StateTimedOut(timeout) and MovementIdle() and IsPlayerAvailable() and InteractTarget(name, id, InteractionRange, position)
+    return InMerchantDuty() and not StateTimedOut(timeout) and IsMovementIdle() and IsPlayerAvailable() and InteractTarget(name, id, InteractionRange, position)
 end
 
 ----------------
 --    Duty    --
 ----------------
+
+function FinderTab()
+    local addon = Addons.GetAddon("VVDFinder")
+    if not addon or not addon.Ready then
+        return nil
+    end
+
+    return GetAtkNumber(addon, FinderTabValue)
+end
+
+function MerchantDutySelected()
+    local addon = Addons.GetAddon("VVDFinder")
+    if not addon or not addon.Ready or GetAtkNumber(addon, FinderTabValue) ~= AdvancedTab then
+        return false
+    end
+
+    local value = addon:GetAtkValue(FinderTitleValue)
+    local title = type(value) == "userdata" and value.ValueString or ""
+    return title:find(DutyTitle, 1, true) ~= nil and title:find(DutyMode, 1, true) ~= nil
+end
+
+function SelectMerchantDuty()
+    for _ = 1, SelectRetries do
+        if MerchantDutySelected() then
+            return true
+        end
+
+        if FinderTab() ~= AdvancedTab then
+            Execute(SelectTab)
+            Wait(MenuDelay)
+        end
+
+        if not MerchantDutySelected() then
+            Execute(SelectDuty)
+            Wait(MenuDelay)
+        end
+    end
+
+    return MerchantDutySelected()
+end
 
 function CharacterState.QueueForDuty()
     if InMerchantDuty() or (not PrimaryPlayer and IsAddonReady("ContentsFinderConfirm")) then
@@ -559,16 +596,16 @@ function CharacterState.QueueForDuty()
         FinderOpened = true
         Execute("/send L")
         Wait(MenuDelay)
-        ReleaseControl()
+        ControlHeld = ReleaseHeldKey("CONTROL", ControlHeld)
         Wait(CheckDelay)
     end
 
     if FinderOpened and IsAddonReady("VVDFinder") and ReadyToQueue() and IsPartnerReady() then
-        Execute(SelectTab)
-        Wait(MenuDelay)
-
-        Execute(SelectDuty)
-        Wait(MenuDelay)
+        if not SelectMerchantDuty() then
+            LogInfo(string.format("%s Could not select %s %s in the V&C Dungeon Finder. Reopening it..!!", LogPrefix, DutyTitle, DutyMode))
+            CloseMenus()
+            return
+        end
 
         QueueRequested = true
         Execute(RegisterDuty)
@@ -634,7 +671,7 @@ function CharacterState.StartRoute()
         return
     end
 
-    if not MovementIdle() then
+    if not IsMovementIdle() then
         return
     end
 
@@ -718,7 +755,7 @@ function CharacterState.KillBoss()
         return
     end
 
-    if IsPlayerAvailable() and IsPartnerReady() and MovementIdle() then
+    if IsPlayerAvailable() and IsPartnerReady() and IsMovementIdle() then
         if not Approach(BossName, PullRange, Timeouts.Pull) and InMerchantDuty() and not IsInCombat() then
             LogDebug(string.format("%s Waiting to reach the boss..!!", LogPrefix))
         end
@@ -745,7 +782,7 @@ function CharacterState.LootChest()
             return
         end
 
-        if not IsPlayerAvailable() or not MovementIdle() then
+        if not IsPlayerAvailable() or not IsMovementIdle() then
             return
         end
 
@@ -798,7 +835,7 @@ function RunVariantAdv()
     local missingCombat = type(RotationSolverSetModeWithState) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverChangeMode) ~= "function"
     local missingTravel = type(CanTravel) ~= "function" or type(Lifestream) ~= "function" or type(LifestreamIsBusy) ~= "function" or type(PathIsRunning) ~= "function" or type(PathfindInProgress) ~= "function" or type(MoveTo) ~= "function"
     local missingDuty   = type(IsOutsideDuty) ~= "function" or type(DFConfirmDuty) ~= "function" or type(GetAddonTexts) ~= "function" or type(DFCancelQueue) ~= "function" or type(DFGetQueueState) ~= "function" or type(LeaveInstance) ~= "function"
-    local missingAction = type(Target) ~= "function" or type(HasTarget) ~= "function" or type(InteractTarget) ~= "function" or type(WaitUntil) ~= "function" or type(Repair) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForAddon) ~= "function" or type(GetItemCount) ~= "function"
+    local missingAction = type(GetAtkNumber) ~= "function" or type(ReleaseHeldKey) ~= "function" or type(IsMovementIdle) ~= "function" or type(Target) ~= "function" or type(HasTarget) ~= "function" or type(InteractTarget) ~= "function" or type(WaitUntil) ~= "function" or type(Repair) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForAddon) ~= "function" or type(GetItemCount) ~= "function"
     if missingBoss or missingCombat or missingTravel or missingDuty or missingAction then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
