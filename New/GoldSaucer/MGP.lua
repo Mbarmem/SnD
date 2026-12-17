@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: MGP - Play Triple Triad in Fortemps Manor until stopped, optionally pausing for retainer ventures.
 plugin_dependencies:
 - Lifestream
@@ -93,10 +93,9 @@ end
 
 function StopMGPPath()
     if PathStarted then
+        local owned = PathStarted
         PathStarted = false
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        PathStopIfStarted(owned)
     end
 end
 
@@ -139,7 +138,7 @@ function CanStartActivity()
         return false
     end
 
-    if PathfindInProgress() or PathIsRunning() or LifestreamIsBusy() then
+    if not IsMovementIdle() then
         Echo(string.format("Finish the current movement or teleport first..!!"), LogPrefix)
         LogInfo(string.format("%s Finish the current movement or teleport first..!!", LogPrefix))
         return false
@@ -185,7 +184,7 @@ function ReadVentures()
 end
 
 function PrepareMGP()
-    if not LifestreamAbort or (DoAutoRetainers and not ARIsBusy) then
+    if not LifestreamAbort or (DoAutoRetainers and not ARIsBusy) or not IsMovementIdle then
         Echo(string.format("Refresh the MoLib dependency in SND before farming MGP..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before farming MGP..!!", LogPrefix))
         return false
@@ -252,14 +251,10 @@ function Approach(name, range)
     end
 
     StopMGPPath()
-    deadline = os.time() + StopTimeout
-    while PathIsRunning() or PathfindInProgress() do
-        if os.time() >= deadline then
-            Echo(string.format("Movement did not stop near %s..!!", name), LogPrefix)
-            LogInfo(string.format("%s Movement did not stop near %s..!!", LogPrefix, name))
-            return false
-        end
-        Wait(PollSeconds)
+    if not WaitForPathRunning(StopTimeout, PollSeconds, PathIsIdle) then
+        Echo(string.format("Movement did not stop near %s..!!", name), LogPrefix)
+        LogInfo(string.format("%s Movement did not stop near %s..!!", LogPrefix, name))
+        return false
     end
 
     if not WaitForPlayer(StopTimeout) then
