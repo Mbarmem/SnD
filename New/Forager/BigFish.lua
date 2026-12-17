@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.3.10
+version: 1.3.11
 description: BigFish - Fish Dawntrail and Endwalker windows using AutoHook presets.
 plugin_dependencies:
 - AutoHook
@@ -116,7 +116,7 @@ IdleRetryAt          = nil
 Moving               = false
 TravelStarted        = false
 HookStarted          = false
-HookWasEnabled       = false
+HookState            = { wasEnabled = false }
 FishingStarted       = false
 CatchDetected        = false
 WindowClosedAt       = nil
@@ -994,11 +994,9 @@ FishData = {
 
 function StopMoving()
     if Moving then
-        Moving = false
-
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -1028,13 +1026,6 @@ function StopFishing()
     end
 end
 
-function RestoreAutoHook()
-    if HookWasEnabled then
-        HookWasEnabled = false
-        SetAutoHookState(true)
-    end
-end
-
 function OnCleanup()
     StopMoving()
 
@@ -1047,7 +1038,8 @@ function OnCleanup()
     end
 
     StopFishing()
-    RestoreAutoHook()
+
+    AutoHookRestore(HookState)
 end
 
 -------------------
@@ -1055,22 +1047,12 @@ end
 -------------------
 
 function CanPrepareFishing()
-    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and not IsPlayerCasting() and not IsGathering() and not IsFishing() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning()
-end
-
-function ReleaseAutoHook()
-    if AutoHookIsEnabled() ~= true then
-        return
-    end
-
-    HookWasEnabled = true
-    SetAutoHookState(false)
-    WaitUntil(function() return AutoHookIsEnabled() == false end, JobTimeout, PollSeconds)
+    return IsSettled() and not IsInDutyQueue() and not IsGathering() and not IsFishing() and PathIsIdle()
 end
 
 function PrepareBigFish()
-    local missingTravel   = type(TravelWithRetry) ~= "function" or type(LifestreamAbort) ~= "function"
-    local missingAutoHook = type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookGetPresetNames) ~= "function"
+    local missingTravel   = type(TravelWithRetry) ~= "function" or type(PathIsIdle) ~= "function" or type(LifestreamAbort) ~= "function"
+    local missingAutoHook = type(AutoHookDisable) ~= "function" or type(PathStopIfStarted) ~= "function" or type(VnavmeshIsReady) ~= "function" or type(IsSettled) ~= "function" or type(AutoHookRestore) ~= "function" or type(AutoHookIsEnabled) ~= "function" or type(AutoHookGetSelectedPreset) ~= "function" or type(AutoHookGetPresetNames) ~= "function"
     if missingTravel or missingAutoHook then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
@@ -1083,7 +1065,7 @@ function PrepareBigFish()
         return false
     end
 
-    ReleaseAutoHook()
+    AutoHookDisable(HookState, JobTimeout, PollSeconds)
 
     if AutoHookIsEnabled() ~= false then
         Echo(string.format("Check that AutoHook is available and switched off..!!"), LogPrefix)
@@ -1720,7 +1702,7 @@ function MoveToPoint(x, y, z, fly)
             break
         end
 
-        if os.time() >= started + PathStartTimeout and not PathfindInProgress() and not PathIsRunning() then
+        if os.time() >= started + PathStartTimeout and PathIsIdle() then
             break
         end
     end
@@ -1729,9 +1711,13 @@ function MoveToPoint(x, y, z, fly)
     return AtFishingZone() and GetDistanceToPoint(x, y, z) <= ArrivalRange
 end
 
+function CanDismountAtSpot(fish)
+    return not IsBetweenAreas() and IsInZone(fish.zoneId)
+end
+
 function MoveToFishingSpot(fish)
     local deadline = os.time() + LoadTimeout
-    while not IPC.vnavmesh.IsReady() do
+    while not VnavmeshIsReady() do
         if os.time() >= deadline or not AtFishingZone() then
             return false
         end
@@ -1752,14 +1738,8 @@ function MoveToFishingSpot(fish)
     end
 
     local arrived = MoveToPoint(fish.worldX, fish.worldY, fish.worldZ, IsMounted() and CanFly())
-    deadline = os.time() + DismountTimeout
-    while IsMounted() do
-        if os.time() >= deadline or IsBetweenAreas() or not IsInZone(fish.zoneId) then
-            return false
-        end
-
-        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-        Wait(ActionDelay)
+    if not Dismount(DismountTimeout, ActionDelay, CanDismountAtSpot, fish) then
+        return false
     end
 
     if not arrived or not WaitForPlayer(LoadTimeout) or not AtFishingZone() then
