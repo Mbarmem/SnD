@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.7
+version: 2.1.8
 description: Alexandrite - Farm Mysterious Maps for an ARR relic
 plugin_dependencies:
 - Globetrotter
@@ -440,7 +440,7 @@ function SelectMapEntry()
         luanet.load_assembly("ECommons")
     end
 
-    local menuType = luanet and luanet.each and luanet.import_type and Svc and Svc.GameGui and luanet.import_type("ECommons.UIHelpers.AddonMaster+SelectIconString")
+    local menuType = luanet and luanet.each and luanet.import_type and Svc and Svc.GameGui and luanet.import_type("ECommons.UIHelpers.AddonMasterImplementations.AddonMaster+SelectIconString")
     if not menuType then
         Echo(string.format("Cannot read the Decipher menu with ECommons..!!"), LogPrefix)
         LogInfo(string.format("%s Cannot read the Decipher menu with ECommons..!!", LogPrefix))
