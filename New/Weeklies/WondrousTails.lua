@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.4.6
+version: 2.4.7
 description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -253,9 +253,7 @@ end
 
 function StopApproach()
     if ApproachTarget then
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        PathStopIfStarted(ApproachTarget ~= nil)
 
         ApproachTarget = nil
     end
@@ -284,10 +282,6 @@ function ReleaseKhloe()
     KhloeSession = nil
 end
 
-function DutyStopped()
-    return not AutoDutyIsRunning() and not AutoDutyIsNavigating() and AutoDutyIsStopped()
-end
-
 function StopDuty()
     StopApproach()
 
@@ -299,9 +293,9 @@ function StopDuty()
 
     if Started then
         local remaining = StartDeadline and StartDeadline - os.time() or 0
-        if not DutyStopped() or (remaining > 0 and WaitUntil(function() return not DutyStopped() end, remaining, ApproachPoll)) then
+        if not AutoDutyIsIdle() or (remaining > 0 and WaitUntil(function() return not AutoDutyIsIdle() end, remaining, ApproachPoll)) then
             AutoDutyStop()
-            Started = not WaitUntil(DutyStopped, CleanupTimeout, ApproachPoll)
+            Started = not WaitUntil(AutoDutyIsIdle, CleanupTimeout, ApproachPoll)
         else
             Started = false
         end
@@ -324,7 +318,7 @@ function StopDuty()
         stopped = RotationSolverSetModeWithState(RotationState, "off", ApproachPoll)
     end
 
-    local restored = not next(PreviousSettings) or (DutyStopped() and AutoDutyRestoreSettings(PreviousSettings))
+    local restored = not next(PreviousSettings) or (AutoDutyIsIdle() and AutoDutyRestoreSettings(PreviousSettings))
     if Started or not withdrawn or not stopped or not restored then
         if not CleanupReported then
             CleanupReported = true
@@ -366,13 +360,13 @@ function DialogueOpen()
 end
 
 function CanStartDuty()
-    if not CanTravel() or not IsOutsideDuty() or not IsPlayerAvailable() or IsPlayerCasting() or DialogueOpen() or IsAddonReady("ContentsFinderConfirm") or PathfindInProgress() or PathIsRunning() or LifestreamIsBusy() then
+    if not CanTravel() or not IsOutsideDuty() or not IsPlayerAvailable() or IsPlayerCasting() or DialogueOpen() or IsAddonReady("ContentsFinderConfirm") or not IsMovementIdle() then
         Echo(string.format("Check player readiness, movement, dialogue and the duty queue..!!"), LogPrefix)
         LogInfo(string.format("%s Check player readiness, movement, dialogue and the duty queue..!!", LogPrefix))
         return false
     end
 
-    if not JournalOnly and (not DutyStopped() or RotationSolverIsActive() ~= false) then
+    if not JournalOnly and (not AutoDutyIsIdle() or RotationSolverIsActive() ~= false) then
         Echo(string.format("Check that AutoDuty and RotationSolver are idle..!!"), LogPrefix)
         LogInfo(string.format("%s Check that AutoDuty and RotationSolver are idle..!!", LogPrefix))
         return false
@@ -382,9 +376,9 @@ function CanStartDuty()
 end
 
 function PrepareWondrousTails()
-    local missingCommon = type(LifestreamAbort) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForNavMesh) ~= "function" or type(TravelWithRetry) ~= "function" or type(IsOutsideDuty) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" or type(WaitUntil) ~= "function"
-    local missingCombat = type(IsOnJob) ~= "function" or type(SwitchJob) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(PathfindAndMoveTo) ~= "function"
-    local missingDuty   = type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsRunning) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function" or type(DFCancelQueue) ~= "function"
+    local missingCommon = type(LifestreamAbort) ~= "function" or type(IsMovementIdle) ~= "function" or type(PathIsIdle) ~= "function" or type(IsPlayerMoving) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForNavMesh) ~= "function" or type(TravelWithRetry) ~= "function" or type(IsOutsideDuty) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" or type(WaitUntil) ~= "function"
+    local missingCombat = type(IsOnJob) ~= "function" or type(SwitchJob) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(PathfindAndMoveTo) ~= "function" or type(PathStopIfStarted) ~= "function"
+    local missingDuty   = type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsRunning) ~= "function" or type(AutoDutyIsIdle) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function" or type(DFCancelQueue) ~= "function"
     if missingCommon or (not JournalOnly and (missingCombat or missingDuty)) then
         Echo(string.format("Refresh the MoLib dependency in SND before starting Wondrous Tails..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting Wondrous Tails..!!", LogPrefix))
@@ -451,7 +445,7 @@ function GoToKhloe()
         return false
     end
 
-    if not WaitForPlayer(LoadTimeout) or not IsInZone(Idyllshire) or PathfindInProgress() or PathIsRunning() then
+    if not WaitForPlayer(LoadTimeout) or not IsInZone(Idyllshire) or not PathIsIdle() then
         Echo(string.format("Player or navigation unavailable before moving to Khloe..!!"), LogPrefix)
         LogInfo(string.format("%s Player or navigation unavailable before moving to Khloe..!!", LogPrefix))
         return false
@@ -710,7 +704,7 @@ function GetApproachPoint(position, goal, ratio)
 end
 
 function ApproachTrialTarget(target)
-    if ApproachDistance == 0 or ApproachTarget or not Player or Player.IsMoving or PathfindInProgress() or PathIsRunning() then
+    if ApproachDistance == 0 or ApproachTarget or not Player or IsPlayerMoving() or not PathIsIdle() then
         return
     end
 
@@ -742,7 +736,7 @@ function CheckApproach()
     local distance = GetDistanceToPoint(target.Position.X, target.Position.Y, target.Position.Z)
     if distance == math.huge or distance <= ApproachDistance + (target.HitboxRadius or 0) then
         StopApproach()
-    elseif not PathfindInProgress() and not PathIsRunning() then
+    elseif PathIsIdle() then
         ApproachTarget = nil
     end
 end
@@ -826,7 +820,7 @@ function RecoverDuty(index, duty, reason)
     local deadline = os.time() + RecoveryTimeout
     local leaving  = false
     repeat
-        if DutyStopped() then
+        if AutoDutyIsIdle() then
             if IsOutsideDuty() and not IsInZone(duty.dutyId) then
                 return true
             end
@@ -923,7 +917,7 @@ function WaitForExit(index, duty, dutyMode)
     local trial    = { engaged = false, nextPull = 0 }
     local exitDeadline
     repeat
-        local active = not DutyStopped()
+        local active = not AutoDutyIsIdle()
         if not active and IsOutsideDuty() and not IsInZone(duty.dutyId) then
             Started = false
             return true
