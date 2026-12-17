@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Dungeon Farm - Repeat each dungeon until its minion item is in inventory
 plugin_dependencies:
 - AutoDuty
@@ -129,14 +129,10 @@ Dungeons = {
 --    Cleanup    --
 -------------------
 
-function DutyStopped()
-    return not AutoDutyIsRunning() and not AutoDutyIsNavigating() and AutoDutyIsStopped()
-end
-
 function StopDungeon()
     if Started then
         local remaining = StartDeadline - os.time()
-        if not DutyStopped() or (remaining > 0 and WaitUntil(function() return not DutyStopped() end, remaining, PollDelay)) then
+        if not AutoDutyIsIdle() or (remaining > 0 and WaitUntil(function() return not AutoDutyIsIdle() end, remaining, PollDelay)) then
             AutoDutyStop()
         end
     end
@@ -157,7 +153,7 @@ function StopDungeon()
     end
 
     if Started then
-        Started = not WaitUntil(DutyStopped, StopTimeout, PollDelay)
+        Started = not WaitUntil(AutoDutyIsIdle, StopTimeout, PollDelay)
     end
 
     if RotationStarted then
@@ -199,7 +195,7 @@ end
 function PreparePlugins()
     local missingPlugin = type(WaitForPlugin) ~= "function" or type(WaitForIpc) ~= "function"
     local missingDuty   = type(IsOutsideDuty) ~= "function" or type(DFGetQueueState) ~= "function" or type(DFCancelQueue) ~= "function" or type(DFIsDutyComplete) ~= "function" or type(WaitUntil) ~= "function"
-    local missingRun    = type(AutoDutyIsRunning) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function"
+    local missingRun    = type(AutoDutyIsRunning) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsIdle) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function"
     local missingConfig = type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function"
     local missingCombat = type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or (ManageBossAI and (type(BossModRebornEnableAI) ~= "function" or type(BossModRebornIsAIEnabled) ~= "function"))
     if missingPlugin or missingDuty or missingRun or missingConfig or missingCombat then
@@ -230,7 +226,7 @@ function CanStartDungeon()
         return false
     end
 
-    if not DutyStopped() then
+    if not AutoDutyIsIdle() then
         Echo(string.format("AutoDuty is already active. Leaving it running..!!"), LogPrefix)
         LogInfo(string.format("%s AutoDuty is already active. Leaving it running..!!", LogPrefix))
         return false
@@ -328,7 +324,7 @@ function WaitForEntry(dungeon)
 
     WaitingForEntry = false
 
-    if DutyStopped() then
+    if AutoDutyIsIdle() then
         Echo(string.format("Could not confirm AutoDuty entry into %s..!!", dungeon.name), LogPrefix)
         LogInfo(string.format("%s Could not confirm AutoDuty entry into %s..!!", LogPrefix, dungeon.name))
         return false
@@ -342,7 +338,7 @@ function WaitForExit(dungeon)
     local completed = false
     local exitDeadline
     while os.time() < deadline do
-        local stopped = DutyStopped()
+        local stopped = AutoDutyIsIdle()
         if not IsBetweenAreas() and IsInZone(dungeon.dutyId) then
             if not completed and DFIsDutyComplete() then
                 completed = true
@@ -397,7 +393,7 @@ function StartCombat(dungeon)
         end
     end
 
-    if RotationSolverIsActive() ~= false or not IsBoundByDuty() or IsBetweenAreas() or not IsInZone(dungeon.dutyId) or DutyStopped() then
+    if RotationSolverIsActive() ~= false or not IsBoundByDuty() or IsBetweenAreas() or not IsInZone(dungeon.dutyId) or AutoDutyIsIdle() then
         Echo(string.format("Cannot start RotationSolver safely in %s..!!", dungeon.name), LogPrefix)
         LogInfo(string.format("%s Cannot start RotationSolver safely in %s..!!", LogPrefix, dungeon.name))
         return false
