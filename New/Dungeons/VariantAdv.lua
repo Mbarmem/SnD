@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.8
+version: 2.1.9
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -105,6 +105,15 @@ Timeouts = {
 -----------------
 
 MerchantZoneId = 1316
+
+------------------
+--    Finder    --
+------------------
+
+FinderCommand = "/maincommand 94"
+SelectDuty    = "/callback VVDFinder true 7 11 7"
+ConfirmDuty   = "/callback VVDFinder true 6 0"
+RegisterDuty  = "/callback VVDFinder true 12"
 
 -------------------
 --    Objects    --
@@ -535,6 +544,13 @@ function CharacterState.QueueForDuty()
     end
 
     if not IsAddonReady("VVDFinder") then
+        FinderOpened = true
+        Execute(FinderCommand)
+        WaitForAddon("VVDFinder", AddonTimeout)
+    end
+
+    if not IsAddonReady("VVDFinder") then
+        LogInfo(string.format("%s V&C Dungeon Finder did not open from the main command. Using Ctrl+L..!!", LogPrefix))
         ControlHeld = true
         Execute("/hold CONTROL")
 
@@ -546,8 +562,14 @@ function CharacterState.QueueForDuty()
     end
 
     if FinderOpened and IsAddonReady("VVDFinder") and ReadyToQueue() and IsPartnerReady() then
+        Execute(SelectDuty)
+        Wait(CheckDelay)
+
+        Execute(ConfirmDuty)
+        Wait(CheckDelay)
+
         QueueRequested = true
-        Execute("/callback VVDFinder true 12")
+        Execute(RegisterDuty)
         SetState(CharacterState.EnterVariant)
     end
 end
