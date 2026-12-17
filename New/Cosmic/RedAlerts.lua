@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Cosmic Exploration - Repeat the selected critical mission and report to the Collection Point
 plugin_dependencies:
 - Artisan
@@ -234,7 +234,7 @@ function MissionWindowsClear()
 end
 
 function CanStartMission()
-    if not CanContinue() or not IsPlayerAvailable() or PathIsRunning() or PathfindInProgress() or not MissionWindowsClear() then
+    if not CanContinue() or not IsPlayerAvailable() or not PathIsIdle() or not MissionWindowsClear() then
         Echo(string.format("Check player readiness, movement and open mission windows..!!"), LogPrefix)
         LogInfo(string.format("%s Check player readiness, movement and open mission windows..!!", LogPrefix))
         return false
@@ -317,7 +317,7 @@ end
 
 function CraftMission()
     local notebookReady = IsAddonReady("WKSRecipeNotebook") and not IsAddonReady("SelectYesno") and not IsAddonReady("WKSReward") and not MissionChanged()
-    if not notebookReady or not CanContinue() or PathIsRunning() or PathfindInProgress() or not ArtisanIsIdle() then
+    if not notebookReady or not CanContinue() or not PathIsIdle() or not ArtisanIsIdle() then
         Echo(string.format("Could not start Artisan safely for %s..!!", MissionName), LogPrefix)
         LogInfo(string.format("%s Could not start Artisan safely for %s..!!", LogPrefix, MissionName))
         return false
@@ -370,7 +370,7 @@ function ReadyToReport()
 end
 
 function ReportMission()
-    if not WaitForNavMesh(LoadTimeout) or not CanContinue() or PathIsRunning() or PathfindInProgress() then
+    if not WaitForNavMesh(LoadTimeout) or not CanContinue() or not PathIsIdle() then
         Echo(string.format("Navigation unavailable for the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Navigation unavailable for the Collection Point..!!", LogPrefix))
         return false
@@ -415,9 +415,7 @@ function ReportMission()
         return false
     end
 
-    local stopped = WaitUntil(function()
-        return not PathIsRunning() and not PathfindInProgress()
-    end, MovementTimeout, PollDelay)
+    local stopped = WaitUntil(PathIsIdle, MovementTimeout, PollDelay)
     if not stopped or not ReadyToReport() or not InteractTarget(ReportTarget, targetId, ReportRange, position) then
         Echo(string.format("Cannot interact with the Collection Point..!!"), LogPrefix)
         LogInfo(string.format("%s Cannot interact with the Collection Point..!!", LogPrefix))
@@ -483,7 +481,7 @@ end
 ----------------
 
 function RunRedAlerts()
-    if type(WaitUntil) ~= "function" or type(IsRedAlertVisible) ~= "function" or type(ArtisanIsIdle) ~= "function" or type(InteractTarget) ~= "function" then
+    if type(WaitUntil) ~= "function" or type(PathIsIdle) ~= "function" or type(IsRedAlertVisible) ~= "function" or type(ArtisanIsIdle) ~= "function" or type(InteractTarget) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
