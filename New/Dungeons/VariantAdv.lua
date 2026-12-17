@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.9
+version: 2.1.10
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -111,8 +111,8 @@ MerchantZoneId = 1316
 ------------------
 
 FinderCommand = "/maincommand 94"
+SelectTab     = "/callback VVDFinder true 1 1"
 SelectDuty    = "/callback VVDFinder true 7 11 7"
-ConfirmDuty   = "/callback VVDFinder true 6 0"
 RegisterDuty  = "/callback VVDFinder true 12"
 
 -------------------
@@ -562,10 +562,10 @@ function CharacterState.QueueForDuty()
     end
 
     if FinderOpened and IsAddonReady("VVDFinder") and ReadyToQueue() and IsPartnerReady() then
-        Execute(SelectDuty)
+        Execute(SelectTab)
         Wait(CheckDelay)
 
-        Execute(ConfirmDuty)
+        Execute(SelectDuty)
         Wait(CheckDelay)
 
         QueueRequested = true
