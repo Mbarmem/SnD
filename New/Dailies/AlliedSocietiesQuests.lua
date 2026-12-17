@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.2.3
+version: 2.2.4
 description: Allied Societies - Pick up and complete daily quests with Questionable
 plugin_dependencies:
 - Lifestream
@@ -873,7 +873,7 @@ function LoadSocieties()
 end
 
 function IdleForTravel()
-    return not IsBetweenAreas() and CanTravel() and QuestionableIsRunning() == false and not PathIsRunning() and not PathfindInProgress() and not LifestreamIsBusy()
+    return not IsBetweenAreas() and CanTravel() and QuestionableIsRunning() == false and IsMovementIdle()
 end
 
 function DialogueOpen()
@@ -903,13 +903,13 @@ function PrepareQuests()
         return false
     end
 
-    if type(PathIsRunning) ~= "function" or type(PathfindInProgress) ~= "function" or type(PathStop) ~= "function" or type(LifestreamIsBusy) ~= "function" then
+    if type(PathIsRunning) ~= "function" or type(IsMovementIdle) ~= "function" or type(PathfindInProgress) ~= "function" or type(PathStop) ~= "function" or type(LifestreamIsBusy) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
     end
 
-    if type(ReadAllowances) ~= "function" or type(WaitUntil) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(SwitchJob) ~= "function" or type(GetClassJobId) ~= "function" or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" then
+    if type(ReadAllowances) ~= "function" or type(WaitForPathRunning) ~= "function" or type(PathIsIdle) ~= "function" or type(WaitUntil) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(SwitchJob) ~= "function" or type(GetClassJobId) ~= "function" or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -931,7 +931,7 @@ function PrepareQuests()
         return false
     end
 
-    if PathIsRunning() or PathfindInProgress() or LifestreamIsBusy() then
+    if not IsMovementIdle() then
         Echo(string.format("Finish active travel before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Finish active travel before starting..!!", LogPrefix))
         return false
@@ -1065,7 +1065,7 @@ function TravelToSociety(entry)
 
     MoveTo(society.x, society.y, society.z, GiverRange, true)
 
-    local stopped = WaitUntil(function() return not PathIsRunning() and not PathfindInProgress() end, MenuTimeout, PollDelay)
+    local stopped = WaitForPathRunning(MenuTimeout, PollDelay, PathIsIdle)
     if not stopped or not IsInZone(society.zoneId) or not IdleForTravel() or GetDistanceToPoint(society.x, society.y, society.z) > InteractRange then
         Echo(string.format("Could not confirm arrival at the quest giver for %s..!!", entry.name), LogPrefix)
         LogInfo(string.format("%s Could not confirm arrival at the quest giver for %s..!!", LogPrefix, entry.name))
