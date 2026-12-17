@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: Occult Crescent - Apply Inquiring Mind near a Knowledge Crystal and restore the original phantom job.
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -377,15 +377,10 @@ function WaitUntilReady()
 end
 
 function DismountAtCrystal()
-    local deadline = os.time() + DismountTimeout
-    while IsMounted() do
-        if os.time() >= deadline or not CanUseCrystal() then
-            Echo(string.format("Could not dismount at the Knowledge Crystal..!!"), LogPrefix)
-            LogInfo(string.format("%s Could not dismount at the Knowledge Crystal..!!", LogPrefix))
-            return false
-        end
-        ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-        Wait(ActionDelay)
+    if not Dismount(DismountTimeout, ActionDelay, CanUseCrystal) then
+        Echo(string.format("Could not dismount at the Knowledge Crystal..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not dismount at the Knowledge Crystal..!!", LogPrefix))
+        return false
     end
     return true
 end
