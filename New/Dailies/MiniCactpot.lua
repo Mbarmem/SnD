@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Mini Cactpot - Play remaining daily tickets with Saucy
 plugin_dependencies:
 - Lifestream
@@ -68,10 +68,9 @@ JumpRange  = 8
 
 function StopMoving()
     if Moving then
-        Moving = false
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -96,10 +95,6 @@ end
 --    Prepare    --
 -------------------
 
-function CanTravel()
-    return not IsDead() and not IsInCombat() and not IsBoundByDuty() and DFGetQueueState() == "None"
-end
-
 function InSaucer()
     return IsInZone(GoldSaucer) and not IsBetweenAreas() and CanTravel()
 end
@@ -109,33 +104,11 @@ function DialogueOpen()
 end
 
 function CanStart()
-    return CanTravel() and IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and not DialogueOpen() and not PathfindInProgress() and not PathIsRunning() and not LifestreamIsBusy()
-end
-
-function SaucyEnabled()
-    local directory = Svc.PluginInterface.ConfigDirectory
-    if not directory or not directory.Parent or not io or not io.open then
-        return nil
-    end
-
-    local file = io.open(tostring(directory.Parent.FullName) .. "/Saucy/DefaultConfig.json", "r")
-    if not file then
-        return nil
-    end
-
-    local config = file:read("*a")
-    file:close()
-
-    local modules = config and config:match('"EnabledModules"%s*:%s*(%b[])')
-    if not modules then
-        return nil
-    end
-
-    return modules:find(string.format('"%s"', ModuleName), 1, true) ~= nil
+    return CanTravel() and IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and not DialogueOpen() and IsMovementIdle()
 end
 
 function PrepareCactpot()
-    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState then
+    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState or not IsMovementIdle or not PathIsIdle then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -147,7 +120,7 @@ function PrepareCactpot()
         return false
     end
 
-    local enabled = SaucyEnabled()
+    local enabled = SaucyModuleIsEnabled(ModuleName)
     if enabled == nil then
         Echo(string.format("Could not read the enabled modules in Saucy..!!"), LogPrefix)
         LogInfo(string.format("%s Could not read the enabled modules in Saucy..!!", LogPrefix))
@@ -211,12 +184,12 @@ function MoveToNpc(name, fallback)
 
     local deadline = os.time() + MoveTimeout
     local position = NpcPosition(name) or fallback
-    while InSaucer() and CanStart() and os.time() < deadline and (not position or not IPC.vnavmesh.IsReady()) do
+    while InSaucer() and CanStart() and os.time() < deadline and (not position or not VnavmeshIsReady()) do
         Wait(PollSeconds)
         position = NpcPosition(name) or fallback
     end
 
-    if not position or not InSaucer() or not CanStart() or not IPC.vnavmesh.IsReady() or os.time() >= deadline then
+    if not position or not InSaucer() or not CanStart() or not VnavmeshIsReady() or os.time() >= deadline then
         Echo(string.format("Cannot find %s or navigation is unavailable..!!", name), LogPrefix)
         LogInfo(string.format("%s Cannot find %s or navigation is unavailable..!!", LogPrefix, name))
         return false
@@ -232,7 +205,7 @@ function MoveToNpc(name, fallback)
             ExecuteGeneralAction(CharacterAction.GeneralActions.jump)
         end
 
-        if os.time() >= startBy and not PathfindInProgress() and not PathIsRunning() then
+        if os.time() >= startBy and PathIsIdle() then
             break
         end
 
