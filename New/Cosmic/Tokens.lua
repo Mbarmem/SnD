@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.9
+version: 2.0.10
 description: Cosmic Exploration - Farm tokens with ICE and optional job cycling
 plugin_dependencies:
 - Artisan
@@ -87,6 +87,7 @@ ListSince       = nil
 ReportSent      = false
 TimedJob        = nil
 ResumeIce       = false
+IceSelfStopped  = false
 Completed       = false
 
 --============================ CONSTANT ==========================--
@@ -540,7 +541,8 @@ function StartIce(expectedJob)
         return false
     end
 
-    ResumeIce = false
+    ResumeIce      = false
+    IceSelfStopped = false
     return true
 end
 
@@ -572,10 +574,11 @@ end
 function RunJobs()
     local timed = CurrentTimedJob()
     if timed then
+        local newSlot = timed ~= TimedJob
         IdleSince = nil
         TimedJob  = timed
 
-        if not CurrentJobMatches(timed) then
+        if not CurrentJobMatches(timed) or (IceSelfStopped and newSlot) then
             return SwitchIceJob(timed)
         end
     elseif #Jobs > 0 then
@@ -617,7 +620,7 @@ function RunJobs()
 
     TimedJob = timed
 
-    if not IceState.started then
+    if not IceState.started and (not IceSelfStopped or ResumeIce) then
         return StartIce(timed or Jobs[JobIndex])
     end
 
@@ -684,7 +687,7 @@ function MonitorMissionList()
     end
 
     if MissionActive() then
-        return IceStart(IceState, IceTimeout)
+        return IceSelfStopped or IceStart(IceState, IceTimeout)
     end
 
     if not CloseMissionList() then
@@ -958,14 +961,25 @@ end
 
 function RunTokenCycle()
     local running = IceIsRunning()
+
+    if IceSelfStopped and running == true then
+        IceState.started = true
+        IceSelfStopped   = false
+        Echo(string.format("ICE was started again. Continuing..!!"), LogPrefix)
+        LogInfo(string.format("%s ICE was started again. Continuing..!!", LogPrefix))
+    end
+
     if running == nil or (running and not IceState.started) then
         Echo(string.format("ICE state unavailable or another ICE session started..!!"), LogPrefix)
         LogInfo(string.format("%s ICE state unavailable or another ICE session started..!!", LogPrefix))
         return false
     end
 
-    if not running then
+    if not running and IceState.started then
         IceState.started = false
+        IceSelfStopped   = true
+        Echo(string.format("ICE stopped by itself. Waiting for a job swap, credit spending or a new EX+ slot..!!"), LogPrefix)
+        LogInfo(string.format("%s ICE stopped by itself. Waiting for a job swap, credit spending or a new EX+ slot..!!", LogPrefix))
     end
 
     if (IsBetweenAreas() and not WaitForTeleport(LoadTimeout, StartZone)) or not InSector() then
