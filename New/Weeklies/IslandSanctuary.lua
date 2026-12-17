@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.6
+version: 2.1.7
 description: Island Sanctuary - Visit the workshop, granary, pasture, garden, Furball and exporter
 plugin_dependencies:
 - Lifestream
@@ -315,7 +315,7 @@ function OnCleanup()
     StopIslandRoute()
     ReleaseNpc()
 
-    if MountOwned and IsMounted() and not RouteOwned and OnIsland() and not IsDead() and not IsInCombat() and RouteIdle() and not PathIsRunning() and not PathfindInProgress() then
+    if MountOwned and IsMounted() and not RouteOwned and OnIsland() and not IsDead() and not IsInCombat() and RouteIdle() and PathIsIdle() then
         LeaveMount()
     end
 
@@ -330,8 +330,8 @@ end
 --    Prepare    --
 -------------------
 
-function MovementIdle()
-    return RouteIdle() and not PathIsRunning() and not PathfindInProgress() and not LifestreamIsBusy()
+function IslandMovementIdle()
+    return RouteIdle() and IsMovementIdle()
 end
 
 function MenuOpen()
@@ -349,7 +349,7 @@ function MenuOpen()
 end
 
 function ReadyOnIsland()
-    return OnIsland() and IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsPlayerCasting() and MovementIdle() and not MenuOpen()
+    return OnIsland() and IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsPlayerCasting() and IslandMovementIdle() and not MenuOpen()
 end
 
 function EnableTextAdvance()
@@ -380,7 +380,7 @@ function EnableTextAdvance()
 end
 
 function CanEnterIsland()
-    return CanTravel() and RouteIdle() and not PathIsRunning() and not PathfindInProgress() and not MenuOpen()
+    return CanTravel() and RouteIdle() and PathIsIdle() and not MenuOpen()
 end
 
 function EnterIsland()
@@ -473,7 +473,7 @@ function ApproachNpc(npc)
         end
     end
 
-    if not WaitUntil(MovementIdle, RouteStopTimeout, PollDelay) or not WaitForPlayer(MountTimeout) or not ReadyOnIsland() then
+    if not WaitUntil(IslandMovementIdle, RouteStopTimeout, PollDelay) or not WaitForPlayer(MountTimeout) or not ReadyOnIsland() then
         Echo(string.format("Movement unavailable near %s..!!", npc.name), LogPrefix)
         LogInfo(string.format("%s Movement unavailable near %s..!!", LogPrefix, npc.name))
         return false
@@ -485,7 +485,7 @@ function ApproachNpc(npc)
         return false
     end
 
-    if not WaitUntil(MovementIdle, RouteStopTimeout, PollDelay) or not OnIsland() or IsDead() or IsInCombat() or MenuOpen() or DistanceToNpc(npc) > InteractRange then
+    if not WaitUntil(IslandMovementIdle, RouteStopTimeout, PollDelay) or not OnIsland() or IsDead() or IsInCombat() or MenuOpen() or DistanceToNpc(npc) > InteractRange then
         Echo(string.format("Could not confirm arrival at %s..!!", npc.name), LogPrefix)
         LogInfo(string.format("%s Could not confirm arrival at %s..!!", LogPrefix, npc.name))
         return false
@@ -617,7 +617,7 @@ end
 ----------------
 
 function RunIslandSanctuary()
-    local missingTravel = type(LifestreamAbort) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForNavMesh) ~= "function" or type(WaitUntil) ~= "function" or type(InteractTarget) ~= "function"
+    local missingTravel = type(LifestreamAbort) ~= "function" or type(PathIsIdle) ~= "function" or type(IsMovementIdle) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForNavMesh) ~= "function" or type(WaitUntil) ~= "function" or type(InteractTarget) ~= "function"
     local missingRoute  = type(IsVislandRouteRunning) ~= "function" or type(IsVislandRoutePaused) ~= "function" or type(VislandRouteStart) ~= "function" or type(VislandRouteStop) ~= "function"
     if missingTravel or missingRoute or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
@@ -625,7 +625,7 @@ function RunIslandSanctuary()
         return false
     end
 
-    if not MovementIdle() then
+    if not IslandMovementIdle() then
         Echo(string.format("Finish active travel and Visland routes before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Finish active travel and Visland routes before starting..!!", LogPrefix))
         return false
@@ -635,7 +635,7 @@ function RunIslandSanctuary()
         return false
     end
 
-    if not WaitForPlayer(LoadTimeout) or not MovementIdle() or MenuOpen() or IsDead() or IsInCombat() or IsBetweenAreas() or IsPlayerCasting() then
+    if not WaitForPlayer(LoadTimeout) or not IslandMovementIdle() or MenuOpen() or IsDead() or IsInCombat() or IsBetweenAreas() or IsPlayerCasting() then
         Echo(string.format("Check player readiness, movement and open menus before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Check player readiness, movement and open menus before starting..!!", LogPrefix))
         return false
