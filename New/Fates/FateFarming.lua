@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.8
+version: 3.2.9
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -1192,11 +1192,9 @@ end
 
 function StopFatePath()
     if PathStarted then
+        local owned = PathStarted
         PathStarted = false
-
-        if PathIsRunning() or PathfindInProgress() then
-            PathStop()
-        end
+        PathStopIfStarted(owned)
     end
 end
 
@@ -1363,7 +1361,7 @@ function CanStartFarming()
         return false
     end
 
-    if HasPlugin("vnavmesh") and (PathIsRunning() or PathfindInProgress()) then
+    if HasPlugin("vnavmesh") and not PathIsIdle() then
         Echo(string.format("Stop the existing vnavmesh path before farming..!!"), LogPrefix)
         LogInfo(string.format("%s Stop the existing vnavmesh path before farming..!!", LogPrefix))
         return false
@@ -1379,9 +1377,9 @@ function PrepareFateFarming()
         "BossModRebornIsAIEnabled", "BossModEnableAI", "BossModIsAIEnabled", "BossModRebornGetPreset",
         "BossModRebornSetPreset", "BossModGetPreset", "BossModSetPreset", "BossModRebornSetDistance",
         "BossModFollowSettings", "TravelWithRetry", "RotationSolverGetAoE", "TextAdvanceIsEnabled",
-        "ARProcessAtBell", "WaitForNavMesh", "InteractTarget", "StartCollection",
-        "EndCollection", "IsOutsideDuty", "PathfindAndMoveTo", "WaitUntil",
-        "ARIsBusy", "MateriaExtraction", "Repair",
+        "PathStopIfStarted", "ARProcessAtBell", "WaitForNavMesh", "InteractTarget", "StartCollection",
+        "EndCollection", "IsOutsideDuty", "PathfindAndMoveTo", "PathIsIdle", "CanTravel", "TextAdvanceControlIs", "IsInZone", "WaitUntil",
+        "ARIsBusy", "MateriaExtraction", "CanExtractMateria", "Repair", "NeedsRepair",
     }
 
     for _, name in ipairs(helpers) do
@@ -1736,7 +1734,7 @@ end
 
 function SelectNextZone()
     local nextZone   = nil
-    local nextZoneId = Svc.ClientState.TerritoryType
+    local nextZoneId = GetZoneID()
 
     for _, zone in ipairs(FatesData) do
         if nextZoneId == zone.zoneId then
@@ -1916,7 +1914,7 @@ end
 ----------------
 
 function StartFatePath(flag, fly)
-    if PathIsRunning() or PathfindInProgress() then
+    if not PathIsIdle() then
         return
     end
 
@@ -1934,7 +1932,7 @@ function StartFatePath(flag, fly)
 end
 
 function MoveToPosition(position, fly)
-    if position and not PathIsRunning() and not PathfindInProgress() then
+    if position and PathIsIdle() then
         PathStarted = PathfindAndMoveTo(position.X, position.Y, position.Z, fly)
     end
 end
@@ -2081,7 +2079,7 @@ function AcceptTeleportOfferLocation(destination)
 end
 
 function CanContinueFateTravel()
-    if StopScript or IsDead() or IsInCombat() or IsBoundByDuty() or IsInDutyQueue() or DFGetQueueState() ~= "None" or PathIsRunning() or PathfindInProgress() or IsAddonReady("SelectYesno") then
+    if StopScript or not CanTravel() or IsInDutyQueue() or not PathIsIdle() or IsAddonReady("SelectYesno") then
         return false
     end
 
@@ -2177,13 +2175,13 @@ function ChangeInstance()
 
     if FateTargetDistance() > InstanceChangeRange then
         LogDebug(string.format("%s Moving within %d yalms of the aetheryte..!!", LogPrefix, InstanceChangeRange))
-        if not (PathfindInProgress() or PathIsRunning()) then
+        if PathIsIdle() then
             if Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying then
                 StartFatePath(false, true)
             else
                 StartFatePath(false, false)
             end
-        elseif FateTargetDistance() > AetheryteWaitRange and not Svc.Condition[CharacterCondition.mounted] then
+        elseif FateTargetDistance() > AetheryteWaitRange and not IsMounted() then
             State = CharacterState.mounting
         end
 
@@ -2191,12 +2189,12 @@ function ChangeInstance()
     end
 
     LogDebug(string.format("%s Within %d yalms of the aetheryte..!!", LogPrefix, InstanceChangeRange))
-    if PathfindInProgress() or PathIsRunning() then
+    if not PathIsIdle() then
         StopFatePath()
         return
     end
 
-    if Svc.Condition[CharacterCondition.mounted] then
+    if IsMounted() then
         State = CharacterState.changeInstanceDismount
         return
     end
@@ -2274,13 +2272,13 @@ function FlyBackToAetheryte()
     Execute("/target aetheryte")
 
     if Svc.Targets.Target ~= nil and GetTargetName() == "aetheryte" and FateTargetDistance() <= AetheryteWaitRange then
-        if PathfindInProgress() or PathIsRunning() then
+        if not PathIsIdle() then
             StopFatePath()
         end
 
         if Svc.Condition[CharacterCondition.inFlight] then
             Execute("/ac dismount")
-        elseif Svc.Condition[CharacterCondition.mounted] then
+        elseif IsMounted() then
             State = CharacterState.ready
         else
             if MountToUse == "mount roulette" then
@@ -2293,12 +2291,12 @@ function FlyBackToAetheryte()
         return
     end
 
-    if not (PathfindInProgress() or PathIsRunning()) then
+    if PathIsIdle() then
         SetMapFlag(SelectedZone.zoneId, closestAetheryte.position)
         MoveToPosition(closestAetheryte.position, Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying)
     end
 
-    if not Svc.Condition[CharacterCondition.mounted] then
+    if not IsMounted() then
         MountForFate()
         return
     end
@@ -2323,7 +2321,7 @@ function MoveToRandomNearbySpot(minDist, maxDist)
     end
 
     local targetPos = playerPos + Vector3(dx, yOffset, dz)
-    if not Svc.Condition[CharacterCondition.mounted] then
+    if not IsMounted() then
         MountForFate()
         Wait(MenuDelay)
     end
@@ -2360,7 +2358,7 @@ function MountForFate()
 end
 
 function MountState()
-    if Svc.Condition[CharacterCondition.mounted] then
+    if IsMounted() then
         Wait(TravelPollSeconds)
         State = CharacterState.moveToFate
     else
@@ -2392,7 +2390,7 @@ function DismountForFate()
             LastStuckCheckTime     = now
             LastStuckCheckPosition = GetPlayerPosition()
         end
-    elseif Svc.Condition[CharacterCondition.mounted] then
+    elseif IsMounted() then
         Execute("/ac dismount")
     end
 end
@@ -2405,7 +2403,7 @@ function MiddleOfFateDismount()
 
     if Svc.Targets.Target ~= nil then
         if FateTargetDistance() > (MaxDistance + GetTargetHitboxRadius() + DismountMargin) then
-            if not (PathfindInProgress() or PathIsRunning()) then
+            if PathIsIdle() then
                 LogDebug(string.format("%s Approaching the target before dismounting..!!", LogPrefix))
                 if Svc.Condition[CharacterCondition.inFlight] then
                     StartFatePath(false, true)
@@ -2414,7 +2412,7 @@ function MiddleOfFateDismount()
                 end
             end
         else
-            if Svc.Condition[CharacterCondition.mounted] then
+            if IsMounted() then
                 LogDebug(string.format("%s Dismounting near the FATE target..!!", LogPrefix))
                 DismountForFate()
             else
@@ -2425,8 +2423,8 @@ function MiddleOfFateDismount()
     else
         AttemptToTargetClosestFateEnemy()
 
-        if Svc.Targets.Target == nil and InActiveFate() and not PathIsRunning() and not PathfindInProgress() then
-            if Svc.Condition[CharacterCondition.mounted] then
+        if Svc.Targets.Target == nil and InActiveFate() and PathIsIdle() then
+            if IsMounted() then
                 DismountForFate()
             else
                 State = CharacterState.doFate
@@ -2436,7 +2434,7 @@ function MiddleOfFateDismount()
 end
 
 function NpcDismount()
-    if Svc.Condition[CharacterCondition.mounted] then
+    if IsMounted() then
         DismountForFate()
     else
         State = CharacterState.interactWithNpc
@@ -2444,7 +2442,7 @@ function NpcDismount()
 end
 
 function ChangeInstanceDismount()
-    if Svc.Condition[CharacterCondition.mounted] then
+    if IsMounted() then
         DismountForFate()
     else
         State = CharacterState.changingInstances
@@ -2512,13 +2510,13 @@ function MoveToFate()
             Wait(ActionDelay)
 
             local npcPending = (CurrentFate.isOtherNpcFate or CurrentFate.isCollectionsFate) and not InActiveFate()
-            if Entity.Target or PathIsRunning() or PathfindInProgress() or (npcPending and DistanceToPosition(CurrentFate.position) <= FateArrivalRange) then
+            if Entity.Target or not PathIsIdle() or (npcPending and DistanceToPosition(CurrentFate.position) <= FateArrivalRange) then
                 return
             end
         end
     end
 
-    if (PathIsRunning() or PathfindInProgress()) and Svc.Condition[CharacterCondition.mounted] then
+    if not PathIsIdle() and IsMounted() then
         local now = os.time()
         if now - LastStuckCheckTime > StuckCheckSeconds then
             if LastStuckCheckPosition and DistanceToPosition(LastStuckCheckPosition) < TravelStuckDistance then
@@ -2561,10 +2559,10 @@ function MoveToFate()
     end
 
     if DistanceToPosition(nearestFloor) > FateArrivalRange then
-        if not Svc.Condition[CharacterCondition.mounted] then
+        if not IsMounted() then
             State = CharacterState.mounting
             return
-        elseif not PathfindInProgress() and not PathIsRunning() then
+        elseif PathIsIdle() then
             if Player.CanFly and SelectedZone.flying then
                 StartFatePath(true, true)
             else
@@ -2602,7 +2600,7 @@ function InteractWithFateNpc()
     end
 
     StopFatePath()
-    if Svc.Condition[CharacterCondition.mounted] then
+    if IsMounted() then
         State = CharacterState.npcDismount
         return
     end
@@ -2684,7 +2682,7 @@ end
 ------------------
 
 function SummonChocobo()
-    if Svc.Condition[CharacterCondition.mounted] then
+    if IsMounted() then
         DismountForFate()
         return
     end
@@ -2981,7 +2979,7 @@ function TurnOffCombatMods()
 end
 
 function HandleUnexpectedCombat()
-    if Svc.Condition[CharacterCondition.mounted] or Svc.Condition[CharacterCondition.inFlight] then
+    if IsMounted() or Svc.Condition[CharacterCondition.inFlight] then
         LogDebug(string.format("%s Dismounting during unexpected combat..!!", LogPrefix))
         DismountForFate()
         return
@@ -3017,7 +3015,7 @@ function HandleUnexpectedCombat()
 
     if Svc.Targets.Target ~= nil then
         if GetDistanceToTargetFlat() > (MaxDistance + GetTargetHitboxRadius() + GetPlayerHitboxRadius()) then
-            if not (PathfindInProgress() or PathIsRunning()) then
+            if PathIsIdle() then
                 if Player.CanFly and SelectedZone.flying then
                     StartFatePath(false, true)
                 else
@@ -3025,7 +3023,7 @@ function HandleUnexpectedCombat()
                 end
             end
         else
-            if PathfindInProgress() or PathIsRunning() then
+            if not PathIsIdle() then
                 StopFatePath()
             elseif not Svc.Condition[CharacterCondition.inCombat] then
                 if Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying then
@@ -3064,7 +3062,7 @@ function DoFate()
     elseif IsFateActive(CurrentFate.fateObject) and CurrentFate.fateObject.Progress ~= 100 and InActiveFate() and CurrentFate.fateObject.MaxLevel and CurrentFate.fateObject.MaxLevel < Player.Job.Level and not Player.IsLevelSynced then
         Execute("/lsync")
         Wait(ActionDelay)
-    elseif IsFateActive(CurrentFate.fateObject) and not InActiveFate() and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100 and (DistanceToPosition(CurrentFate.position) < CurrentFate.fateObject.Radius + FateReentryMargin) and not Svc.Condition[CharacterCondition.mounted] and not (PathIsRunning() or PathfindInProgress()) then
+    elseif IsFateActive(CurrentFate.fateObject) and not InActiveFate() and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100 and (DistanceToPosition(CurrentFate.position) < CurrentFate.fateObject.Radius + FateReentryMargin) and not IsMounted() and PathIsIdle() then
         StopFatePath()
         Wait(TravelPollSeconds)
         LogDebug(string.format("%s Returning to the FATE area..!!", LogPrefix))
@@ -3089,7 +3087,7 @@ function DoFate()
         end
 
         return
-    elseif Svc.Condition[CharacterCondition.mounted] then
+    elseif IsMounted() then
         State = CharacterState.middleOfFateDismount
         return
     elseif CurrentFate.isCollectionsFate then
@@ -3167,14 +3165,14 @@ function DoFate()
     if not Svc.Condition[CharacterCondition.inCombat] then
         if Svc.Targets.Target ~= nil then
             if GetDistanceToTargetFlat() <= (MaxDistance + GetTargetHitboxRadius() + GetPlayerHitboxRadius()) then
-                if PathfindInProgress() or PathIsRunning() then
+                if not PathIsIdle() then
                     StopFatePath()
                     Wait(ApproachDelay)
                 elseif (GetDistanceToTargetFlat() > (1 + GetTargetHitboxRadius() + GetPlayerHitboxRadius())) and not Svc.Condition[CharacterCondition.casting] then
                     StartFatePath(false, false)
                     Wait(TravelPollSeconds)
                 end
-            elseif not (PathfindInProgress() or PathIsRunning()) then
+            elseif PathIsIdle() then
                 Wait(CastDelay)
                 if (Svc.Targets.Target ~= nil and not Svc.Condition[CharacterCondition.inCombat]) and not Svc.Condition[CharacterCondition.casting] then
                     MoveToTargetHitbox()
@@ -3191,11 +3189,11 @@ function DoFate()
         end
     else
         if Svc.Targets.Target ~= nil and (GetDistanceToTargetFlat() <= (MaxDistance + GetTargetHitboxRadius() + GetPlayerHitboxRadius())) then
-            if PathfindInProgress() or PathIsRunning() then
+            if not PathIsIdle() then
                 StopFatePath()
             end
         elseif not CurrentFate.isBossFate then
-            if not (PathfindInProgress() or PathIsRunning()) then
+            if PathIsIdle() then
                 Wait(MovementDelay)
                 if Svc.Targets.Target ~= nil and not Svc.Condition[CharacterCondition.casting] then
                     if Svc.Condition[CharacterCondition.inFlight] and SelectedZone.flying then
@@ -3235,8 +3233,8 @@ function Ready()
     PotionCheck()
 
     local shouldWaitForBonusBuff = WaitIfBonusBuff and (HasStatusId(FateBonusStatusId) or HasStatusId(AlternateFateBonusStatusId))
-    local needsRepair            = Inventory.GetItemsInNeedOfRepairs(RemainingDurabilityToRepair)
-    local spiritbonded           = Inventory.GetSpiritbondedItems()
+    local needsRepair            = NeedsRepair(RemainingDurabilityToRepair)
+    local spiritbonded           = CanExtractMateria()
     if not GemAnnouncementLock and (EchoLevel == "all" or EchoLevel == "gems") then
         GemAnnouncementLock = true
         if BicolorGemCount >= GemThreshold then
@@ -3253,12 +3251,12 @@ function Ready()
         return
     end
 
-    if RemainingDurabilityToRepair > 0 and needsRepair.Count > 0 and (not shouldWaitForBonusBuff or (SelfRepair and GetItemCount(DarkMatterId) > 0)) then
+    if RemainingDurabilityToRepair > 0 and needsRepair and (not shouldWaitForBonusBuff or (SelfRepair and GetItemCount(DarkMatterId) > 0)) then
         State = CharacterState.repair
         return
     end
 
-    if ShouldExtractMateria and spiritbonded.Count > 0 and GetInventoryFreeSlotCount() > 1 then
+    if ShouldExtractMateria and spiritbonded > 0 and GetInventoryFreeSlotCount() > 1 then
         State = CharacterState.extractMateria
         return
     end
@@ -3273,7 +3271,7 @@ function Ready()
         return
     end
 
-    if Svc.ClientState.TerritoryType ~= SelectedZone.zoneId then
+    if not IsInZone(SelectedZone.zoneId) then
         if not SelectedZone.aetheryteList or not SelectedZone.aetheryteList[1] then
             RunFailed  = true
             StopScript = true
@@ -3355,11 +3353,11 @@ function HandleDeath()
         TurnOffCombatMods()
     end
 
-    if PathfindInProgress() or PathIsRunning() then
+    if not PathIsIdle() then
         StopFatePath()
     end
 
-    if Svc.Condition[CharacterCondition.dead] then
+    if IsDead() then
         if ReturnOnDeath then
             if EchoLevel and not DeathAnnouncementLock then
                 DeathAnnouncementLock = true
@@ -3495,11 +3493,11 @@ function ProcessRetainers()
     CurrentFate = nil
 
     if ARRetainersWaitingToBeProcessed() and GetInventoryFreeSlotCount() > 1 then
-        if PathfindInProgress() or PathIsRunning() then
+        if not PathIsIdle() then
             return
         end
 
-        if Svc.ClientState.TerritoryType ~= LimsaZoneId then
+        if not IsInZone(LimsaZoneId) then
             StopFatePath()
             TeleportTo(LimsaAetheryte, LimsaZoneId)
             return
@@ -3615,7 +3613,7 @@ function RepairFateGear()
     if SelfRepair and GetItemCount(DarkMatterId) > 0 then
         CloseFateShop()
 
-        if Svc.Condition[CharacterCondition.mounted] then
+        if IsMounted() then
             DismountForFate()
             return
         end
@@ -3657,7 +3655,7 @@ function RepairFateGear()
 end
 
 function ExtractMateria()
-    if Svc.Condition[CharacterCondition.mounted] then
+    if IsMounted() then
         DismountForFate()
         return
     end
@@ -3825,7 +3823,7 @@ function RunFateFarming()
     end
 
     if not advance then
-        if IPC.TextAdvance.IsInExternalControl() ~= false then
+        if not TextAdvanceControlIs(false) then
             Echo(string.format("TextAdvance is already controlled or unavailable..!!"), LogPrefix)
             LogInfo(string.format("%s TextAdvance is already controlled or unavailable..!!", LogPrefix))
             return false
@@ -3859,14 +3857,14 @@ function RunFateFarming()
             return false
         end
 
-        if PathStarted and not PathIsRunning() and not PathfindInProgress() then
+        if PathStarted and PathIsIdle() then
             PathStarted = false
         end
 
         local nearestFate = Fates.GetNearestFate()
-        if Svc.Condition[CharacterCondition.dead] then
+        if IsDead() then
             State = CharacterState.dead
-        elseif State ~= CharacterState.dead and Player and not Player.IsMoving then
+        elseif State ~= CharacterState.dead and Player and not IsPlayerMoving() then
             if State ~= CharacterState.unexpectedCombat and State ~= CharacterState.doFate and State ~= CharacterState.waitForContinuation and State ~= CharacterState.collectionsFateTurnIn and Svc.Condition[CharacterCondition.inCombat] and (not InActiveFate() or (nearestFate and IsCollectionsFate(nearestFate.Name) and nearestFate.Progress == 100)) then
                 State = CharacterState.unexpectedCombat
             end
@@ -3888,7 +3886,7 @@ function RunFateFarming()
             end
         end
 
-        local blocked = Svc.Condition[CharacterCondition.betweenAreas] or Svc.Condition[CharacterCondition.occupied39] or LifestreamIsBusy() or not Player or not Player.Job or not GetPlayerPosition() or (not PathStarted and (PathIsRunning() or PathfindInProgress()))
+        local blocked = IsBetweenAreas() or Svc.Condition[CharacterCondition.occupied39] or LifestreamIsBusy() or not Player or not Player.Job or not GetPlayerPosition() or (not PathStarted and not PathIsIdle())
         if not CheckFarmingStep(blocked) then
             return false
         end
