@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.3
+version: 2.1.4
 description: Forasan - Alternate GatherBuddy Reborn gathering with an Artisan list in the FC workshop.
 plugin_dependencies:
 - Artisan
@@ -332,7 +332,7 @@ end
 ----------------
 
 function CanMonitor()
-    return IsPlayerAvailable() and not IsBetweenAreas() and not LifestreamIsBusy() and not IsDead() and not IsInCombat() and not IsBoundByDuty() and not IsInDutyQueue() and not IsGathering() and not IsPlayerCasting() and not ArtisanBusy()
+    return IsSettled() and not IsInDutyQueue() and not IsGathering() and not ArtisanBusy()
 end
 
 function CheckIdle()
