@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Triple Triad Seller - Sells Triple Triad cards from your inventory
 plugin_dependencies:
 - Lifestream
@@ -65,10 +65,9 @@ Trader       = { name = "Triple Triad Trader", x = -52.42, y = 1.6, z = 15.77 }
 
 function StopMoving()
     if Moving then
-        Moving = false
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -110,20 +109,16 @@ end
 --    Prepare    --
 -------------------
 
-function CanTravel()
-    return not IsDead() and not IsInCombat() and not IsBoundByDuty() and DFGetQueueState() == "None"
-end
-
 function ShopOpen()
     return IsAddonReady("SelectIconString") or IsAddonReady("TripleTriadCoinExchange") or IsAddonReady("ShopCardDialog") or IsAddonReady("SelectYesno")
 end
 
 function CanStart()
-    return CanTravel() and not IsBetweenAreas() and not IsPlayerCasting() and not LifestreamIsBusy() and not PathfindInProgress() and not PathIsRunning() and not ShopOpen()
+    return CanTravel() and not IsBetweenAreas() and not IsPlayerCasting() and IsMovementIdle() and not ShopOpen()
 end
 
 function PrepareTTSeller()
-    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState then
+    if not TravelWithRetry or not LifestreamAbort or not DFGetQueueState or not IsMovementIdle or not PathIsIdle then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
@@ -171,11 +166,11 @@ function MoveToTrader()
     end
 
     local readyBy = os.time() + LoadTimeout
-    while not IPC.vnavmesh.IsReady() and os.time() < readyBy and CanStart() and IsInZone(GoldSaucer) do
+    while not VnavmeshIsReady() and os.time() < readyBy and CanStart() and IsInZone(GoldSaucer) do
         Wait(PollSeconds)
     end
 
-    if not IPC.vnavmesh.IsReady() or not CanStart() or not IsInZone(GoldSaucer) then
+    if not VnavmeshIsReady() or not CanStart() or not IsInZone(GoldSaucer) then
         Echo(string.format("Navigation unavailable in the Gold Saucer..!!"), LogPrefix)
         LogInfo(string.format("%s Navigation unavailable in the Gold Saucer..!!", LogPrefix))
         return false
@@ -186,7 +181,7 @@ function MoveToTrader()
     Moving = true
     PathfindAndMoveTo(Trader.x, Trader.y, Trader.z, false)
     while os.time() < deadline and CanTravel() and IsInZone(GoldSaucer) and not IsBetweenAreas() and not AtTrader() do
-        if os.time() >= started + PathStartTimeout and not PathfindInProgress() and not PathIsRunning() then
+        if os.time() >= started + PathStartTimeout and PathIsIdle() then
             break
         end
 
