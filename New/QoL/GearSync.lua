@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.4
+version: 2.0.5
 description: Gear Synchronizer
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -68,11 +68,11 @@ Jobs = {
 -------------------
 
 function CanUpdateGear()
-    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None" and not IsAddonReady("SelectYesno")
+    return IsPlayerAvailable() and not IsDead() and not IsInCombat() and IsOutsideDuty() and not IsAddonReady("SelectYesno")
 end
 
 function PrepareGearSync()
-    if not GetNodeText or not FindJobGearset or not EquipGearset or not IsGearsetActive or not SaveGearset or not DFGetQueueState then
+    if not GetNodeText or not FindJobGearset or not EquipGearset or not IsGearsetActive or not SaveGearset or not DFGetQueueState or not IsOutsideDuty then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
         return false
