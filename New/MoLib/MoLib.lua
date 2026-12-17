@@ -3628,8 +3628,8 @@ end
 --============--
 
 --- Calculates the 3D distance between two Vector3 positions
---- @param pos1 Vector3        the first position
---- @param pos2 Vector3        the second position
+--- @param pos1 Vector3|nil    the first position
+--- @param pos2 Vector3|nil    the second position
 --- @return number distance    the distance between the two points, or math.huge if either position is nil
 function GetDistance(pos1, pos2)
     if not pos1 or not pos2 then
@@ -3695,9 +3695,9 @@ end
 --------------------------------------------------------------------
 
 --- Finds the nearest object whose name contains the given substring (case-insensitive)
---- @param targetName string            substring to search for in object names
---- @return object|nil closestObject    the nearest matching object, or nil if none found
---- @return number closestDistance      the distance to the nearest object, or math.huge if none found
+--- @param targetName string                 substring to search for in object names
+--- @return IGameObject|nil closestObject    the nearest matching object, or nil if none found
+--- @return number closestDistance           the distance to the nearest object, or math.huge if none found
 function FindNearestObjectByName(targetName)
     local playerPos = GetPlayerPosition()
     if not playerPos then
@@ -3978,7 +3978,7 @@ end
 --- Matches an exact name and positive ID, allowing at most 0.5 yalms of 3D drift for a supplied static position
 --- @param entity EntityWrapper|nil    entity to check, nil never matches
 --- @param name string|nil             exact entity name, nil never matches
---- @param entityId number             expected ID, including 0xE0000000 for static objects
+--- @param entityId number|false|nil   expected ID, including 0xE0000000 for static objects, nil or false never matches
 --- @param position Vector3?           [optional] expected static position, nil checks name and ID only
 --- @return boolean matches            true if the entity matches
 function MatchesEntity(entity, name, entityId, position)
