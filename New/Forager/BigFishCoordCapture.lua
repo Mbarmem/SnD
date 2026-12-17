@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 1.0.3
+version: 1.0.4
 description: BigFishCoordCapture - Log manually adjusted landing and casting coordinates for the listed BigFish spots
 plugin_dependencies:
 - Lifestream
@@ -84,10 +84,6 @@ Locations = {
 --    Cleanup    --
 -------------------
 
-function MovementIdle()
-    return not PathfindInProgress() and not PathIsRunning() and not LifestreamIsBusy()
-end
-
 function DismountForCapture()
     if Dismount(MountTimeout) then
         MountZone = nil
@@ -108,7 +104,7 @@ function OnCleanup()
         return
     end
 
-    if not IsBetweenAreas() and IsInZone(MountZone) and IsMounted() and MovementIdle() and not IsDead() and not IsInCombat() then
+    if not IsBetweenAreas() and IsInZone(MountZone) and IsMounted() and IsMovementIdle() and not IsDead() and not IsInCombat() then
         DismountForCapture()
     end
 
@@ -124,7 +120,7 @@ function ValidWindow(seconds)
 end
 
 function CanApproach()
-    return CanTravel() and not PathfindInProgress() and not PathIsRunning()
+    return CanTravel() and PathIsIdle()
 end
 
 function ReadyAtSpot(loc)
@@ -202,7 +198,7 @@ function TravelToZone(loc)
 end
 
 function FlyToSpot(loc)
-    if not WaitForPlayer(LoadTimeout) or IsBetweenAreas() or IsPlayerCasting() or not CanTravel() or not MovementIdle() then
+    if not WaitForPlayer(LoadTimeout) or IsBetweenAreas() or IsPlayerCasting() or not CanTravel() or not IsMovementIdle() then
         Echo(string.format("Cannot start travel to %s safely..!!", loc.spotName), LogPrefix)
         LogInfo(string.format("%s Cannot start travel to %s safely..!!", LogPrefix, loc.spotName))
         return false
@@ -248,7 +244,7 @@ function FlyToSpot(loc)
         return false
     end
 
-    local stopped  = WaitUntil(MovementIdle, StopTimeout, PollDelay)
+    local stopped  = WaitUntil(IsMovementIdle, StopTimeout, PollDelay)
     local position = CapturePosition()
     if not stopped or not ReadyAtSpot(loc) or not position or DistanceBetween(position.x, position.y, position.z, loc.worldX, targetY, loc.worldZ) > ArrivalRange then
         Echo(string.format("Could not confirm arrival at %s..!!", loc.spotName), LogPrefix)
@@ -311,7 +307,7 @@ end
 
 function RunBigFishCoordCapture()
     local missingTravel = type(GetAetheryteName) ~= "function" or type(Teleport) ~= "function" or type(TravelWithRetry) ~= "function" or type(CanTravel) ~= "function" or type(LifestreamAbort) ~= "function" or type(WaitForNavMesh) ~= "function"
-    local missingMove   = type(GetPlayerPosition) ~= "function" or type(DistanceBetween) ~= "function" or type(QueryMeshPointOnFloor) ~= "function" or type(MoveTo) ~= "function" or type(Mount) ~= "function" or type(Dismount) ~= "function"
+    local missingMove   = type(IsMovementIdle) ~= "function" or type(PathIsIdle) ~= "function" or type(GetPlayerPosition) ~= "function" or type(DistanceBetween) ~= "function" or type(QueryMeshPointOnFloor) ~= "function" or type(MoveTo) ~= "function" or type(Mount) ~= "function" or type(Dismount) ~= "function"
     if missingTravel or missingMove or type(WaitForPlayer) ~= "function" or type(WaitUntil) ~= "function" then
         Echo(string.format("Refresh the MoLib dependency in SND before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting..!!", LogPrefix))
