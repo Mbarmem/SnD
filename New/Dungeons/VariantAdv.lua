@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.10
+version: 2.1.11
 description: The Merchant's Tale - Abridged farm with role-specific AIV BossMod presets
 plugin_dependencies:
 - BossMod
@@ -78,6 +78,7 @@ CheckDelay   = 1
 MenuDelay    = 1.5
 SettleDelay  = 2
 ActionDelay  = 0.3
+FinderDelay  = 3
 
 Timeouts = {
     RepairRetry  = 15,
@@ -547,6 +548,7 @@ function CharacterState.QueueForDuty()
         FinderOpened = true
         Execute(FinderCommand)
         WaitForAddon("VVDFinder", AddonTimeout)
+        Wait(FinderDelay)
     end
 
     if not IsAddonReady("VVDFinder") then
@@ -563,10 +565,10 @@ function CharacterState.QueueForDuty()
 
     if FinderOpened and IsAddonReady("VVDFinder") and ReadyToQueue() and IsPartnerReady() then
         Execute(SelectTab)
-        Wait(CheckDelay)
+        Wait(MenuDelay)
 
         Execute(SelectDuty)
-        Wait(CheckDelay)
+        Wait(MenuDelay)
 
         QueueRequested = true
         Execute(RegisterDuty)
