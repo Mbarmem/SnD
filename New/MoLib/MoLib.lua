@@ -98,6 +98,19 @@ CharacterStatus = {
 
 InnTerritories = { 177, 178, 179, 429, 629, 843, 990, 1205 }
 
+--=====================--
+--    Currency Shop    --
+--=====================--
+
+--- Defines value indexes of the ShopExchangeCurrency window shared by all currency exchange NPCs
+CurrencyShopIndex = {
+    itemCount  = 4,
+    maxItems   = 122,
+    priceStart = 456,
+    itemStart  = 1066,
+    rowStart   = 1310,
+}
+
 --========================== FUNCTIONS ===========================--
 
 --==============--
@@ -215,6 +228,20 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks navigation and Lifestream activity
+--- @param strict boolean?    [optional] require explicit false from all three checks (default false)
+--- @return boolean idle      true when neither plugin reports movement
+--- @overload fun(): boolean
+function IsMovementIdle(strict)
+    if strict then
+        return LifestreamIsBusy() == false and PathIsRunning() == false and PathfindInProgress() == false
+    end
+
+    return PathIsIdle() and not LifestreamIsBusy()
+end
+
+--------------------------------------------------------------------
+
 --- Checks if the player is currently occupied in a quest event (e.g. cutscene or interactive scene)
 --- @return boolean inQuestEvent    true if player is occupied in a quest event, false otherwise
 function IsOccupiedInQuestEvent()
@@ -241,16 +268,6 @@ function IsInDutyQueue()
     local inDutyQueue = Svc.Condition[CharacterCondition.inDutyQueue]
     LogDebug(string.format("[MoLib] IsInDutyQueue: %s", tostring(inDutyQueue)))
     return inDutyQueue
-end
-
---------------------------------------------------------------------
-
---- Checks that the player is outside all duties, transitions and queues
---- @return boolean outside    true if the player is outside and no duty is queued
-function IsOutsideDuty()
-    local outside = not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None"
-    LogDebug(string.format("[MoLib] IsOutsideDuty: %s", tostring(outside)))
-    return outside
 end
 
 --------------------------------------------------------------------
@@ -285,6 +302,16 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks that the player is outside all duties, transitions and queues
+--- @return boolean outside    true if the player is outside and no duty is queued
+function IsOutsideDuty()
+    local outside = not IsBetweenAreas() and not IsBoundByDuty() and not IsInDutyQueue() and DFGetQueueState() == "None"
+    LogDebug(string.format("[MoLib] IsOutsideDuty: %s", tostring(outside)))
+    return outside
+end
+
+--------------------------------------------------------------------
+
 --- Checks if the player is currently jumping (e.g. launched by an aetherial lift)
 --- @return boolean isJumping    true if player is jumping, false otherwise
 function IsJumping()
@@ -305,37 +332,17 @@ end
 
 --------------------------------------------------------------------
 
---- Waits until the player is available
---- @param timeout number?     [optional] seconds to wait (default 300), nonpositive values check once without waiting
---- @return boolean success    true when available, false on timeout
---- @overload fun(): boolean
-function WaitForPlayer(timeout)
-    timeout = timeout or 300
-    if timeout <= 0 then
-        return IsPlayerAvailable() == true
-    end
-
-    local deadline = os.time() + timeout
-    local ready    = false
-    repeat
-        Wait(0.1)
-        local now       = os.time()
-        local available = IsPlayerAvailable()
-        if available and (ready or now == deadline) and now <= deadline then
-            return true
-        end
-
-        ready = available
-    until now >= deadline
-
-    LogDebug("[MoLib] WaitForPlayer: timed out waiting for the player")
-    return false
+--- Checks whether the player is loaded and idle outside combat and duties
+--- A queued duty does not count as busy
+--- @return boolean settled    true when travel has finished and nothing else is in progress
+function IsSettled()
+    return IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and not LifestreamIsBusy() and not IsDead() and not IsInCombat() and not IsBoundByDuty()
 end
 
 --------------------------------------------------------------------
 
 --- Returns the current player position from the most reliable SND Lua source
---- @return userdata|nil position    current player position, or nil if unavailable
+--- @return Vector3|nil position    current player position, or nil if unavailable
 function GetPlayerPosition()
     if Player and Player.Entity and Player.Entity.Position then
         return Player.Entity.Position
@@ -399,71 +406,6 @@ function IsOnJob(name, gearsetOnly)
     local isOn = (gearsetName ~= nil and string.lower(tostring(gearsetName)) == wanted) or (not gearsetOnly and jobName ~= nil and string.lower(tostring(jobName)) == wanted)
     LogDebug(string.format("[MoLib] IsOnJob: '%s' -> %s", tostring(name), tostring(isOn)))
     return isOn
-end
-
---------------------------------------------------------------------
-
---- Switches to the given gearset and waits until the gearset or job matches, or until a timeout is reached
---- Does nothing if the name is empty or the player is already on that gearset or job
---- @param name string?            [optional] gearset or job name, blank to keep the current job
---- @param timeout number?         [optional] total seconds for both player waits and the job change (default 10)
---- @param gearsetOnly boolean?    [optional] require a matching gearset name
---- @param onChange function?      [optional] handle a prompt immediately after sending the change command
---- @return boolean success        true for a blank request or a confirmed switch
---- @overload fun(): boolean
---- @overload fun(name: string): boolean
---- @overload fun(name: string, timeout: number): boolean
---- @overload fun(name: string, timeout: number, gearsetOnly: boolean): boolean
-function SwitchJob(name, timeout, gearsetOnly, onChange)
-    name    = tostring(name or ""):match("^%s*(.-)%s*$")
-    timeout = timeout or 10
-
-    if IsOnJob(name, gearsetOnly) then
-        return true
-    end
-
-    if name:find('[%c"]') or timeout <= 0 then
-        return false
-    end
-
-    local deadline = os.time() + timeout
-    if not WaitForPlayer(timeout) or os.time() >= deadline then
-        LogDebug(string.format("[MoLib] SwitchJob: timeout before switching to '%s'", name))
-        return false
-    end
-
-    if IsOnJob(name, gearsetOnly) then
-        return true
-    end
-
-    LogDebug(string.format("[MoLib] SwitchJob: switching to '%s' (timeout: %.0fs)", name, timeout))
-    Execute(string.format('/gs change "%s"', name))
-    if onChange then
-        onChange()
-    end
-
-    repeat
-        if os.time() >= deadline then
-            LogDebug(string.format("[MoLib] SwitchJob: timeout while switching to '%s'", name))
-            return false
-        end
-
-        Wait(0.5)
-    until IsOnJob(name, gearsetOnly)
-
-    local remaining = deadline - os.time()
-    if remaining <= 0 or not WaitForPlayer(remaining) or os.time() > deadline then
-        LogDebug(string.format("[MoLib] SwitchJob: timeout waiting for player after switching to '%s'", name))
-        return false
-    end
-
-    if not IsOnJob(name, gearsetOnly) then
-        LogDebug(string.format("[MoLib] SwitchJob: no longer on '%s' after waiting for player", name))
-        return false
-    end
-
-    LogDebug(string.format("[MoLib] SwitchJob: now on '%s'", name))
-    return true
 end
 
 --------------------------------------------------------------------
@@ -553,64 +495,11 @@ end
 
 --------------------------------------------------------------------
 
---- Equips the selected gearset and waits for the active set and job to match
---- @param gearset table         the selection returned by FindJobGearset
---- @param timeout number        maximum wait in seconds
---- @param onPrompt function?    [optional] handle a gear change prompt
---- @return boolean success      true if the selected gearset is active
---- @overload fun(gearset: table, timeout: number): boolean
-function EquipGearset(gearset, timeout, onPrompt)
-    if not gearset or not timeout or timeout <= 0 or not WaitForPlayer(timeout) then
-        return false
-    end
-
-    if IsGearsetActive(gearset) then
-        return true
-    end
-
-    local entry = gearset.entry
-    if not IsGearsetCurrent(gearset) or not entry.Equip then
-        return false
-    end
-
-    local deadline = os.time() + timeout
-    entry:Equip()
-    if onPrompt then
-        onPrompt()
-    end
-
-    while not IsGearsetActive(gearset) do
-        if os.time() >= deadline then
-            return false
-        end
-
-        Wait(0.5)
-    end
-
-    return true
-end
-
---------------------------------------------------------------------
-
---- Updates the active gearset with the currently equipped items
---- @param gearset table     the selection returned by FindJobGearset
---- @return boolean saved    true if the update was submitted for the intended active set
-function SaveGearset(gearset)
-    if not gearset or not gearset.entry or not gearset.entry.Update or not IsGearsetActive(gearset) then
-        return false
-    end
-
-    gearset.entry:Update()
-    return true
-end
-
---------------------------------------------------------------------
-
 --- Checks the current target by name and ID, requiring an exact name for an explicit shared ID
 --- @param targetName string?      [optional] exact target name unless prefix matching is enabled
 --- @param allowPrefix boolean?    [optional] accept a case-insensitive prefix (default false)
 --- @param entityId number?        [optional] require a matching ID, 0xE0000000 also requires an exact name
---- @param position userdata?      [optional] expected position for a shared static ID
+--- @param position Vector3?       [optional] expected position for a shared static ID
 --- @return boolean hasTarget      true if the target matches all supplied checks, false otherwise
 --- @overload fun(): boolean
 --- @overload fun(targetName: string): boolean
@@ -730,6 +619,254 @@ function CanTravel()
     return allowed
 end
 
+--------------------------------------------------------------------
+
+--- Switches to the given gearset and waits until the gearset or job matches, or until a timeout is reached
+--- Does nothing if the name is empty or the player is already on that gearset or job
+--- @param name string?            [optional] gearset or job name, blank to keep the current job
+--- @param timeout number?         [optional] total seconds for both player waits and the job change (default 10)
+--- @param gearsetOnly boolean?    [optional] require a matching gearset name
+--- @param onChange function?      [optional] handle a prompt immediately after sending the change command
+--- @return boolean success        true for a blank request or a confirmed switch
+--- @overload fun(): boolean
+--- @overload fun(name: string): boolean
+--- @overload fun(name: string, timeout: number): boolean
+--- @overload fun(name: string, timeout: number, gearsetOnly: boolean): boolean
+function SwitchJob(name, timeout, gearsetOnly, onChange)
+    name    = tostring(name or ""):match("^%s*(.-)%s*$")
+    timeout = timeout or 10
+
+    if IsOnJob(name, gearsetOnly) then
+        return true
+    end
+
+    if name:find('[%c"]') or timeout <= 0 then
+        return false
+    end
+
+    local deadline = os.time() + timeout
+    if not WaitForPlayer(timeout) or os.time() >= deadline then
+        LogDebug(string.format("[MoLib] SwitchJob: timeout before switching to '%s'", name))
+        return false
+    end
+
+    if IsOnJob(name, gearsetOnly) then
+        return true
+    end
+
+    LogDebug(string.format("[MoLib] SwitchJob: switching to '%s' (timeout: %.0fs)", name, timeout))
+    Execute(string.format('/gs change "%s"', name))
+    if onChange then
+        onChange()
+    end
+
+    repeat
+        if os.time() >= deadline then
+            LogDebug(string.format("[MoLib] SwitchJob: timeout while switching to '%s'", name))
+            return false
+        end
+
+        Wait(0.5)
+    until IsOnJob(name, gearsetOnly)
+
+    local remaining = deadline - os.time()
+    if remaining <= 0 or not WaitForPlayer(remaining) or os.time() > deadline then
+        LogDebug(string.format("[MoLib] SwitchJob: timeout waiting for player after switching to '%s'", name))
+        return false
+    end
+
+    if not IsOnJob(name, gearsetOnly) then
+        LogDebug(string.format("[MoLib] SwitchJob: no longer on '%s' after waiting for player", name))
+        return false
+    end
+
+    LogDebug(string.format("[MoLib] SwitchJob: now on '%s'", name))
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Equips the selected gearset and waits for the active set and job to match
+--- @param gearset table         the selection returned by FindJobGearset
+--- @param timeout number        maximum wait in seconds
+--- @param onPrompt function?    [optional] handle a gear change prompt
+--- @return boolean success      true if the selected gearset is active
+--- @overload fun(gearset: table, timeout: number): boolean
+function EquipGearset(gearset, timeout, onPrompt)
+    if not gearset or not timeout or timeout <= 0 or not WaitForPlayer(timeout) then
+        return false
+    end
+
+    if IsGearsetActive(gearset) then
+        return true
+    end
+
+    local entry = gearset.entry
+    if not IsGearsetCurrent(gearset) or not entry.Equip then
+        return false
+    end
+
+    local deadline = os.time() + timeout
+    entry:Equip()
+    if onPrompt then
+        onPrompt()
+    end
+
+    while not IsGearsetActive(gearset) do
+        if os.time() >= deadline then
+            return false
+        end
+
+        Wait(0.5)
+    end
+
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Updates the active gearset with the currently equipped items
+--- @param gearset table     the selection returned by FindJobGearset
+--- @return boolean saved    true if the update was submitted for the intended active set
+function SaveGearset(gearset)
+    if not gearset or not gearset.entry or not gearset.entry.Update or not IsGearsetActive(gearset) then
+        return false
+    end
+
+    gearset.entry:Update()
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Attempts to mount by name or uses Mount Roulette for a missing or empty name
+--- @param mountName string?    [optional] mount name without quotes or control characters
+--- @param timeout number?      [optional] seconds to wait (default 10), nonpositive values only check
+--- @return boolean mounted     true if mounted, false otherwise
+--- @overload fun(): boolean
+--- @overload fun(mountName: string): boolean
+function Mount(mountName, timeout)
+    if mountName ~= nil and mountName ~= "" and (type(mountName) ~= "string" or not mountName:find("%S") or mountName:find('[%c"]')) then
+        LogDebug("[MoLib] Mount: invalid mount name")
+        return false
+    end
+
+    local deadline = os.time() + (timeout or 10)
+    while not IsMounted() do
+        local remaining = deadline - os.time()
+        if remaining <= 0 then
+            LogDebug("[MoLib] Mount: timed out")
+            return false
+        end
+
+        if mountName and mountName ~= "" then
+            Execute(string.format('/mount "%s"', mountName))
+        else
+            ExecuteGeneralAction(CharacterAction.GeneralActions.mount)
+        end
+
+        WaitUntil(IsMounted, math.min(3, remaining), 0.1)
+    end
+
+    LogDebug("[MoLib] Mount: mounted")
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Dismounts and normally waits for player availability with recovery movement
+--- @param timeout number?          [optional] seconds to wait (default 10), nonpositive values fail immediately
+--- @param retryDelay number?       [optional] positive seconds between simple attempts without movement or availability checks (default nil for recovery)
+--- @param canContinue function?    [optional] guard before each simple attempt (default nil for no guard)
+--- @param context any?             [optional] argument passed to the guard (default nil)
+--- @return boolean success         true when unmounted and available or simply unmounted in retry mode, false on timeout or cancellation
+--- @overload fun(): boolean
+--- @overload fun(timeout: number): boolean
+--- @overload fun(timeout: number, retryDelay: number): boolean
+--- @overload fun(timeout: number, retryDelay: number, canContinue: function): boolean
+function Dismount(timeout, retryDelay, canContinue, context)
+    timeout = timeout or 10
+    if timeout <= 0 then
+        LogDebug("[MoLib] Dismount: no time available")
+        return false
+    end
+
+    local startTime = os.time()
+    local deadline  = startTime + timeout
+    if retryDelay and retryDelay > 0 then
+        while IsMounted() do
+            if os.time() >= deadline or (canContinue and not canContinue(context)) then
+                return false
+            end
+
+            ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
+            Wait(retryDelay)
+        end
+
+        return true
+    end
+
+    local nextMove = startTime + 6
+    while true do
+        local mounted = IsMounted()
+        if mounted == false and IsPlayerAvailable() then
+            return true
+        end
+
+        local remaining = deadline - os.time()
+        if remaining <= 0 then
+            break
+        end
+
+        if not mounted then
+            Wait(0.1)
+        elseif os.time() >= nextMove then
+            local position = GetPlayerPosition()
+            if position and position.X and position.Y and position.Z then
+                LogDebug("[MoLib] Dismount: moving slightly before retrying")
+                MoveTo(position.X + 1, position.Y, position.Z, 0.5, false, math.min(2, remaining))
+            end
+
+            nextMove = os.time() + 6
+        else
+            ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
+            Wait(math.min(1, remaining))
+        end
+    end
+
+    LogDebug("[MoLib] Dismount: timed out waiting to dismount or become available")
+    return false
+end
+
+--------------------------------------------------------------------
+
+--- Waits until the player is available
+--- @param timeout number?     [optional] seconds to wait (default 300), nonpositive values check once without waiting
+--- @return boolean success    true when available, false on timeout
+--- @overload fun(): boolean
+function WaitForPlayer(timeout)
+    timeout = timeout or 300
+    if timeout <= 0 then
+        return IsPlayerAvailable() == true
+    end
+
+    local deadline = os.time() + timeout
+    local ready    = false
+    repeat
+        Wait(0.1)
+        local now       = os.time()
+        local available = IsPlayerAvailable()
+        if available and (ready or now == deadline) and now <= deadline then
+            return true
+        end
+
+        ready = available
+    until now >= deadline
+
+    LogDebug("[MoLib] WaitForPlayer: timed out waiting for the player")
+    return false
+end
+
 --============================= IPC ==============================--
 
 --==============--
@@ -781,9 +918,9 @@ end
 
 --- Returns a Dalamud IPC subscriber for the call gate of any plugin
 --- The type list is the generic arguments of the gate in order: every argument type, then the return type
---- @param name string              the call gate name, e.g. DeDo.IsRunning
---- @param typeNames string[]       e.g. { bool } for a Func<bool>, { int, bool } for a Func<int, bool>
---- @return userdata? subscriber    the ICallGateSubscriber, or nil if it could not be built
+--- @param name string                         the call gate name, e.g. DeDo.IsRunning
+--- @param typeNames string[]                  e.g. { bool } for a Func<bool>, { int, bool } for a Func<int, bool>
+--- @return ICallGateSubscriber? subscriber    the ICallGateSubscriber, or nil if it could not be built
 function GetIpcSubscriber(name, typeNames)
     local key = name .. "|" .. table.concat(typeNames, ",")
     if IpcSubscribers[key] then
@@ -936,22 +1073,22 @@ end
 
 --------------------------------------------------------------------
 
---- Checks that Artisan and the crafting interface are idle
---- @return boolean idle    true when no craft, list or endurance mode is active
-function ArtisanIsIdle()
-    local idle = ArtisanGetEnduranceStatus() == false and not ArtisanIsListRunning() and not ArtisanIsListPaused() and not IsCrafting() and not IsAddonReady("Synthesis")
-    LogDebug(string.format("[MoLib] ArtisanIsIdle: %s", tostring(idle)))
-    return idle
-end
-
---------------------------------------------------------------------
-
 --- Retrieves the current endurance status from the Artisan system
 --- @return boolean status    true if endurance is enabled, false otherwise
 function ArtisanGetEnduranceStatus()
     local status = IPC.Artisan.GetEnduranceStatus()
     LogDebug(string.format("[MoLib] ArtisanGetEnduranceStatus: %s", tostring(status)))
     return status
+end
+
+--------------------------------------------------------------------
+
+--- Checks that Artisan and the crafting interface are idle
+--- @return boolean idle    true when no craft, list or endurance mode is active
+function ArtisanIsIdle()
+    local idle = ArtisanGetEnduranceStatus() == false and not ArtisanIsListRunning() and not ArtisanIsListPaused() and not IsCrafting() and not IsAddonReady("Synthesis")
+    LogDebug(string.format("[MoLib] ArtisanIsIdle: %s", tostring(idle)))
+    return idle
 end
 
 --------------------------------------------------------------------
@@ -1004,6 +1141,44 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks if AutoDuty is currently running
+--- @return boolean isRunning    true if AutoDuty is running, false otherwise
+function AutoDutyIsRunning()
+    local isRunning = IPC.AutoDuty.IsLooping() or false
+    LogDebug(string.format("[MoLib] AutoDutyIsRunning: %s", tostring(isRunning)))
+    return isRunning
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether AutoDuty is navigating
+--- @return boolean isNavigating    true if AutoDuty is navigating, false otherwise
+function AutoDutyIsNavigating()
+    local isNavigating = IPC.AutoDuty.IsNavigating() or false
+    LogDebug(string.format("[MoLib] AutoDutyIsNavigating: %s", tostring(isNavigating)))
+    return isNavigating
+end
+
+--------------------------------------------------------------------
+
+--- Checks if AutoDuty is currently stopped
+--- @return boolean isStopped    true if AutoDuty is stopped, false otherwise
+function AutoDutyIsStopped()
+    local isStopped = IPC.AutoDuty.IsStopped() or false
+    LogDebug(string.format("[MoLib] AutoDutyIsStopped: %s", tostring(isStopped)))
+    return isStopped
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether AutoDuty is fully idle: not running, not navigating and stopped
+--- @return boolean idle    true when AutoDuty is not running or navigating and reports stopped
+function AutoDutyIsIdle()
+    return not AutoDutyIsRunning() and not AutoDutyIsNavigating() and AutoDutyIsStopped()
+end
+
+--------------------------------------------------------------------
+
 --- Sets a configuration key-value pair for AutoDuty via IPC
 --- @param key string    the configuration key
 --- @param value any     the configuration value
@@ -1042,24 +1217,6 @@ end
 
 --------------------------------------------------------------------
 
---- Restores settings changed by the caller and retains failed restores
---- @param previous table      original values keyed by setting name
---- @return boolean success    true if every changed setting was restored
-function AutoDutyRestoreSettings(previous)
-    for key, value in pairs(previous) do
-        AutoDutySetConfig(key, value)
-        if AutoDutyGetConfig(key) == value then
-            previous[key] = nil
-        end
-    end
-
-    local success = next(previous) == nil
-    LogDebug(string.format("[MoLib] AutoDutyRestoreSettings: %s", tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
 --- Starts an AutoDuty run with the specified territory and parameters
 --- @param territoryType number    the territory ID to run
 --- @param loops number            the number of loops to run
@@ -1091,32 +1248,20 @@ end
 
 --------------------------------------------------------------------
 
---- Checks if AutoDuty is currently running
---- @return boolean isRunning    true if AutoDuty is running, false otherwise
-function AutoDutyIsRunning()
-    local isRunning = IPC.AutoDuty.IsLooping() or false
-    LogDebug(string.format("[MoLib] AutoDutyIsRunning: %s", tostring(isRunning)))
-    return isRunning
-end
+--- Restores settings changed by the caller and retains failed restores
+--- @param previous table      original values keyed by setting name
+--- @return boolean success    true if every changed setting was restored
+function AutoDutyRestoreSettings(previous)
+    for key, value in pairs(previous) do
+        AutoDutySetConfig(key, value)
+        if AutoDutyGetConfig(key) == value then
+            previous[key] = nil
+        end
+    end
 
---------------------------------------------------------------------
-
---- Checks whether AutoDuty is navigating
---- @return boolean isNavigating    true if AutoDuty is navigating, false otherwise
-function AutoDutyIsNavigating()
-    local isNavigating = IPC.AutoDuty.IsNavigating() or false
-    LogDebug(string.format("[MoLib] AutoDutyIsNavigating: %s", tostring(isNavigating)))
-    return isNavigating
-end
-
---------------------------------------------------------------------
-
---- Checks if AutoDuty is currently stopped
---- @return boolean isStopped    true if AutoDuty is stopped, false otherwise
-function AutoDutyIsStopped()
-    local isStopped = IPC.AutoDuty.IsStopped() or false
-    LogDebug(string.format("[MoLib] AutoDutyIsStopped: %s", tostring(isStopped)))
-    return isStopped
+    local success = next(previous) == nil
+    LogDebug(string.format("[MoLib] AutoDutyRestoreSettings: %s", tostring(success)))
+    return success
 end
 
 --------------------------------------------------------------------
@@ -1124,35 +1269,6 @@ end
 --================--
 --    AutoHook    --
 --================--
-
---- Sets the AutoHook plugin to use a specific preset
---- @param presetName string    the name of the preset to set
---- @return nil
-function SetAutoHookPreset(presetName)
-    LogDebug(string.format("[MoLib] SetAutoHookPreset: %s", tostring(presetName)))
-    IPC.AutoHook.SetPreset(presetName)
-end
-
---------------------------------------------------------------------
-
---- Creates and selects an anonymous AutoHook preset from an exported preset string
---- @param preset string    the exported AutoHook preset string
---- @return nil
-function SetAutoHookAnonymousPreset(preset)
-    LogDebug(string.format("[MoLib] SetAutoHookAnonymousPreset: selected %s", tostring(preset)))
-    IPC.AutoHook.CreateAndSelectAnonymousPreset(preset)
-end
-
---------------------------------------------------------------------
-
---- Deletes all anonymous AutoHook presets
---- @return nil
-function ClearAutoHookAnonymousPresets()
-    LogDebug("[MoLib] ClearAutoHookAnonymousPresets: cleared AutoHook anonymous presets")
-    IPC.AutoHook.DeleteAllAnonymousPresets()
-end
-
---------------------------------------------------------------------
 
 --- @class AutoHookFishingPresets
 --- @field DefaultPreset { PresetName: string }         default fishing preset
@@ -1278,6 +1394,26 @@ end
 
 --------------------------------------------------------------------
 
+--- Sets the AutoHook plugin to use a specific preset
+--- @param presetName string    the name of the preset to set
+--- @return nil
+function SetAutoHookPreset(presetName)
+    LogDebug(string.format("[MoLib] SetAutoHookPreset: %s", tostring(presetName)))
+    IPC.AutoHook.SetPreset(presetName)
+end
+
+--------------------------------------------------------------------
+
+--- Creates and selects an anonymous AutoHook preset from an exported preset string
+--- @param preset string    the exported AutoHook preset string
+--- @return nil
+function SetAutoHookAnonymousPreset(preset)
+    LogDebug(string.format("[MoLib] SetAutoHookAnonymousPreset: selected %s", tostring(preset)))
+    IPC.AutoHook.CreateAndSelectAnonymousPreset(preset)
+end
+
+--------------------------------------------------------------------
+
 --- Requests fishing through the AutoHook action gate
 --- @return boolean sent    true when sent, the caller must confirm fishing
 function AutoHookStartFishing()
@@ -1298,6 +1434,67 @@ end
 
 --------------------------------------------------------------------
 
+--- Disables AutoHook if enabled and records whether to restore it
+--- @param state table        caller state with a wasEnabled flag
+--- @param timeout number?    [optional] seconds to wait (default 30), nonpositive values check once
+--- @param poll number?       [optional] seconds between checks (default 0.2)
+--- @return nil
+--- @overload fun(state: table)
+--- @overload fun(state: table, timeout: number)
+function AutoHookDisable(state, timeout, poll)
+    if AutoHookIsEnabled() ~= true then
+        LogDebug("[MoLib] AutoHookDisable: not enabled -> skipped")
+        return
+    end
+
+    state.wasEnabled = true
+    SetAutoHookState(false)
+
+    local deadline = os.time() + (timeout or 30)
+    local delay    = poll and poll > 0 and poll or 0.2
+    while AutoHookIsEnabled() ~= false do
+        local remaining = deadline - os.time()
+        if remaining <= 0 then
+            LogDebug("[MoLib] AutoHookDisable: waiting for disabled state -> timed out")
+            return
+        end
+
+        Wait(math.min(delay, remaining))
+        if os.time() > deadline then
+            LogDebug("[MoLib] AutoHookDisable: waiting for disabled state -> timed out")
+            return
+        end
+    end
+
+    LogDebug("[MoLib] AutoHookDisable: disabled state -> confirmed")
+end
+
+--------------------------------------------------------------------
+
+--- Restores AutoHook if the caller disabled it
+--- @param state table    caller state with a wasEnabled flag
+--- @return nil
+function AutoHookRestore(state)
+    if state.wasEnabled then
+        state.wasEnabled = false
+        SetAutoHookState(true)
+        LogDebug("[MoLib] AutoHookRestore: enable request -> sent")
+    else
+        LogDebug("[MoLib] AutoHookRestore: restoration not needed -> skipped")
+    end
+end
+
+--------------------------------------------------------------------
+
+--- Deletes all anonymous AutoHook presets
+--- @return nil
+function ClearAutoHookAnonymousPresets()
+    LogDebug("[MoLib] ClearAutoHookAnonymousPresets: cleared AutoHook anonymous presets")
+    IPC.AutoHook.DeleteAllAnonymousPresets()
+end
+
+--------------------------------------------------------------------
+
 --====================--
 --    AutoRetainer    --
 --====================--
@@ -1308,6 +1505,16 @@ function ARIsBusy()
     local busy = IPC.AutoRetainer.IsBusy()
     LogDebug(string.format("[MoLib] ARIsBusy: %s", tostring(busy)))
     return busy
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether any retainers are waiting for processing on the current character
+--- @return boolean hasRetainers    true if any retainers are waiting, false otherwise
+function ARRetainersWaitingToBeProcessed()
+    local hasRetainers = IPC.AutoRetainer.AreAnyRetainersAvailableForCurrentChara()
+    LogDebug(string.format("[MoLib] ARRetainersWaitingToBeProcessed: retainers waiting to be processed: %s", tostring(hasRetainers)))
+    return hasRetainers
 end
 
 --------------------------------------------------------------------
@@ -1335,16 +1542,6 @@ end
 
 --------------------------------------------------------------------
 
---- Checks whether any retainers are waiting for processing on the current character
---- @return boolean hasRetainers    true if any retainers are waiting, false otherwise
-function ARRetainersWaitingToBeProcessed()
-    local hasRetainers = IPC.AutoRetainer.AreAnyRetainersAvailableForCurrentChara()
-    LogDebug(string.format("[MoLib] ARRetainersWaitingToBeProcessed: retainers waiting to be processed: %s", tostring(hasRetainers)))
-    return hasRetainers
-end
-
---------------------------------------------------------------------
-
 --===============--
 --    BossMod    --
 --===============--
@@ -1355,32 +1552,6 @@ function BossModIsAIEnabled()
     local enabled = CallIpc("BossMod.AI.IsEnabled", { "bool" })
     LogDebug(string.format("[MoLib] BossModIsAIEnabled: %s", tostring(enabled)))
     return enabled
-end
-
---------------------------------------------------------------------
-
---- Requests BossMod AI and waits for confirmation
---- @param enabled boolean     desired AI state
---- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check
---- @return boolean success    true when confirmed, false otherwise
---- @overload fun(enabled: boolean): boolean
-function BossModEnableAI(enabled, timeout)
-    local current = BossModIsAIEnabled()
-    if current == nil or type(enabled) ~= "boolean" then
-        return false
-    end
-
-    if current == enabled or (timeout or 3) <= 0 then
-        return current == enabled
-    end
-
-    if BossModAIConfig("Enabled", enabled) == nil and BossModIsAIEnabled() ~= enabled then
-        Execute(enabled and "/vbmai on" or "/vbmai off")
-    end
-
-    local success = WaitUntil(function() return BossModIsAIEnabled() == enabled end, timeout or 3, 0.1)
-    LogDebug(string.format("[MoLib] BossModEnableAI: %s -> %s", tostring(enabled), tostring(success)))
-    return success
 end
 
 --------------------------------------------------------------------
@@ -1421,6 +1592,42 @@ function BossModAIConfig(field, value)
 
     LogDebug(string.format("[MoLib] BossModAIConfig: %s unavailable", field))
     return nil
+end
+
+--------------------------------------------------------------------
+
+--- Reads the active BossMod rotation preset
+--- @return string|nil name    active preset name or nil if absent or unavailable
+function BossModGetPreset()
+    local name = CallIpc("BossMod.Presets.GetActive", { "string" })
+    LogDebug(string.format("[MoLib] BossModGetPreset: %s", tostring(name)))
+    return name
+end
+
+--------------------------------------------------------------------
+
+--- Requests BossMod AI and waits for confirmation
+--- @param enabled boolean     desired AI state
+--- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check
+--- @return boolean success    true when confirmed, false otherwise
+--- @overload fun(enabled: boolean): boolean
+function BossModEnableAI(enabled, timeout)
+    local current = BossModIsAIEnabled()
+    if current == nil or type(enabled) ~= "boolean" then
+        return false
+    end
+
+    if current == enabled or (timeout or 3) <= 0 then
+        return current == enabled
+    end
+
+    if BossModAIConfig("Enabled", enabled) == nil and BossModIsAIEnabled() ~= enabled then
+        Execute(enabled and "/vbmai on" or "/vbmai off")
+    end
+
+    local success = WaitUntil(function() return BossModIsAIEnabled() == enabled end, timeout or 3, 0.1)
+    LogDebug(string.format("[MoLib] BossModEnableAI: %s -> %s", tostring(enabled), tostring(success)))
+    return success
 end
 
 --------------------------------------------------------------------
@@ -1470,16 +1677,6 @@ end
 
 --------------------------------------------------------------------
 
---- Reads the active BossMod rotation preset
---- @return string|nil name    active preset name or nil if absent or unavailable
-function BossModGetPreset()
-    local name = CallIpc("BossMod.Presets.GetActive", { "string" })
-    LogDebug(string.format("[MoLib] BossModGetPreset: %s", tostring(name)))
-    return name
-end
-
---------------------------------------------------------------------
-
 --- Selects a BossMod rotation preset or clears the active preset
 --- @param name string?        [optional] preset name, nil clears the active preset
 --- @return boolean success    true when BossMod accepts the change, false otherwise
@@ -1517,6 +1714,42 @@ function BossModRebornIsAIEnabled()
     local enabled = behavior:GetValue(current) ~= nil
     LogDebug(string.format("[MoLib] BossModRebornIsAIEnabled: %s", tostring(enabled)))
     return enabled
+end
+
+--------------------------------------------------------------------
+
+--- Reads the maximum target distance for the current BossModReborn role
+--- @return number|nil distance    maximum distance in yalms or nil if unavailable
+--- @return string|nil role        role used for the reading or nil if unavailable
+function BossModRebornGetDistance()
+    local manager = GetLoadedPluginType("BossModReborn", "BossMod.AI.AIManager")
+    local enum    = luanet and luanet.import_type and luanet.import_type("System.Enum")
+    local flags   = enum and luanet.import_type("System.Reflection.BindingFlags")
+    local job     = Player.Job
+    if not manager or not enum or not flags or not job then
+        LogDebug("[MoLib] BossModRebornGetDistance: role or configuration unavailable")
+        return nil
+    end
+
+    local binding = enum.Parse(luanet.ctype(flags), "Static,NonPublic")
+    local field   = manager:GetField("_config", binding)
+    local config  = field and field:GetValue(nil)
+    local ranges  = config and config.DistanceThresholds
+    local role    = job.IsTank and "Tank" or job.IsHealer and "Healer" or job.IsMeleeDPS and "Melee" or "Ranged"
+    local range   = ranges and ranges[role]
+    local maximum = range and tonumber(range.Maximum)
+    LogDebug(string.format("[MoLib] BossModRebornGetDistance: %s -> %s", role, tostring(maximum)))
+    return maximum, role
+end
+
+--------------------------------------------------------------------
+
+--- Reads the current AI preset in BossModReborn
+--- @return string|nil name    selected preset name or nil if absent or unavailable
+function BossModRebornGetPreset()
+    local name = CallIpc("BossMod.AI.GetPreset", { "string" })
+    LogDebug(string.format("[MoLib] BossModRebornGetPreset: %s", tostring(name)))
+    return name
 end
 
 --------------------------------------------------------------------
@@ -1588,32 +1821,6 @@ end
 
 --------------------------------------------------------------------
 
---- Reads the maximum target distance for the current BossModReborn role
---- @return number|nil distance    maximum distance in yalms or nil if unavailable
---- @return string|nil role        role used for the reading or nil if unavailable
-function BossModRebornGetDistance()
-    local manager = GetLoadedPluginType("BossModReborn", "BossMod.AI.AIManager")
-    local enum    = luanet and luanet.import_type and luanet.import_type("System.Enum")
-    local flags   = enum and luanet.import_type("System.Reflection.BindingFlags")
-    local job     = Player.Job
-    if not manager or not enum or not flags or not job then
-        LogDebug("[MoLib] BossModRebornGetDistance: role or configuration unavailable")
-        return nil
-    end
-
-    local binding = enum.Parse(luanet.ctype(flags), "Static,NonPublic")
-    local field   = manager:GetField("_config", binding)
-    local config  = field and field:GetValue(nil)
-    local ranges  = config and config.DistanceThresholds
-    local role    = job.IsTank and "Tank" or job.IsHealer and "Healer" or job.IsMeleeDPS and "Melee" or "Ranged"
-    local range   = ranges and ranges[role]
-    local maximum = range and tonumber(range.Maximum)
-    LogDebug(string.format("[MoLib] BossModRebornGetDistance: %s -> %s", role, tostring(maximum)))
-    return maximum, role
-end
-
---------------------------------------------------------------------
-
 --- Changes the maximum target distance only for the expected BossModReborn role
 --- @param distance number     desired maximum in yalms
 --- @param role string?        [optional] expected role, defaults to the current role
@@ -1645,16 +1852,6 @@ end
 
 --------------------------------------------------------------------
 
---- Reads the current AI preset in BossModReborn
---- @return string|nil name    selected preset name or nil if absent or unavailable
-function BossModRebornGetPreset()
-    local name = CallIpc("BossMod.AI.GetPreset", { "string" })
-    LogDebug(string.format("[MoLib] BossModRebornGetPreset: %s", tostring(name)))
-    return name
-end
-
---------------------------------------------------------------------
-
 --- Requests a BossModReborn AI preset and checks the selection
 --- @param name string?        [optional] preset name, nil clears the active preset
 --- @return boolean success    true when the requested selection is active, false otherwise
@@ -1682,29 +1879,6 @@ end
 --    BoZo    --
 --============--
 
---- Waits until BoZo is loaded and its IPC is registered, e.g. after its collection was enabled
---- @param timeout number?     [optional] timeout in seconds (default 60)
---- @return boolean success    true if IPC was registered within the timeout, false if timed out
---- @overload fun(): boolean
-function WaitForBoZo(timeout)
-    return WaitForIpc("BoZo.IsRunning", { "bool" }, timeout)
-end
-
---------------------------------------------------------------------
-
---- Sets a configuration key-value pair for BoZo via IPC
---- @param key string          the configuration key, e.g. Rotation, DodgeAi
---- @param value any           the configuration value, e.g. BossModReborn
---- @return boolean success    true if BoZo accepted the value, false if it was refused or BoZo is running
-function BoZoConfig(key, value)
-    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
-    local success = CallIpc("BoZo.SetConfig", { "string", "string", "bool" }, key, text) == true
-    LogDebug(string.format("[MoLib] BoZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
 --- Gets a configuration value from BoZo via IPC
 --- @param key string       the configuration key
 --- @return string value    the configuration value, or an empty string for an unknown key
@@ -1712,26 +1886,6 @@ function BoZoGetConfig(key)
     local value = CallIpc("BoZo.GetConfig", { "string", "string" }, key) or ""
     LogDebug(string.format("[MoLib] BoZoGetConfig: %s = %s", tostring(key), value))
     return value
-end
-
---------------------------------------------------------------------
-
---- Starts a BoZo run
---- @return boolean success    true if the run started, false if refused (see BoZoStatus)
-function BoZoStart()
-    local success = CallIpc("BoZo.Start", { "bool" }) == true
-    LogDebug(string.format("[MoLib] BoZoStart: %s", tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
---- Stops the BoZo run
---- @return boolean success    true if a run was stopped, false if nothing was running
-function BoZoStop()
-    local success = CallIpc("BoZo.Stop", { "bool" }) == true
-    LogDebug(string.format("[MoLib] BoZoStop: %s", tostring(success)))
-    return success
 end
 
 --------------------------------------------------------------------
@@ -1786,32 +1940,52 @@ end
 
 --------------------------------------------------------------------
 
---============--
---    CaZo    --
---============--
-
---- Waits until CaZo is loaded and its IPC is registered, e.g. after its collection was enabled
---- @param timeout number?     [optional] timeout in seconds (default 60)
---- @return boolean success    true if IPC was registered within the timeout, false if timed out
---- @overload fun(): boolean
-function WaitForCaZo(timeout)
-    return WaitForIpc("CaZo.IsRunning", { "bool" }, timeout)
-end
-
---------------------------------------------------------------------
-
---- Sets a configuration key-value pair for CaZo via IPC
---- @param key string          the configuration key, e.g. Board, Runs, Team, CrucibleMode, Rotation, DodgeAi
---- @param value any           the configuration value, e.g. 1, Farming, Standard
---- @return boolean success    true if CaZo accepted the value, false if it was refused or CaZo is running
-function CaZoConfig(key, value)
+--- Sets a configuration key-value pair for BoZo via IPC
+--- @param key string          the configuration key, e.g. Rotation, DodgeAi
+--- @param value any           the configuration value, e.g. BossModReborn
+--- @return boolean success    true if BoZo accepted the value, false if it was refused or BoZo is running
+function BoZoConfig(key, value)
     local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
-    local success = CallIpc("CaZo.SetConfig", { "string", "string", "bool" }, key, text) == true
-    LogDebug(string.format("[MoLib] CaZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
+    local success = CallIpc("BoZo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] BoZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
     return success
 end
 
 --------------------------------------------------------------------
+
+--- Starts a BoZo run
+--- @return boolean success    true if the run started, false if refused (see BoZoStatus)
+function BoZoStart()
+    local success = CallIpc("BoZo.Start", { "bool" }) == true
+    LogDebug(string.format("[MoLib] BoZoStart: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Stops the BoZo run
+--- @return boolean success    true if a run was stopped, false if nothing was running
+function BoZoStop()
+    local success = CallIpc("BoZo.Stop", { "bool" }) == true
+    LogDebug(string.format("[MoLib] BoZoStop: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Waits until BoZo is loaded and its IPC is registered, e.g. after its collection was enabled
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if IPC was registered within the timeout, false if timed out
+--- @overload fun(): boolean
+function WaitForBoZo(timeout)
+    return WaitForIpc("BoZo.IsRunning", { "bool" }, timeout)
+end
+
+--------------------------------------------------------------------
+
+--============--
+--    CaZo    --
+--============--
 
 --- Gets a configuration value from CaZo via IPC
 --- @param key string       the configuration key
@@ -1820,26 +1994,6 @@ function CaZoGetConfig(key)
     local value = CallIpc("CaZo.GetConfig", { "string", "string" }, key) or ""
     LogDebug(string.format("[MoLib] CaZoGetConfig: %s = %s", tostring(key), value))
     return value
-end
-
---------------------------------------------------------------------
-
---- Starts a CaZo run of the configured number of boards
---- @return boolean success    true if the run started, false if refused (see CaZoStatus)
-function CaZoStart()
-    local success = CallIpc("CaZo.Start", { "bool" }) == true
-    LogDebug(string.format("[MoLib] CaZoStart: %s", tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
---- Stops the CaZo run
---- @return boolean success    true if a run was stopped, false if nothing was running
-function CaZoStop()
-    local success = CallIpc("CaZo.Stop", { "bool" }) == true
-    LogDebug(string.format("[MoLib] CaZoStop: %s", tostring(success)))
-    return success
 end
 
 --------------------------------------------------------------------
@@ -1915,32 +2069,52 @@ end
 
 --------------------------------------------------------------------
 
---============--
---    DeDo    --
---============--
-
---- Waits until DeDo is loaded and its IPC is registered, e.g. after its collection was enabled
---- @param timeout number?     [optional] timeout in seconds (default 60)
---- @return boolean success    true if IPC was registered within the timeout, false if timed out
---- @overload fun(): boolean
-function WaitForDeDo(timeout)
-    return WaitForIpc("DeDo.IsRunning", { "bool" }, timeout)
-end
-
---------------------------------------------------------------------
-
---- Sets a configuration key-value pair for DeDo via IPC
---- @param key string          the configuration key, e.g. Dungeon or PilgrimsTraverse.LastFloor
---- @param value any           the configuration value, e.g. PilgrimsTraverse, 70, AtStart, Once
---- @return boolean success    true if DeDo accepted the value, false if it was refused or DeDo is running
-function DeDoConfig(key, value)
+--- Sets a configuration key-value pair for CaZo via IPC
+--- @param key string          the configuration key, e.g. Board, Runs, Team, CrucibleMode, Rotation, DodgeAi
+--- @param value any           the configuration value, e.g. 1, Farming, Standard
+--- @return boolean success    true if CaZo accepted the value, false if it was refused or CaZo is running
+function CaZoConfig(key, value)
     local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
-    local success = CallIpc("DeDo.SetConfig", { "string", "string", "bool" }, key, text) == true
-    LogDebug(string.format("[MoLib] DeDoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
+    local success = CallIpc("CaZo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] CaZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
     return success
 end
 
 --------------------------------------------------------------------
+
+--- Starts a CaZo run of the configured number of boards
+--- @return boolean success    true if the run started, false if refused (see CaZoStatus)
+function CaZoStart()
+    local success = CallIpc("CaZo.Start", { "bool" }) == true
+    LogDebug(string.format("[MoLib] CaZoStart: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Stops the CaZo run
+--- @return boolean success    true if a run was stopped, false if nothing was running
+function CaZoStop()
+    local success = CallIpc("CaZo.Stop", { "bool" }) == true
+    LogDebug(string.format("[MoLib] CaZoStop: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Waits until CaZo is loaded and its IPC is registered, e.g. after its collection was enabled
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if IPC was registered within the timeout, false if timed out
+--- @overload fun(): boolean
+function WaitForCaZo(timeout)
+    return WaitForIpc("CaZo.IsRunning", { "bool" }, timeout)
+end
+
+--------------------------------------------------------------------
+
+--============--
+--    DeDo    --
+--============--
 
 --- Gets a configuration value from DeDo via IPC
 --- @param key string       the configuration key
@@ -1949,26 +2123,6 @@ function DeDoGetConfig(key)
     local value = CallIpc("DeDo.GetConfig", { "string", "string" }, key) or ""
     LogDebug(string.format("[MoLib] DeDoGetConfig: %s = %s", tostring(key), value))
     return value
-end
-
---------------------------------------------------------------------
-
---- Starts a DeDo run with the configured plan
---- @return boolean success    true if the run started, false if refused (see DeDoStopReason)
-function DeDoStart()
-    local success = CallIpc("DeDo.Start", { "bool" }) == true
-    LogDebug(string.format("[MoLib] DeDoStart: %s", tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
---- Stops the DeDo run
---- @return boolean success    true if a run was stopped, false if nothing was running
-function DeDoStop()
-    local success = CallIpc("DeDo.Stop", { "bool" }) == true
-    LogDebug(string.format("[MoLib] DeDoStop: %s", tostring(success)))
-    return success
 end
 
 --------------------------------------------------------------------
@@ -2019,6 +2173,49 @@ function DeDoCompleted()
     local completed = CallIpc("DeDo.Completed", { "bool" }) == true
     LogDebug(string.format("[MoLib] DeDoCompleted: %s", tostring(completed)))
     return completed
+end
+
+--------------------------------------------------------------------
+
+--- Sets a configuration key-value pair for DeDo via IPC
+--- @param key string          the configuration key, e.g. Dungeon or PilgrimsTraverse.LastFloor
+--- @param value any           the configuration value, e.g. PilgrimsTraverse, 70, AtStart, Once
+--- @return boolean success    true if DeDo accepted the value, false if it was refused or DeDo is running
+function DeDoConfig(key, value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
+    local success = CallIpc("DeDo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] DeDoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Starts a DeDo run with the configured plan
+--- @return boolean success    true if the run started, false if refused (see DeDoStopReason)
+function DeDoStart()
+    local success = CallIpc("DeDo.Start", { "bool" }) == true
+    LogDebug(string.format("[MoLib] DeDoStart: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Stops the DeDo run
+--- @return boolean success    true if a run was stopped, false if nothing was running
+function DeDoStop()
+    local success = CallIpc("DeDo.Stop", { "bool" }) == true
+    LogDebug(string.format("[MoLib] DeDoStop: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Waits until DeDo is loaded and its IPC is registered, e.g. after its collection was enabled
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if IPC was registered within the timeout, false if timed out
+--- @overload fun(): boolean
+function WaitForDeDo(timeout)
+    return WaitForIpc("DeDo.IsRunning", { "bool" }, timeout)
 end
 
 --------------------------------------------------------------------
@@ -2113,6 +2310,16 @@ end
 --    Lifestream    --
 --==================--
 
+--- Checks whether Lifestream is currently busy performing a teleport or other action
+--- @return boolean busy    true if Lifestream is busy, false otherwise
+function LifestreamIsBusy()
+    local busy = IPC.Lifestream.IsBusy()
+    LogDebug(string.format("[MoLib] LifestreamIsBusy: %s", tostring(busy)))
+    return busy
+end
+
+--------------------------------------------------------------------
+
 --- Executes a Lifestream command and waits for the plugin and player to become idle
 --- Chains an existing OnCleanup to cancel the submitted trip while waiting
 --- @param command string      the Lifestream command to execute
@@ -2158,15 +2365,6 @@ end
 
 --------------------------------------------------------------------
 
---- Cancels the current Lifestream operation
---- @return nil
-function LifestreamAbort()
-    LogDebug("[MoLib] LifestreamAbort: cancelling the current operation")
-    IPC.Lifestream.Abort()
-end
-
---------------------------------------------------------------------
-
 --- Executes a Lifestream Aethernet teleport and waits for completion
 --- @param destination string    the Aethernet destination
 --- @param timeout number?       [optional] timeout in seconds (default 300)
@@ -2193,12 +2391,11 @@ end
 
 --------------------------------------------------------------------
 
---- Checks whether Lifestream is currently busy performing a teleport or other action
---- @return boolean busy    true if Lifestream is busy, false otherwise
-function LifestreamIsBusy()
-    local busy = IPC.Lifestream.IsBusy()
-    LogDebug(string.format("[MoLib] LifestreamIsBusy: %s", tostring(busy)))
-    return busy
+--- Cancels the current Lifestream operation
+--- @return nil
+function LifestreamAbort()
+    LogDebug("[MoLib] LifestreamAbort: cancelling the current operation")
+    IPC.Lifestream.Abort()
 end
 
 --------------------------------------------------------------------
@@ -2236,29 +2433,6 @@ end
 --    PvPo    --
 --============--
 
---- Waits for the PvPo build with timeout support
---- @param timeout number?     [optional] timeout in seconds (default 60)
---- @return boolean success    true if the IPC was registered in time
---- @overload fun(): boolean
-function WaitForPvPo(timeout)
-    return WaitForIpc("PvPo.TryTimeout", { "int", "bool" }, timeout)
-end
-
---------------------------------------------------------------------
-
---- Sets a configuration key-value pair for PvPo via IPC
---- @param key string          the configuration key, e.g. Rotation, DodgeAi
---- @param value any           the configuration value, e.g. BossModReborn
---- @return boolean success    true if PvPo accepted the value, false if it was refused or PvPo is running
-function PvPoConfig(key, value)
-    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
-    local success = CallIpc("PvPo.SetConfig", { "string", "string", "bool" }, key, text) == true
-    LogDebug(string.format("[MoLib] PvPoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
 --- Gets a configuration value from PvPo via IPC
 --- @param key string       the configuration key
 --- @return string value    the configuration value, or an empty string for an unknown key
@@ -2266,39 +2440,6 @@ function PvPoGetConfig(key)
     local value = CallIpc("PvPo.GetConfig", { "string", "string" }, key) or ""
     LogDebug(string.format("[MoLib] PvPoGetConfig: %s = %s", tostring(key), value))
     return value
-end
-
---------------------------------------------------------------------
-
---- Enables continuous play using saved PvPo settings
---- @return boolean started    false if already active, unavailable or at the manual match limit
-function PvPoStart()
-    return CallIpc("PvPo.Start", { "bool" }) == true
-end
-
---------------------------------------------------------------------
-
---- Stops either continuous play or a scripted run
---- @return boolean stopped    true if PvPo stopped, false if idle or unavailable
-function PvPoStop()
-    return CallIpc("PvPo.Stop", { "bool" }) == true
-end
-
---------------------------------------------------------------------
-
---- Starts a batch of Casual Crystalline Conflict matches
---- @param matches number      number of matches to play
---- @return boolean started    true if PvPo accepted the run
-function PvPoStartMatches(matches)
-    return CallIpc("PvPo.StartMatches", { "int", "bool" }, matches) == true
-end
-
---------------------------------------------------------------------
-
---- Stops only the current scripted PvPo run
---- @return boolean stopped    true if PvPo accepted the stop
-function PvPoStopMatches()
-    return CallIpc("PvPo.StopMatches", { "bool" }) == true
 end
 
 --------------------------------------------------------------------
@@ -2359,6 +2500,52 @@ end
 
 --------------------------------------------------------------------
 
+--- Sets a configuration key-value pair for PvPo via IPC
+--- @param key string          the configuration key, e.g. Rotation, DodgeAi
+--- @param value any           the configuration value, e.g. BossModReborn
+--- @return boolean success    true if PvPo accepted the value, false if it was refused or PvPo is running
+function PvPoConfig(key, value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
+    local success = CallIpc("PvPo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] PvPoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Enables continuous play using saved PvPo settings
+--- @return boolean started    false if already active, unavailable or at the manual match limit
+function PvPoStart()
+    return CallIpc("PvPo.Start", { "bool" }) == true
+end
+
+--------------------------------------------------------------------
+
+--- Stops either continuous play or a scripted run
+--- @return boolean stopped    true if PvPo stopped, false if idle or unavailable
+function PvPoStop()
+    return CallIpc("PvPo.Stop", { "bool" }) == true
+end
+
+--------------------------------------------------------------------
+
+--- Starts a batch of Casual Crystalline Conflict matches
+--- @param matches number      number of matches to play
+--- @return boolean started    true if PvPo accepted the run
+function PvPoStartMatches(matches)
+    return CallIpc("PvPo.StartMatches", { "int", "bool" }, matches) == true
+end
+
+--------------------------------------------------------------------
+
+--- Stops only the current scripted PvPo run
+--- @return boolean stopped    true if PvPo accepted the stop
+function PvPoStopMatches()
+    return CallIpc("PvPo.StopMatches", { "bool" }) == true
+end
+
+--------------------------------------------------------------------
+
 --- Asks PvPo to stop if progress is unchanged and no match is starting
 --- @param remaining number    last observed number of matches left
 --- @return boolean stopped    true if PvPo stopped the run
@@ -2368,9 +2555,50 @@ end
 
 --------------------------------------------------------------------
 
+--- Waits for the PvPo build with timeout support
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if the IPC was registered in time
+--- @overload fun(): boolean
+function WaitForPvPo(timeout)
+    return WaitForIpc("PvPo.TryTimeout", { "int", "bool" }, timeout)
+end
+
+--------------------------------------------------------------------
+
 --====================--
 --    Questionable    --
 --====================--
+
+--- Checks whether the Questionable plugin is currently running
+--- @return boolean running    true if Questionable is running, false otherwise
+function QuestionableIsRunning()
+    local running = IPC.Questionable.IsRunning()
+    LogDebug(string.format("[MoLib] QuestionableIsRunning: %s", tostring(running)))
+    return running
+end
+
+--------------------------------------------------------------------
+
+--- Retrieves the current quest ID from Questionable
+--- @return string questId    the current quest ID
+function QuestionableGetCurrentQuestId()
+    local questId = IPC.Questionable.GetCurrentQuestId()
+    LogDebug(string.format("[MoLib] QuestionableGetCurrentQuestId: %s", tostring(questId)))
+    return questId
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether a specific quest is locked in Questionable
+--- @param questId string       the ID of the quest to check
+--- @return boolean isLocked    true if the quest is locked, false otherwise
+function QuestionableIsQuestLocked(questId)
+    local isLocked = IPC.Questionable.IsQuestLocked(questId)
+    LogDebug(string.format("[MoLib] QuestionableIsQuestLocked: questId = %s, locked = %s", tostring(questId), tostring(isLocked)))
+    return isLocked
+end
+
+--------------------------------------------------------------------
 
 --- Starts a single quest without changing the priority list
 --- @param questId number    quest row ID
@@ -2400,26 +2628,6 @@ end
 
 --------------------------------------------------------------------
 
---- Checks whether the Questionable plugin is currently running
---- @return boolean running    true if Questionable is running, false otherwise
-function QuestionableIsRunning()
-    local running = IPC.Questionable.IsRunning()
-    LogDebug(string.format("[MoLib] QuestionableIsRunning: %s", tostring(running)))
-    return running
-end
-
---------------------------------------------------------------------
-
---- Retrieves the current quest ID from Questionable
---- @return string questId    the current quest ID
-function QuestionableGetCurrentQuestId()
-    local questId = IPC.Questionable.GetCurrentQuestId()
-    LogDebug(string.format("[MoLib] QuestionableGetCurrentQuestId: %s", tostring(questId)))
-    return questId
-end
-
---------------------------------------------------------------------
-
 --- Adds a quest to the priority list in Questionable
 --- @param questId string      the quest ID to prioritize
 --- @return boolean success    true if the quest was added, false otherwise
@@ -2441,17 +2649,6 @@ end
 
 --------------------------------------------------------------------
 
---- Checks whether a specific quest is locked in Questionable
---- @param questId string       the ID of the quest to check
---- @return boolean isLocked    true if the quest is locked, false otherwise
-function QuestionableIsQuestLocked(questId)
-    local isLocked = IPC.Questionable.IsQuestLocked(questId)
-    LogDebug(string.format("[MoLib] QuestionableIsQuestLocked: questId = %s, locked = %s", tostring(questId), tostring(isLocked)))
-    return isLocked
-end
-
---------------------------------------------------------------------
-
 --======================--
 --    RotationSolver    --
 --======================--
@@ -2462,6 +2659,24 @@ function RotationSolverIsActive()
     local active = CallIpc("RotationSolverReborn.AutorotationActive", { "bool" })
     LogDebug(string.format("[MoLib] RotationSolverIsActive: %s", tostring(active)))
     return active
+end
+
+--------------------------------------------------------------------
+
+--- Reads the current RotationSolver area targeting mode
+--- @return string|nil mode    Off, Cleave or Full, or nil if unavailable
+function RotationSolverGetAoE()
+    local service  = GetLoadedPluginType("RotationSolver", "RotationSolver.Engine.Service")
+    local property = service and service:GetProperty("Config")
+    local config   = property and property:GetValue(nil)
+    local mode     = config and ToCleanString(config.AoEType)
+    if mode ~= "Off" and mode ~= "Cleave" and mode ~= "Full" then
+        LogDebug("[MoLib] RotationSolverGetAoE: live mode unavailable")
+        return nil
+    end
+
+    LogDebug(string.format("[MoLib] RotationSolverGetAoE: %s", mode))
+    return mode
 end
 
 --------------------------------------------------------------------
@@ -2531,24 +2746,6 @@ end
 
 --------------------------------------------------------------------
 
---- Reads the current RotationSolver area targeting mode
---- @return string|nil mode    Off, Cleave or Full, or nil if unavailable
-function RotationSolverGetAoE()
-    local service  = GetLoadedPluginType("RotationSolver", "RotationSolver.Engine.Service")
-    local property = service and service:GetProperty("Config")
-    local config   = property and property:GetValue(nil)
-    local mode     = config and ToCleanString(config.AoEType)
-    if mode ~= "Off" and mode ~= "Cleave" and mode ~= "Full" then
-        LogDebug("[MoLib] RotationSolverGetAoE: live mode unavailable")
-        return nil
-    end
-
-    LogDebug(string.format("[MoLib] RotationSolverGetAoE: %s", mode))
-    return mode
-end
-
---------------------------------------------------------------------
-
 --- Sets the RotationSolver area mode and verifies the live configuration
 --- @param mode string         Off, Cleave or Full
 --- @param timeout number?     [optional] seconds to wait (default 3), nonpositive values only check
@@ -2593,6 +2790,38 @@ function SaucyIsTriadEnabled()
 
     local enabled = field:GetValue(nil)
     LogDebug(string.format("[MoLib] SaucyIsTriadEnabled: %s", tostring(enabled)))
+    return enabled
+end
+
+--------------------------------------------------------------------
+
+--- Reads the saved module selection in Saucy
+--- @param moduleName string       exact module name
+--- @return boolean|nil enabled    true if selected, false if absent, nil if unreadable
+function SaucyModuleIsEnabled(moduleName)
+    local directory = Svc.PluginInterface.ConfigDirectory
+    if not directory or not directory.Parent or not io or not io.open then
+        LogDebug("[MoLib] SaucyModuleIsEnabled: configuration directory or file access unavailable -> nil")
+        return nil
+    end
+
+    local file = io.open(tostring(directory.Parent.FullName) .. "/Saucy/DefaultConfig.json", "r")
+    if not file then
+        LogDebug("[MoLib] SaucyModuleIsEnabled: configuration file unavailable -> nil")
+        return nil
+    end
+
+    local config = file:read("*a")
+    file:close()
+
+    local modules = config and config:match('"EnabledModules"%s*:%s*(%b[])')
+    if not modules then
+        LogDebug("[MoLib] SaucyModuleIsEnabled: module list unreadable -> nil")
+        return nil
+    end
+
+    local enabled = modules:find(string.format('"%s"', moduleName), 1, true) ~= nil
+    LogDebug(string.format("[MoLib] SaucyModuleIsEnabled: %s -> %s", moduleName, tostring(enabled)))
     return enabled
 end
 
@@ -2706,29 +2935,6 @@ end
 --    ToZo    --
 --============--
 
---- Waits until ToZo is loaded and its IPC is registered, e.g. after its collection was enabled
---- @param timeout number?     [optional] timeout in seconds (default 60)
---- @return boolean success    true if IPC was registered within the timeout, false if timed out
---- @overload fun(): boolean
-function WaitForToZo(timeout)
-    return WaitForIpc("ToZo.IsRunning", { "bool" }, timeout)
-end
-
---------------------------------------------------------------------
-
---- Sets a configuration key-value pair for ToZo via IPC
---- @param key string          the configuration key, e.g. Rotation, DodgeAi
---- @param value any           the configuration value, e.g. BossModReborn
---- @return boolean success    true if ToZo accepted the value, false if it was refused or ToZo is running
-function ToZoConfig(key, value)
-    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
-    local success = CallIpc("ToZo.SetConfig", { "string", "string", "bool" }, key, text) == true
-    LogDebug(string.format("[MoLib] ToZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
 --- Gets a configuration value from ToZo via IPC
 --- @param key string       the configuration key
 --- @return string value    the configuration value, or an empty string for an unknown key
@@ -2736,26 +2942,6 @@ function ToZoGetConfig(key)
     local value = CallIpc("ToZo.GetConfig", { "string", "string" }, key) or ""
     LogDebug(string.format("[MoLib] ToZoGetConfig: %s = %s", tostring(key), value))
     return value
-end
-
---------------------------------------------------------------------
-
---- Starts a ToZo run
---- @return boolean success    true if the run started, false if refused (see ToZoStatus)
-function ToZoStart()
-    local success = CallIpc("ToZo.Start", { "bool" }) == true
-    LogDebug(string.format("[MoLib] ToZoStart: %s", tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
---- Stops the ToZo run
---- @return boolean success    true if a run, pending restart or discard pass was stopped
-function ToZoStop()
-    local success = CallIpc("ToZo.Stop", { "bool" }) == true
-    LogDebug(string.format("[MoLib] ToZoStop: %s", tostring(success)))
-    return success
 end
 
 --------------------------------------------------------------------
@@ -2806,6 +2992,49 @@ function ToZoCompleted()
     local completed = CallIpc("ToZo.Completed", { "bool" }) == true
     LogDebug(string.format("[MoLib] ToZoCompleted: %s", tostring(completed)))
     return completed
+end
+
+--------------------------------------------------------------------
+
+--- Sets a configuration key-value pair for ToZo via IPC
+--- @param key string          the configuration key, e.g. Rotation, DodgeAi
+--- @param value any           the configuration value, e.g. BossModReborn
+--- @return boolean success    true if ToZo accepted the value, false if it was refused or ToZo is running
+function ToZoConfig(key, value)
+    local text    = (math.type(value) == "float" and value == math.floor(value)) and string.format("%d", value) or ToCleanString(value)
+    local success = CallIpc("ToZo.SetConfig", { "string", "string", "bool" }, key, text) == true
+    LogDebug(string.format("[MoLib] ToZoConfig: %s = %s -> %s", tostring(key), text, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Starts a ToZo run
+--- @return boolean success    true if the run started, false if refused (see ToZoStatus)
+function ToZoStart()
+    local success = CallIpc("ToZo.Start", { "bool" }) == true
+    LogDebug(string.format("[MoLib] ToZoStart: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Stops the ToZo run
+--- @return boolean success    true if a run, pending restart or discard pass was stopped
+function ToZoStop()
+    local success = CallIpc("ToZo.Stop", { "bool" }) == true
+    LogDebug(string.format("[MoLib] ToZoStop: %s", tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Waits until ToZo is loaded and its IPC is registered, e.g. after its collection was enabled
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if IPC was registered within the timeout, false if timed out
+--- @overload fun(): boolean
+function WaitForToZo(timeout)
+    return WaitForIpc("ToZo.IsRunning", { "bool" }, timeout)
 end
 
 --------------------------------------------------------------------
@@ -2914,6 +3143,63 @@ end
 
 --------------------------------------------------------------------
 
+--- Checks whether navigation and pathfinding are idle
+--- @return boolean idle    true when neither operation reports activity
+function PathIsIdle()
+    return not PathIsRunning() and not PathfindInProgress()
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether the navigation mesh is ready without waiting
+--- @return boolean ready    true when vnavmesh can accept paths, false otherwise
+function VnavmeshIsReady()
+    local ready = IPC.vnavmesh.IsReady() == true
+    LogDebug(string.format("[MoLib] VnavmeshIsReady: %s", tostring(ready)))
+    return ready
+end
+
+--------------------------------------------------------------------
+
+--- Queries the nearest point on the navigation mesh floor
+--- Supports overloads for either a Vector3 position or x/y/z coordinates
+--- @param positionOrX userdata|number    either a Vector3 position or the X coordinate
+--- @param y number|boolean               Y coordinate if positionOrX is number, or allowUnlandable if positionOrX is Vector3
+--- @param z number                       Z coordinate if positionOrX is number, or halfExtentXZ if positionOrX is Vector3
+--- @param allowUnlandable boolean?       [optional] whether to allow unlandable positions
+--- @param halfExtentXZ number?           [optional] horizontal search radius
+--- @return Vector3 result                the nearest point on the navmesh floor
+--- @overload fun(position: userdata): Vector3
+--- @overload fun(position: userdata, allowUnlandable: boolean): Vector3
+--- @overload fun(position: userdata, allowUnlandable: boolean, halfExtentXZ: number): Vector3
+--- @overload fun(x: number, y: number, z: number): Vector3
+--- @overload fun(x: number, y: number, z: number, allowUnlandable: boolean): Vector3
+function QueryMeshPointOnFloor(positionOrX, y, z, allowUnlandable, halfExtentXZ)
+    local position
+    local allowUnlandableBool = false
+    local halfExtentSafe      = 0
+
+    if type(positionOrX) == "userdata" then
+        position            = positionOrX
+        allowUnlandableBool = (type(y) == "boolean") and y or false
+        halfExtentSafe      = (type(z) == "number") and math.floor(z) or 0
+    else
+        local xNum          = positionOrX
+        local yNum          = (type(y) == "number") and y or 0
+        local zNum          = (type(z) == "number") and z or 0
+        position            = Vector3(xNum, yNum, zNum)
+        allowUnlandableBool = (allowUnlandable == true)
+        halfExtentSafe      = (type(halfExtentXZ) == "number") and math.floor(halfExtentXZ) or 0
+    end
+
+    LogDebug(string.format("[MoLib] QueryMeshPointOnFloor: called with position: %s, allowUnlandable: %s, halfExtentXZ: %d", tostring(position), tostring(allowUnlandableBool), halfExtentSafe))
+    local result = IPC.vnavmesh.PointOnFloor(position, allowUnlandableBool, halfExtentSafe)
+    LogDebug(string.format("[MoLib] QueryMeshPointOnFloor: result = %s", tostring(result)))
+    return result
+end
+
+--------------------------------------------------------------------
+
 --- Initiates pathfinding and movement to the specified 3D coordinates using vnavmesh
 --- @param x number         X coordinate
 --- @param y number         Y coordinate
@@ -2926,16 +3212,6 @@ function PathfindAndMoveTo(x, y, z, fly)
     local destination = Vector3(x, y, z)
     LogDebug(string.format("[MoLib] PathfindAndMoveTo: destination = %s, Fly = %s", tostring(destination), tostring(fly)))
     return IPC.vnavmesh.PathfindAndMoveTo(destination, fly) == true
-end
-
---------------------------------------------------------------------
-
---- Checks whether the navigation mesh is ready without waiting
---- @return boolean ready    true when vnavmesh can accept paths, false otherwise
-function VnavmeshIsReady()
-    local ready = IPC.vnavmesh.IsReady() == true
-    LogDebug(string.format("[MoLib] VnavmeshIsReady: %s", tostring(ready)))
-    return ready
 end
 
 --------------------------------------------------------------------
@@ -2998,54 +3274,6 @@ end
 
 --------------------------------------------------------------------
 
---- Waits until the navigation mesh is ready
---- @param timeout number?     [optional] seconds to wait (default 300), nonpositive values check once without waiting
---- @return boolean success    true when ready, false on timeout
---- @overload fun(): boolean
-function WaitForNavMesh(timeout)
-    local deadline = os.time() + math.max(0, timeout or 300)
-    while os.time() <= deadline do
-        if IPC.vnavmesh.IsReady() then
-            return true
-        end
-
-        if os.time() >= deadline then
-            break
-        end
-
-        Wait(0.1)
-    end
-
-    LogDebug("[MoLib] WaitForNavMesh: timed out waiting for the navigation mesh")
-    return false
-end
-
---------------------------------------------------------------------
-
---- Waits for the Navmesh pathing process to complete
---- @param timeout number?     [optional] timeout in seconds (default 300)
---- @return boolean success    true if pathing completed before timeout, false if timed out
---- @overload fun(): boolean
-function WaitForPathRunning(timeout)
-    timeout = timeout or 300
-    LogDebug(string.format("[MoLib] WaitForPathRunning: waiting for navmesh pathing to complete"))
-
-    local startTime = os.time()
-    while IPC.vnavmesh.PathfindInProgress() or IPC.vnavmesh.IsRunning() do
-        if (os.time() - startTime) >= timeout then
-            LogDebug(string.format("[MoLib] WaitForPathRunning: timeout reached waiting for pathing to complete"))
-            return false
-        end
-
-        Wait(0.1)
-    end
-
-    LogDebug(string.format("[MoLib] WaitForPathRunning: pathing complete"))
-    return true
-end
-
---------------------------------------------------------------------
-
 --- Stops the current vnavmesh pathfinding movement, if any is active
 --- @return nil
 function PathStop()
@@ -3055,41 +3283,71 @@ end
 
 --------------------------------------------------------------------
 
---- Queries the nearest point on the navigation mesh floor
---- Supports overloads for either a Vector3 position or x/y/z coordinates
---- @param positionOrX userdata|number    either a Vector3 position or the X coordinate
---- @param y number|boolean               Y coordinate if positionOrX is number, or allowUnlandable if positionOrX is Vector3
---- @param z number                       Z coordinate if positionOrX is number, or halfExtentXZ if positionOrX is Vector3
---- @param allowUnlandable boolean?       [optional] whether to allow unlandable positions
---- @param halfExtentXZ number?           [optional] horizontal search radius
---- @return Vector3 result                the nearest point on the navmesh floor
---- @overload fun(position: userdata): Vector3
---- @overload fun(position: userdata, allowUnlandable: boolean): Vector3
---- @overload fun(position: userdata, allowUnlandable: boolean, halfExtentXZ: number): Vector3
---- @overload fun(x: number, y: number, z: number): Vector3
---- @overload fun(x: number, y: number, z: number, allowUnlandable: boolean): Vector3
-function QueryMeshPointOnFloor(positionOrX, y, z, allowUnlandable, halfExtentXZ)
-    local position
-    local allowUnlandableBool = false
-    local halfExtentSafe      = 0
+--- Stops navigation started by the caller
+--- @param started boolean    whether the caller started navigation
+--- @param force boolean?     [optional] stop even when idle (default false)
+--- @return nil
+--- @overload fun(started: boolean)
+function PathStopIfStarted(started, force)
+    if started and (force or not PathIsIdle()) then
+        PathStop()
+        LogDebug("[MoLib] PathStopIfStarted: stop request -> sent")
+    end
+end
 
-    if type(positionOrX) == "userdata" then
-        position            = positionOrX
-        allowUnlandableBool = (type(y) == "boolean") and y or false
-        halfExtentSafe      = (type(z) == "number") and math.floor(z) or 0
-    else
-        local xNum          = positionOrX
-        local yNum          = (type(y) == "number") and y or 0
-        local zNum          = (type(z) == "number") and z or 0
-        position            = Vector3(xNum, yNum, zNum)
-        allowUnlandableBool = (allowUnlandable == true)
-        halfExtentSafe      = (type(halfExtentXZ) == "number") and math.floor(halfExtentXZ) or 0
+--------------------------------------------------------------------
+
+--- Waits until the navigation mesh is ready
+--- @param timeout number?     [optional] seconds to wait (default 300), nonpositive values check once
+--- @param poll number?        [optional] seconds between checks (default 0.1)
+--- @return boolean success    true when ready, false on timeout
+--- @overload fun(): boolean
+--- @overload fun(timeout: number): boolean
+function WaitForNavMesh(timeout, poll)
+    local deadline = os.time() + math.max(0, timeout or 300)
+    poll           = poll and poll > 0 and poll or 0.1
+    while os.time() <= deadline do
+        if IPC.vnavmesh.IsReady() then
+            return true
+        end
+
+        if os.time() >= deadline then
+            break
+        end
+
+        Wait(poll)
     end
 
-    LogDebug(string.format("[MoLib] QueryMeshPointOnFloor: called with position: %s, allowUnlandable: %s, halfExtentXZ: %d", tostring(position), tostring(allowUnlandableBool), halfExtentSafe))
-    local result = IPC.vnavmesh.PointOnFloor(position, allowUnlandableBool, halfExtentSafe)
-    LogDebug(string.format("[MoLib] QueryMeshPointOnFloor: result = %s", tostring(result)))
-    return result
+    LogDebug("[MoLib] WaitForNavMesh: timed out waiting for the navigation mesh")
+    return false
+end
+
+--------------------------------------------------------------------
+
+--- Waits until pathfinding and movement stop
+--- @param timeout number?     [optional] seconds to wait (default 300), nonpositive values check once
+--- @param poll number?        [optional] seconds between checks (default 0.1)
+--- @param idle function?      [optional] idle predicate (default PathIsIdle)
+--- @return boolean success    true when idle, false on timeout
+--- @overload fun(): boolean
+--- @overload fun(timeout: number): boolean
+--- @overload fun(timeout: number, poll: number): boolean
+function WaitForPathRunning(timeout, poll, idle)
+    LogDebug("[MoLib] WaitForPathRunning: waiting for navmesh pathing to complete")
+    local deadline = os.time() + (timeout or 300)
+    poll           = poll and poll > 0 and poll or 0.1
+    idle           = idle or PathIsIdle
+    while not idle() do
+        if os.time() >= deadline then
+            LogDebug("[MoLib] WaitForPathRunning: timeout reached waiting for pathing to complete")
+            return false
+        end
+
+        Wait(poll)
+    end
+
+    LogDebug("[MoLib] WaitForPathRunning: pathing complete")
+    return true
 end
 
 --------------------------------------------------------------------
@@ -3369,6 +3627,130 @@ end
 --    Move    --
 --============--
 
+--- Calculates the 3D distance between two Vector3 positions
+--- @param pos1 Vector3        the first position
+--- @param pos2 Vector3        the second position
+--- @return number distance    the distance between the two points, or math.huge if either position is nil
+function GetDistance(pos1, pos2)
+    if not pos1 or not pos2 then
+        LogDebug("[MoLib] GetDistance: one or both positions are nil, returning math.huge")
+        return math.huge
+    end
+
+    local dx       = pos1.X - pos2.X
+    local dy       = pos1.Y - pos2.Y
+    local dz       = pos1.Z - pos2.Z
+    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+    LogDebug(string.format("[MoLib] GetDistance: pos1: (%.2f, %.2f, %.2f), pos2: (%.2f, %.2f, %.2f), distance: %.2f", pos1.X, pos1.Y, pos1.Z, pos2.X, pos2.Y, pos2.Z, distance))
+    return distance
+end
+
+--------------------------------------------------------------------
+
+--- Calculates the 3D Euclidean distance between two coordinate points
+--- @param px1 number          X coordinate of the first point
+--- @param py1 number          Y coordinate of the first point
+--- @param pz1 number          Z coordinate of the first point
+--- @param px2 number          X coordinate of the second point
+--- @param py2 number          Y coordinate of the second point
+--- @param pz2 number          Z coordinate of the second point
+--- @return number distance    the distance between the two points
+function DistanceBetween(px1, py1, pz1, px2, py2, pz2)
+    local dx = px2 - px1
+    local dy = py2 - py1
+    local dz = pz2 - pz1
+
+    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+    LogDebug(string.format("[MoLib] DistanceBetween: pos1: (%.2f, %.2f, %.2f), pos2: (%.2f, %.2f, %.2f), distance: %.2f", px1, py1, pz1, px2, py2, pz2, distance))
+    return distance
+end
+
+--------------------------------------------------------------------
+
+--- Calculates the 3D distance from the player to a given coordinate point
+--- @param dX number           destination X coordinate
+--- @param dY number           destination Y coordinate
+--- @param dZ number           destination Z coordinate
+--- @return number distance    the distance to the point, or math.huge if player position is unavailable
+function GetDistanceToPoint(dX, dY, dZ)
+    local playerPos = GetPlayerPosition()
+    if not playerPos then
+        LogDebug("[MoLib] GetDistanceToPoint: player position unavailable")
+        return math.huge
+    end
+
+    local px = playerPos.X
+    local py = playerPos.Y
+    local pz = playerPos.Z
+
+    local dx = dX - px
+    local dy = dY - py
+    local dz = dZ - pz
+
+    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+    LogDebug(string.format("[MoLib] GetDistanceToPoint: from (%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f) -> %.2f", px, py, pz, dX, dY, dZ, distance))
+    return distance
+end
+
+--------------------------------------------------------------------
+
+--- Finds the nearest object whose name contains the given substring (case-insensitive)
+--- @param targetName string            substring to search for in object names
+--- @return object|nil closestObject    the nearest matching object, or nil if none found
+--- @return number closestDistance      the distance to the nearest object, or math.huge if none found
+function FindNearestObjectByName(targetName)
+    local playerPos = GetPlayerPosition()
+    if not playerPos then
+        LogDebug("[MoLib] FindNearestObjectByName: player position unavailable")
+        return nil, math.huge
+    end
+
+    local closestObject   = nil
+    local closestDistance = math.huge
+
+    for i = 0, Svc.Objects.Length - 1 do
+        local obj = Svc.Objects[i]
+        if obj then
+            local name = obj.Name and obj.Name.TextValue
+            if name and string.find(string.lower(name), string.lower(targetName)) then
+                local distance = GetDistance(obj.Position, playerPos)
+                if distance < closestDistance then
+                    closestDistance = distance
+                    closestObject   = obj
+                end
+            end
+        end
+    end
+
+    if closestObject then
+        local name = closestObject.Name.TextValue
+        local pos  = closestObject.Position
+
+        LogDebug(string.format("[MoLib] FindNearestObjectByName: found nearest '%s': %s (%.2f units) | X: %.3f, Y: %.3f, Z: %.3f", targetName, name, closestDistance, pos.X, pos.Y, pos.Z))
+    else
+        LogDebug(string.format("[MoLib] FindNearestObjectByName: no object matching '%s' found nearby", targetName))
+    end
+
+    return closestObject, closestDistance
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether the player is in a supported inn room
+--- @return boolean inside    true in a supported inn room
+function IsInInn()
+    local zone = GetZoneID()
+    for _, inn in ipairs(InnTerritories) do
+        if zone == inn then
+            return true
+        end
+    end
+
+    return false
+end
+
+--------------------------------------------------------------------
+
 --- Moves with vnavmesh under one deadline for pathfinding, movement, one rebuild and arrival
 --- After movement, polls every 0.1 seconds for up to 2 seconds within the deadline for the player to stand still
 --- Confirmed arrival succeeds even if movement continues or the movement flag is unavailable
@@ -3446,7 +3828,9 @@ function MoveTo(x, y, z, stopDistance, fly, timeout)
         return success
     end
 
-    for attempt = 1, 2 do
+    local attempt = 0
+    while true do
+        attempt = attempt + 1
         if os.time() >= deadline then
             return finish(false, "movement timed out")
         end
@@ -3533,48 +3917,6 @@ end
 
 --------------------------------------------------------------------
 
---- Finds the nearest object whose name contains the given substring (case-insensitive)
---- @param targetName string            substring to search for in object names
---- @return object|nil closestObject    the nearest matching object, or nil if none found
---- @return number closestDistance      the distance to the nearest object, or math.huge if none found
-function FindNearestObjectByName(targetName)
-    local playerPos = GetPlayerPosition()
-    if not playerPos then
-        LogDebug("[MoLib] FindNearestObjectByName: player position unavailable")
-        return nil, math.huge
-    end
-
-    local closestObject   = nil
-    local closestDistance = math.huge
-
-    for i = 0, Svc.Objects.Length - 1 do
-        local obj = Svc.Objects[i]
-        if obj then
-            local name = obj.Name and obj.Name.TextValue
-            if name and string.find(string.lower(name), string.lower(targetName)) then
-                local distance = GetDistance(obj.Position, playerPos)
-                if distance < closestDistance then
-                    closestDistance = distance
-                    closestObject   = obj
-                end
-            end
-        end
-    end
-
-    if closestObject then
-        local name = closestObject.Name.TextValue
-        local pos  = closestObject.Position
-
-        LogDebug(string.format("[MoLib] FindNearestObjectByName: found nearest '%s': %s (%.2f units) | X: %.3f, Y: %.3f, Z: %.3f", targetName, name, closestDistance, pos.X, pos.Y, pos.Z))
-    else
-        LogDebug(string.format("[MoLib] FindNearestObjectByName: no object matching '%s' found nearby", targetName))
-    end
-
-    return closestObject, closestDistance
-end
-
---------------------------------------------------------------------
-
 --- Pathfinds to the nearest entity matching the given name substring
 --- Finds the object, gets its position, and calls MoveTo
 --- @param targetName string       the name substring to search for (case-insensitive)
@@ -3596,88 +3938,6 @@ function PathToObject(targetName, stopDistance, fly)
     end
 
     LogDebug(string.format("[MoLib] PathToObject: could not find '%s' nearby", targetName))
-    return false
-end
-
---------------------------------------------------------------------
-
---- Calculates the 3D distance between two Vector3 positions
---- @param pos1 Vector3        the first position
---- @param pos2 Vector3        the second position
---- @return number distance    the distance between the two points, or math.huge if either position is nil
-function GetDistance(pos1, pos2)
-    if not pos1 or not pos2 then
-        LogDebug("[MoLib] GetDistance: one or both positions are nil, returning math.huge")
-        return math.huge
-    end
-
-    local dx       = pos1.X - pos2.X
-    local dy       = pos1.Y - pos2.Y
-    local dz       = pos1.Z - pos2.Z
-    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-    LogDebug(string.format("[MoLib] GetDistance: pos1: (%.2f, %.2f, %.2f), pos2: (%.2f, %.2f, %.2f), distance: %.2f", pos1.X, pos1.Y, pos1.Z, pos2.X, pos2.Y, pos2.Z, distance))
-    return distance
-end
-
---------------------------------------------------------------------
-
---- Calculates the 3D Euclidean distance between two coordinate points
---- @param px1 number          X coordinate of the first point
---- @param py1 number          Y coordinate of the first point
---- @param pz1 number          Z coordinate of the first point
---- @param px2 number          X coordinate of the second point
---- @param py2 number          Y coordinate of the second point
---- @param pz2 number          Z coordinate of the second point
---- @return number distance    the distance between the two points
-function DistanceBetween(px1, py1, pz1, px2, py2, pz2)
-    local dx = px2 - px1
-    local dy = py2 - py1
-    local dz = pz2 - pz1
-
-    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-    LogDebug(string.format("[MoLib] DistanceBetween: pos1: (%.2f, %.2f, %.2f), pos2: (%.2f, %.2f, %.2f), distance: %.2f", px1, py1, pz1, px2, py2, pz2, distance))
-    return distance
-end
-
---------------------------------------------------------------------
-
---- Calculates the 3D distance from the player to a given coordinate point
---- @param dX number           destination X coordinate
---- @param dY number           destination Y coordinate
---- @param dZ number           destination Z coordinate
---- @return number distance    the distance to the point, or math.huge if player position is unavailable
-function GetDistanceToPoint(dX, dY, dZ)
-    local playerPos = GetPlayerPosition()
-    if not playerPos then
-        LogDebug("[MoLib] GetDistanceToPoint: player position unavailable")
-        return math.huge
-    end
-
-    local px = playerPos.X
-    local py = playerPos.Y
-    local pz = playerPos.Z
-
-    local dx = dX - px
-    local dy = dY - py
-    local dz = dZ - pz
-
-    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-    LogDebug(string.format("[MoLib] GetDistanceToPoint: from (%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f) -> %.2f", px, py, pz, dX, dY, dZ, distance))
-    return distance
-end
-
---------------------------------------------------------------------
-
---- Checks whether the player is in a supported inn room
---- @return boolean inside    true in a supported inn room
-function IsInInn()
-    local zone = GetZoneID()
-    for _, inn in ipairs(InnTerritories) do
-        if zone == inn then
-            return true
-        end
-    end
-
     return false
 end
 
@@ -3716,11 +3976,11 @@ end
 --------------------------------------------------------------------
 
 --- Matches an exact name and positive ID, allowing at most 0.5 yalms of 3D drift for a supplied static position
---- @param entity userdata?    entity to check
---- @param name string         exact entity name
---- @param entityId number     expected ID, including 0xE0000000 for static objects
---- @param position userdata?  expected static position, nil checks name and ID only
---- @return boolean matches    true if the entity matches
+--- @param entity EntityWrapper|nil    entity to check, nil never matches
+--- @param name string|nil             exact entity name, nil never matches
+--- @param entityId number             expected ID, including 0xE0000000 for static objects
+--- @param position Vector3?           [optional] expected static position, nil checks name and ID only
+--- @return boolean matches            true if the entity matches
 function MatchesEntity(entity, name, entityId, position)
     if not entity or type(name) ~= "string" or not name:find("%S") or entity.Name ~= name or type(entityId) ~= "number" or entityId <= 0 or entityId % 1 ~= 0 or entity.EntityId ~= entityId then
         return false
@@ -3741,12 +4001,12 @@ end
 --------------------------------------------------------------------
 
 --- Finds the closest targetable object with an exact name, ignoring case
---- @param name string           full object name
---- @param entityId number?      [optional] required ID, nil accepts any nonzero ID
---- @param position userdata?    [optional] required position of a static object with the ID 0xE0000000, within 0.5 yalms
---- @return userdata? object     closest matching game object, nil if none is targetable or the player position is unavailable
---- @overload fun(name: string): userdata?
---- @overload fun(name: string, entityId: number): userdata?
+--- @param name string             full object name
+--- @param entityId number?        [optional] required ID, nil accepts any nonzero ID
+--- @param position Vector3?       [optional] required position of a static object with the ID 0xE0000000, within 0.5 yalms
+--- @return IGameObject? object    closest matching game object, nil if none is targetable or the player position is unavailable
+--- @overload fun(name: string): IGameObject?
+--- @overload fun(name: string, entityId: number): IGameObject?
 function FindClosestNamedObject(name, entityId, position)
     local playerPos = GetPlayerPosition()
     if not playerPos or type(name) ~= "string" then
@@ -3777,14 +4037,54 @@ end
 
 --------------------------------------------------------------------
 
+--- Gets the name of the current target, if available
+--- @return string? name    the name of the current target, or nil if no target exists
+function GetTargetName()
+    local name = Entity.Target and Entity.Target.Name or nil
+    LogDebug(string.format("[MoLib] GetTargetName: current target name -> %s", name or "None"))
+    return name
+end
+
+--------------------------------------------------------------------
+
+--- Calculates the distance between the player and the current target
+--- @return number? distance    the distance in game units, or nil if player or target is unavailable
+function GetDistanceToTarget()
+    local playerPos = GetPlayerPosition()
+    if not playerPos or type(playerPos.X) ~= "number" or type(playerPos.Y) ~= "number" or type(playerPos.Z) ~= "number" then
+        LogDebug("[MoLib] GetDistanceToTarget: player coordinates unavailable")
+        return nil
+    end
+
+    local target   = Entity and Entity.Target
+    local position = target and target.Position
+    local x        = position and position.X
+    local y        = position and position.Y
+    local z        = position and position.Z
+    if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        LogDebug("[MoLib] GetDistanceToTarget: target coordinates unavailable")
+        return nil
+    end
+
+    local dx = playerPos.X - x
+    local dy = playerPos.Y - y
+    local dz = playerPos.Z - z
+
+    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+    LogDebug(string.format("[MoLib] GetDistanceToTarget: distance to target -> %.2f", distance))
+    return distance
+end
+
+--------------------------------------------------------------------
+
 --- Acquires the closest target with the name and verifies its name, ID, targetable state and static position
---- @param name string              target name or prefix
---- @param maxRetries number?       [optional] maximum retry attempts (default 20)
---- @param sleepTime number?        [optional] wait time between retries in seconds (default 0.1)
---- @param allowPrefix boolean?     [optional] accept a case-insensitive prefix (default true), false for an exact name
---- @param expectedId number?       [optional] only accept the object with this ID (default nil, the closest object)
---- @param expectedPos userdata?    [optional] expected position when expectedId is the shared static ID 0xE0000000
---- @return boolean success         true if the requested target was acquired, false otherwise
+--- @param name string             target name or prefix
+--- @param maxRetries number?      [optional] maximum retry attempts (default 20)
+--- @param sleepTime number?       [optional] wait time between retries in seconds (default 0.1)
+--- @param allowPrefix boolean?    [optional] accept a case-insensitive prefix (default true), false for an exact name
+--- @param expectedId number?      [optional] only accept the object with this ID (default nil, the closest object)
+--- @param expectedPos Vector3?    [optional] expected position when expectedId is the shared static ID 0xE0000000
+--- @return boolean success        true if the requested target was acquired, false otherwise
 --- @overload fun(name: string): boolean
 --- @overload fun(name: string, maxRetries: number): boolean
 --- @overload fun(name: string, maxRetries: number, sleepTime: number): boolean
@@ -3867,29 +4167,6 @@ end
 
 --------------------------------------------------------------------
 
---- Gets the name of the current target, if available
---- @return string? name    the name of the current target, or nil if no target exists
-function GetTargetName()
-    local name = Entity.Target and Entity.Target.Name or nil
-    LogDebug(string.format("[MoLib] GetTargetName: current target name -> %s", name or "None"))
-    return name
-end
-
---------------------------------------------------------------------
-
---- Clears the current target if one is selected
---- @return nil
-function ClearTarget()
-    if Entity.Target then
-        LogDebug(string.format("[MoLib] ClearTarget: clearing target -> %s", Entity.Target.Name))
-        Entity.Target:ClearTarget()
-    else
-        LogDebug(string.format("[MoLib] ClearTarget: called, but no valid target was selected"))
-    end
-end
-
---------------------------------------------------------------------
-
 --- Moves the player to a named target entity, stopping within a specified distance
 --- @param targetName string            the name of the target entity to move toward
 --- @param distanceThreshold number?    [optional] distance at which to stop near the target (default 2.0)
@@ -3956,11 +4233,11 @@ end
 --------------------------------------------------------------------
 
 --- Interacts with the current target without selecting another entity
---- @param name string        exact target name
---- @param entityId number    positive entity ID, including 0xE0000000 for static objects
---- @param range number       maximum distance in yalms, 0 requires the same position
---- @param position userdata? [optional] expected static position, defaults to the selected position
---- @return boolean sent      true if the interaction was sent, the caller must confirm the result
+--- @param name string          exact target name
+--- @param entityId number      positive entity ID, including 0xE0000000 for static objects
+--- @param range number         maximum distance in yalms, 0 requires the same position
+--- @param position Vector3?    [optional] expected static position, defaults to the selected position
+--- @return boolean sent        true if the interaction was sent, the caller must confirm the result
 --- @overload fun(name: string, entityId: number, range: number): boolean
 function InteractTarget(name, entityId, range, position)
     local selected = Entity and Entity.Target
@@ -3994,32 +4271,15 @@ end
 
 --------------------------------------------------------------------
 
---- Calculates the distance between the player and the current target
---- @return number? distance    the distance in game units, or nil if player or target is unavailable
-function GetDistanceToTarget()
-    local playerPos = GetPlayerPosition()
-    if not playerPos or type(playerPos.X) ~= "number" or type(playerPos.Y) ~= "number" or type(playerPos.Z) ~= "number" then
-        LogDebug("[MoLib] GetDistanceToTarget: player coordinates unavailable")
-        return nil
+--- Clears the current target if one is selected
+--- @return nil
+function ClearTarget()
+    if Entity.Target then
+        LogDebug(string.format("[MoLib] ClearTarget: clearing target -> %s", Entity.Target.Name))
+        Entity.Target:ClearTarget()
+    else
+        LogDebug(string.format("[MoLib] ClearTarget: called, but no valid target was selected"))
     end
-
-    local target   = Entity and Entity.Target
-    local position = target and target.Position
-    local x        = position and position.X
-    local y        = position and position.Y
-    local z        = position and position.Z
-    if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
-        LogDebug("[MoLib] GetDistanceToTarget: target coordinates unavailable")
-        return nil
-    end
-
-    local dx = playerPos.X - x
-    local dy = playerPos.Y - y
-    local dz = playerPos.Z - z
-
-    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-    LogDebug(string.format("[MoLib] GetDistanceToTarget: distance to target -> %.2f", distance))
-    return distance
 end
 
 --=========================== ADDONS =============================--
@@ -4124,31 +4384,6 @@ end
 
 --------------------------------------------------------------------
 
---- Waits until the specified addon is ready before continuing execution
---- @param name string         the name of the addon to wait for
---- @param timeout number?     [optional] timeout in seconds (default 60)
---- @return boolean success    true if the addon became ready within the timeout, false if timed out
---- @overload fun(name: string): boolean
-function WaitForAddon(name, timeout)
-    timeout         = timeout or 60
-    local startTime = os.time()
-    LogDebug(string.format("[MoLib] WaitForAddon: waiting for addon '%s' to become ready", name))
-
-    while not IsAddonReady(name) do
-        if os.time() - startTime >= timeout then
-            LogDebug(string.format("[MoLib] WaitForAddon: '%s' timed out after %.1f seconds", name, timeout))
-            return false
-        end
-
-        Wait(0.1)
-    end
-
-    LogDebug(string.format("[MoLib] WaitForAddon: addon '%s' is ready", name))
-    return true
-end
-
---------------------------------------------------------------------
-
 --- Closes known blocking addons and waits for the player to become available
 --- @param timeout number?     [optional] seconds for all windows (default 60), nonpositive values fail immediately
 --- @return boolean success    true when no listed addon is ready and the player is available, false on timeout
@@ -4193,6 +4428,31 @@ function CloseAddons(timeout)
 
     LogDebug("[MoLib] CloseAddons: timed out waiting for windows to close and the player to become available")
     return false
+end
+
+--------------------------------------------------------------------
+
+--- Waits until the specified addon is ready before continuing execution
+--- @param name string         the name of the addon to wait for
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if the addon became ready within the timeout, false if timed out
+--- @overload fun(name: string): boolean
+function WaitForAddon(name, timeout)
+    timeout         = timeout or 60
+    local startTime = os.time()
+    LogDebug(string.format("[MoLib] WaitForAddon: waiting for addon '%s' to become ready", name))
+
+    while not IsAddonReady(name) do
+        if os.time() - startTime >= timeout then
+            LogDebug(string.format("[MoLib] WaitForAddon: '%s' timed out after %.1f seconds", name, timeout))
+            return false
+        end
+
+        Wait(0.1)
+    end
+
+    LogDebug(string.format("[MoLib] WaitForAddon: addon '%s' is ready", name))
+    return true
 end
 
 --------------------------------------------------------------------
@@ -4265,6 +4525,84 @@ function ReadAllowances(maximum, interval, timeout)
     return nil
 end
 
+--------------------------------------------------------------------
+
+--- Reads a numeric value from an addon
+--- @param addon AddonWrapper    open addon from Addons.GetAddon
+--- @param index number          zero-based value index
+--- @return number|nil value     numeric value or nil if unreadable
+function GetAtkNumber(addon, index)
+    local value = addon:GetAtkValue(index)
+    if type(value) == "number" then
+        return value
+    end
+
+    return value and tonumber(value.ValueString)
+end
+
+--------------------------------------------------------------------
+
+--- Finds the callback row matching both an item and its price in a currency shop
+--- @param addonName string    shop addon name
+--- @param itemId number       required item ID
+--- @param price number        required unit price
+--- @return number|nil row     callback row or nil if missing or unreadable
+function FindCurrencyShopRow(addonName, itemId, price)
+    local addon = Addons.GetAddon(addonName)
+    if not addon or not addon.Ready then
+        LogDebug("[MoLib] FindCurrencyShopRow: shop unavailable -> nil")
+        return nil
+    end
+
+    local count = GetAtkNumber(addon, CurrencyShopIndex.itemCount)
+    if not count or count < 1 or count > CurrencyShopIndex.maxItems then
+        LogDebug("[MoLib] FindCurrencyShopRow: invalid item count -> nil")
+        return nil
+    end
+
+    for i = 0, count - 1 do
+        if GetAtkNumber(addon, CurrencyShopIndex.itemStart + i) == itemId and GetAtkNumber(addon, CurrencyShopIndex.priceStart + i) == price then
+            local row = GetAtkNumber(addon, CurrencyShopIndex.rowStart + i)
+            LogDebug(string.format("[MoLib] FindCurrencyShopRow: matching row -> %s", tostring(row)))
+            return row
+        end
+    end
+
+    LogDebug("[MoLib] FindCurrencyShopRow: no matching item and price -> nil")
+    return nil
+end
+
+--------------------------------------------------------------------
+
+--- Waits for a verified currency shop row while the caller owns the shop
+--- @param addonName string         shop addon name
+--- @param itemId number            required item ID
+--- @param price number             required unit price
+--- @param canRead fun():boolean    caller checks shop readiness and ownership
+--- @param timeout number           maximum wait in seconds
+--- @param poll number              polling interval in seconds
+--- @return number|nil row          callback row or nil on timeout or loss of ownership
+function WaitForCurrencyShopRow(addonName, itemId, price, canRead, timeout, poll)
+    local deadline = os.time() + timeout
+    while canRead() do
+        if os.time() >= deadline then
+            LogDebug("[MoLib] WaitForCurrencyShopRow: timed out -> nil")
+            return nil
+        end
+
+        local row = FindCurrencyShopRow(addonName, itemId, price)
+        if row then
+            LogDebug(string.format("[MoLib] WaitForCurrencyShopRow: found row -> %s", tostring(row)))
+            return row
+        end
+
+        Wait(poll)
+    end
+
+    LogDebug("[MoLib] WaitForCurrencyShopRow: lost shop ownership -> nil")
+    return nil
+end
+
 --============================= ZONE =============================--
 
 --============--
@@ -4303,6 +4641,21 @@ end
 
 --------------------------------------------------------------------
 
+--- Returns the aetheryte name for a given zone ID
+--- @param zoneId number    the ID of the zone
+--- @return string? name    the name of the aetheryte, or nil if not found
+function GetAetheryteName(zoneId)
+    local territoryData = Excel.GetRow("TerritoryType", zoneId)
+    if territoryData and territoryData.Aetheryte and territoryData.Aetheryte.PlaceName then
+        return tostring(territoryData.Aetheryte.PlaceName.Name)
+    else
+        LogDebug(string.format("[MoLib] GetAetheryteName: could not resolve aetheryte name for zone ID: %d", zoneId))
+        return nil
+    end
+end
+
+--------------------------------------------------------------------
+
 --- Shares one deadline across Lifestream, casting, zoning and optional arrival verification
 --- @param location string                    destination location name
 --- @param timeout number?                    [optional] seconds to wait (default 300), nonpositive values fail before travel
@@ -4324,15 +4677,6 @@ function Teleport(location, timeout, arrival)
     end
 
     return WaitForTeleport(deadline - os.time(), arrival)
-end
-
---------------------------------------------------------------------
-
---- Checks whether the player is loaded and idle outside combat and duties
---- A queued duty does not count as busy
---- @return boolean settled    true when travel has finished and nothing else is in progress
-function IsSettled()
-    return IsPlayerAvailable() and not IsBetweenAreas() and not IsPlayerCasting() and not LifestreamIsBusy() and not IsDead() and not IsInCombat() and not IsBoundByDuty()
 end
 
 --------------------------------------------------------------------
@@ -4456,21 +4800,6 @@ function TeleportFlagZone()
     end
 
     return TravelWithRetry(destination, arrived, LogPrefix or "[MoLib]", { attempts = 3, canContinue = sameFlag })
-end
-
---------------------------------------------------------------------
-
---- Returns the aetheryte name for a given zone ID
---- @param zoneId number    the ID of the zone
---- @return string? name    the name of the aetheryte, or nil if not found
-function GetAetheryteName(zoneId)
-    local territoryData = Excel.GetRow("TerritoryType", zoneId)
-    if territoryData and territoryData.Aetheryte and territoryData.Aetheryte.PlaceName then
-        return tostring(territoryData.Aetheryte.PlaceName.Name)
-    else
-        LogDebug(string.format("[MoLib] GetAetheryteName: could not resolve aetheryte name for zone ID: %d", zoneId))
-        return nil
-    end
 end
 
 --============================ WEATHER ===========================--
@@ -4622,6 +4951,33 @@ end
 
 --------------------------------------------------------------------
 
+--- Reads the completion flag for the current territory from the duty service
+--- @return boolean|nil complete    true on a clear, false while incomplete, nil when unreadable
+function DFIsDutyComplete()
+    local service = Svc.DutyState
+    local enum    = luanet and luanet.import_type and luanet.import_type("System.Enum")
+    local flags   = enum and luanet.import_type("System.Reflection.BindingFlags")
+    if not service or not enum or not flags then
+        LogDebug("[MoLib] DFIsDutyComplete: duty service unavailable")
+        return nil
+    end
+
+    local instance = enum.Parse(luanet.ctype(flags), "Instance,Public,NonPublic")
+    local field    = service:GetType():GetField("dutyStateService", instance)
+    local state    = field and field:GetValue(service) or service
+    local property = state:GetType():GetProperty("CompletedThisTerritory", instance)
+    if not property then
+        LogDebug("[MoLib] DFIsDutyComplete: completion flag unavailable")
+        return nil
+    end
+
+    local complete = property:GetValue(state)
+    LogDebug(string.format("[MoLib] DFIsDutyComplete: %s", tostring(complete)))
+    return complete
+end
+
+--------------------------------------------------------------------
+
 --- Queues a duty through Duty Finder
 --- @param dutyId number    the ContentFinderCondition ID
 --- @return boolean sent    true if the queue command was sent
@@ -4639,26 +4995,6 @@ function DFQueueDuty(dutyId)
 
     LogDebug(string.format("[MoLib] DFQueueDuty: requesting dutyId = %s", tostring(dutyId)))
     df:QueueDuty(dutyId)
-    return true
-end
-
---------------------------------------------------------------------
-
---- Requests withdrawal from a pending, queued or ready Duty Finder request
---- @return boolean sent    true if the cancellation command was sent
-function DFCancelQueue()
-    local df = Instances and Instances.DutyFinder
-    if not df or not df.CancelQueue or IsBoundByDuty() or IsBetweenAreas() then
-        return false
-    end
-
-    local state = DFGetQueueState()
-    if state ~= "Pending" and state ~= "Queued" and state ~= "Ready" then
-        return false
-    end
-
-    LogDebug(string.format("[MoLib] DFCancelQueue: withdrawing from %s queue", state))
-    df:CancelQueue()
     return true
 end
 
@@ -4732,29 +5068,22 @@ end
 
 --------------------------------------------------------------------
 
---- Reads the completion flag for the current territory from the duty service
---- @return boolean|nil complete    true on a clear, false while incomplete, nil when unreadable
-function DFIsDutyComplete()
-    local service = Svc.DutyState
-    local enum    = luanet and luanet.import_type and luanet.import_type("System.Enum")
-    local flags   = enum and luanet.import_type("System.Reflection.BindingFlags")
-    if not service or not enum or not flags then
-        LogDebug("[MoLib] DFIsDutyComplete: duty service unavailable")
-        return nil
+--- Requests withdrawal from a pending, queued or ready Duty Finder request
+--- @return boolean sent    true if the cancellation command was sent
+function DFCancelQueue()
+    local df = Instances and Instances.DutyFinder
+    if not df or not df.CancelQueue or IsBoundByDuty() or IsBetweenAreas() then
+        return false
     end
 
-    local instance = enum.Parse(luanet.ctype(flags), "Instance,Public,NonPublic")
-    local field    = service:GetType():GetField("dutyStateService", instance)
-    local state    = field and field:GetValue(service) or service
-    local property = state:GetType():GetProperty("CompletedThisTerritory", instance)
-    if not property then
-        LogDebug("[MoLib] DFIsDutyComplete: completion flag unavailable")
-        return nil
+    local state = DFGetQueueState()
+    if state ~= "Pending" and state ~= "Queued" and state ~= "Ready" then
+        return false
     end
 
-    local complete = property:GetValue(state)
-    LogDebug(string.format("[MoLib] DFIsDutyComplete: %s", tostring(complete)))
-    return complete
+    LogDebug(string.format("[MoLib] DFCancelQueue: withdrawing from %s queue", state))
+    df:CancelQueue()
+    return true
 end
 
 --------------------------------------------------------------------
@@ -4911,83 +5240,18 @@ end
 
 --------------------------------------------------------------------
 
---- Attempts to mount by name or uses Mount Roulette for a missing or empty name
---- @param mountName string?    [optional] mount name without quotes or control characters
---- @param timeout number?      [optional] seconds to wait (default 10), nonpositive values only check
---- @return boolean mounted     true if mounted, false otherwise
---- @overload fun(): boolean
---- @overload fun(mountName: string): boolean
-function Mount(mountName, timeout)
-    if mountName ~= nil and mountName ~= "" and (type(mountName) ~= "string" or not mountName:find("%S") or mountName:find('[%c"]')) then
-        LogDebug("[MoLib] Mount: invalid mount name")
-        return false
+--- Releases a key held by the caller
+--- @param key string       key name
+--- @param held boolean     whether the caller holds the key
+--- @return boolean held    false after release, unchanged for an invalid key
+function ReleaseHeldKey(key, held)
+    if not held or type(key) ~= "string" or not key:match("^[%w_]+$") then
+        LogDebug(string.format("[MoLib] ReleaseHeldKey: release skipped, held -> %s", tostring(held)))
+        return held
     end
 
-    local deadline = os.time() + (timeout or 10)
-    while not IsMounted() do
-        local remaining = deadline - os.time()
-        if remaining <= 0 then
-            LogDebug("[MoLib] Mount: timed out")
-            return false
-        end
-
-        if mountName and mountName ~= "" then
-            Execute(string.format('/mount "%s"', mountName))
-        else
-            ExecuteGeneralAction(CharacterAction.GeneralActions.mount)
-        end
-
-        WaitUntil(IsMounted, math.min(3, remaining), 0.1)
-    end
-
-    LogDebug("[MoLib] Mount: mounted")
-    return true
-end
-
---------------------------------------------------------------------
-
---- Dismounts and waits for player availability under one deadline including recovery movement
---- @param timeout number?     [optional] seconds for the entire attempt (default 10), nonpositive values fail immediately
---- @return boolean success    true when unmounted and available, false on timeout
---- @overload fun(): boolean
-function Dismount(timeout)
-    timeout = timeout or 10
-    if timeout <= 0 then
-        LogDebug("[MoLib] Dismount: no time available")
-        return false
-    end
-
-    local startTime = os.time()
-    local deadline  = startTime + timeout
-    local nextMove  = startTime + 6
-    while true do
-        local mounted = IsMounted()
-        if mounted == false and IsPlayerAvailable() then
-            return true
-        end
-
-        local remaining = deadline - os.time()
-        if remaining <= 0 then
-            break
-        end
-
-        if not mounted then
-            Wait(0.1)
-        elseif os.time() >= nextMove then
-            local position = GetPlayerPosition()
-            if position and position.X and position.Y and position.Z then
-                LogDebug("[MoLib] Dismount: moving slightly before retrying")
-                MoveTo(position.X + 1, position.Y, position.Z, 0.5, false, math.min(2, remaining))
-            end
-
-            nextMove = os.time() + 6
-        else
-            ExecuteGeneralAction(CharacterAction.GeneralActions.dismount)
-            Wait(math.min(1, remaining))
-        end
-    end
-
-    LogDebug("[MoLib] Dismount: timed out waiting to dismount or become available")
+    Execute(string.format("/release %s", key))
+    LogDebug(string.format("[MoLib] ReleaseHeldKey: release %s -> sent", key))
     return false
 end
 
@@ -5030,41 +5294,10 @@ end
 
 --------------------------------------------------------------------
 
---- Waits until a given plugin is loaded, or unloaded, e.g. after toggling a collection
---- @param name string         the internal name of the plugin to wait for
---- @param loaded boolean?     [optional] true waits for the plugin to load, false for it to unload (default true)
---- @param timeout number?     [optional] timeout in seconds (default 60)
---- @return boolean success    true if the plugin reached the state within the timeout, false if timed out
---- @overload fun(name: string): boolean
---- @overload fun(name: string, loaded: boolean): boolean
-function WaitForPlugin(name, loaded, timeout)
-    if loaded == nil then
-        loaded = true
-    end
-
-    timeout         = timeout or 60
-    local startTime = os.time()
-    LogDebug(string.format("[MoLib] WaitForPlugin: waiting for plugin '%s' to be %s", name, loaded and "loaded" or "unloaded"))
-
-    while HasPlugin(name) ~= loaded do
-        if (os.time() - startTime) >= timeout then
-            LogDebug(string.format("[MoLib] WaitForPlugin: '%s' timed out after %.0f seconds", name, timeout))
-            return false
-        end
-
-        Wait(1)
-    end
-
-    LogDebug(string.format("[MoLib] WaitForPlugin: plugin '%s' is %s", name, loaded and "loaded" or "unloaded"))
-    return true
-end
-
---------------------------------------------------------------------
-
 --- Resolves a type from the assembly currently loaded by Dalamud for this plugin
---- @param assemblyName string    plugin internal name and assembly name
---- @param typeName string        fully qualified type name
---- @return userdata|nil found    reflected type or nil if missing or ambiguous
+--- @param assemblyName string       plugin internal name and assembly name
+--- @param typeName string           fully qualified type name
+--- @return System.Type|nil found    reflected type or nil if missing or ambiguous
 function GetLoadedPluginType(assemblyName, typeName)
     local plugins = Svc and Svc.PluginInterface
     if not plugins or not plugins.GetPlugin or not luanet or not luanet.import_type or not luanet.each then
@@ -5259,25 +5492,6 @@ end
 
 --------------------------------------------------------------------
 
---- Turns a list of collections back on
---- @param collectionNames string[]    the collections returned by DisableOtherActivities
---- @return boolean success            true if all of them are on
---- @return string[] pending           only the collections that still need to be restored
-function RestoreCollections(collectionNames)
-    local pending = {}
-
-    for _, name in ipairs(collectionNames) do
-        if not SetCollection(name, true) then
-            table.insert(pending, name)
-            LogDebug(string.format("[MoLib] RestoreCollections: could not enable %s", name))
-        end
-    end
-
-    return #pending == 0, pending
-end
-
---------------------------------------------------------------------
-
 --- @class StartCollectionOptions
 --- @field unload? string       plugin that must not stay loaded, e.g. the other boss plugin
 --- @field waitFor? string[]    plugins that must be loaded before it counts as ready
@@ -5375,37 +5589,6 @@ end
 
 --------------------------------------------------------------------
 
---- Puts collections back as they were before StartCollection and keeps failed steps for the next call
---- @return boolean success    true if every requested change has been restored
-function EndCollection()
-    local run = RunCollection
-    if not run then
-        return true
-    end
-
-    run.restoring = true
-
-    local targetRestored = run.restoreTarget == nil or SetCollection(run.name, run.restoreTarget)
-    if targetRestored then
-        run.restoreTarget = nil
-    else
-        LogDebug(string.format("[MoLib] EndCollection: could not restore %s", run.name))
-    end
-
-    local othersRestored, pending = RestoreCollections(run.others)
-    local success                 = targetRestored and othersRestored
-    run.others                    = pending
-
-    if success then
-        RunCollection = nil
-    end
-
-    LogDebug(string.format("[MoLib] EndCollection: '%s' -> %s", run.name, tostring(success)))
-    return success
-end
-
---------------------------------------------------------------------
-
 --- @class ToggleOptions
 --- @field runAfterEnable? string      nonblank macro name without control characters to run after enabling
 --- @field shouldRun? fun():boolean    function to decide whether to run the post-enable macro
@@ -5491,6 +5674,87 @@ end
 
 --------------------------------------------------------------------
 
+--- Turns a list of collections back on
+--- @param collectionNames string[]    the collections returned by DisableOtherActivities
+--- @return boolean success            true if all of them are on
+--- @return string[] pending           only the collections that still need to be restored
+function RestoreCollections(collectionNames)
+    local pending = {}
+
+    for _, name in ipairs(collectionNames) do
+        if not SetCollection(name, true) then
+            table.insert(pending, name)
+            LogDebug(string.format("[MoLib] RestoreCollections: could not enable %s", name))
+        end
+    end
+
+    return #pending == 0, pending
+end
+
+--------------------------------------------------------------------
+
+--- Puts collections back as they were before StartCollection and keeps failed steps for the next call
+--- @return boolean success    true if every requested change has been restored
+function EndCollection()
+    local run = RunCollection
+    if not run then
+        return true
+    end
+
+    run.restoring = true
+
+    local targetRestored = run.restoreTarget == nil or SetCollection(run.name, run.restoreTarget)
+    if targetRestored then
+        run.restoreTarget = nil
+    else
+        LogDebug(string.format("[MoLib] EndCollection: could not restore %s", run.name))
+    end
+
+    local othersRestored, pending = RestoreCollections(run.others)
+    local success                 = targetRestored and othersRestored
+    run.others                    = pending
+
+    if success then
+        RunCollection = nil
+    end
+
+    LogDebug(string.format("[MoLib] EndCollection: '%s' -> %s", run.name, tostring(success)))
+    return success
+end
+
+--------------------------------------------------------------------
+
+--- Waits until a given plugin is loaded, or unloaded, e.g. after toggling a collection
+--- @param name string         the internal name of the plugin to wait for
+--- @param loaded boolean?     [optional] true waits for the plugin to load, false for it to unload (default true)
+--- @param timeout number?     [optional] timeout in seconds (default 60)
+--- @return boolean success    true if the plugin reached the state within the timeout, false if timed out
+--- @overload fun(name: string): boolean
+--- @overload fun(name: string, loaded: boolean): boolean
+function WaitForPlugin(name, loaded, timeout)
+    if loaded == nil then
+        loaded = true
+    end
+
+    timeout         = timeout or 60
+    local startTime = os.time()
+    LogDebug(string.format("[MoLib] WaitForPlugin: waiting for plugin '%s' to be %s", name, loaded and "loaded" or "unloaded"))
+
+    while HasPlugin(name) ~= loaded do
+        if (os.time() - startTime) >= timeout then
+            LogDebug(string.format("[MoLib] WaitForPlugin: '%s' timed out after %.0f seconds", name, timeout))
+            return false
+        end
+
+        Wait(1)
+    end
+
+    LogDebug(string.format("[MoLib] WaitForPlugin: plugin '%s' is %s", name, loaded and "loaded" or "unloaded"))
+    return true
+end
+
+--------------------------------------------------------------------
+
 --==============--
 --    Macros    --
 --==============--
@@ -5498,7 +5762,7 @@ end
 --- Resolves the internal SND IMacroScheduler through CLR reflection
 --- SND does not expose the scheduler to Lua, so it is reached through the private service provider of the Plugin singleton
 --- The resolved scheduler is cached in MacroScheduler; a failed lookup is cached too and never retried
---- @return userdata? scheduler    the IMacroScheduler instance, or nil if it could not be resolved
+--- @return IMacroScheduler? scheduler    the IMacroScheduler instance, or nil if it could not be resolved
 function GetMacroScheduler()
     if MacroScheduler or MacroSchedulerFailed then
         return MacroScheduler
@@ -5629,18 +5893,6 @@ end
 --    Macro State    --
 --===================--
 
---- Checks whether an SND macro with the given name is currently running
---- Matches on the exact macro name, since SND also lists internal helper entries such as Temporary Macro
---- Returns false when the scheduler is unavailable, so check GetMacroScheduler before relying on the result
---- @param macroName string    the exact name of the macro to look for
---- @return boolean running    true if the macro is ready, running or paused
-function IsMacroRunning(macroName)
-    local state = GetMacroRunState(macroName)
-    return IsActiveMacroState(state)
-end
-
---------------------------------------------------------------------
-
 --- Checks whether a macro state is Ready, Running or Paused
 --- @param state string       state returned by the SND scheduler
 --- @return boolean active    true for Ready, Running or Paused
@@ -5653,7 +5905,7 @@ end
 --- Reads the exact SND state and prefers an active run over a stale terminal entry
 --- @param macroName string    exact macro name
 --- @return string state       SND state, Missing or Unavailable
---- @return userdata? macro    matching scheduler entry
+--- @return SndMacro? macro    matching scheduler entry
 function GetMacroRunState(macroName)
     local scheduler = GetMacroScheduler()
     if not scheduler then
@@ -5677,6 +5929,18 @@ function GetMacroRunState(macroName)
     end
 
     return lastState, lastMacro
+end
+
+--------------------------------------------------------------------
+
+--- Checks whether an SND macro with the given name is currently running
+--- Matches on the exact macro name, since SND also lists internal helper entries such as Temporary Macro
+--- Returns false when the scheduler is unavailable, so check GetMacroScheduler before relying on the result
+--- @param macroName string    the exact name of the macro to look for
+--- @return boolean running    true if the macro is ready, running or paused
+function IsMacroRunning(macroName)
+    local state = GetMacroRunState(macroName)
+    return IsActiveMacroState(state)
 end
 
 --------------------------------------------------------------------
@@ -5809,11 +6073,11 @@ end
 --======================--
 
 --- Identifies the running chainer by its configured list and skips native SND helpers
---- @param macrosToRun userdata    the MacrosToRun list returned by Config.Get
---- @param defaultName string      fallback when the owning entry cannot be identified
---- @param logPrefix string?       [optional] log prefix of the caller
---- @return string? name           nil if the scheduler is unavailable
---- @overload fun(macrosToRun: userdata, defaultName: string): string?
+--- @param macrosToRun SndMacroList    the MacrosToRun list returned by Config.Get
+--- @param defaultName string          fallback when the owning entry cannot be identified
+--- @param logPrefix string?           [optional] log prefix of the caller
+--- @return string? name               nil if the scheduler is unavailable
+--- @overload fun(macrosToRun: SndMacroList, defaultName: string): string?
 function GetChainerName(macrosToRun, defaultName, logPrefix)
     logPrefix       = logPrefix or "[MoLib]"
     local scheduler = GetMacroScheduler()
@@ -6043,10 +6307,11 @@ end
 
 --- Checks if any items in the inventory of the player need repair below a given durability percentage
 --- @param percentage number       the durability threshold to check against (0-100)
---- @return boolean needsRepair    true if any items need repair, false otherwise
+--- @return boolean needsRepair    true if any items need repair, false if none or unreadable
 function NeedsRepair(percentage)
     local repairList  = Inventory.GetItemsInNeedOfRepairs(percentage)
-    local needsRepair = repairList.Count > 0
+    local count       = repairList and repairList.Count
+    local needsRepair = type(count) == "number" and count > 0
     LogDebug(string.format("[MoLib] NeedsRepair: checked for items below %d%% durability: %s", percentage, needsRepair and "Needs repair" or "None"))
     return needsRepair
 end
