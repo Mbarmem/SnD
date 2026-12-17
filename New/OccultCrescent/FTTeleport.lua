@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.0.3
+version: 2.0.4
 description: Occult Crescent - Approach the Forked Tower Teleportation Sigil and interact with it
 plugin_dependencies:
 - vnavmesh
@@ -54,9 +54,7 @@ SigilRange = 3
 -------------------
 
 function StopSigilPath()
-    if PathStarted and (PathIsRunning() or PathfindInProgress()) then
-        PathStop()
-    end
+    PathStopIfStarted(PathStarted)
     PathStarted = false
 end
 
@@ -79,13 +77,13 @@ function CanApproach()
 end
 
 function PrepareFTTeleport()
-    if type(IsPlayerMoving) ~= "function" or not WaitForPlayer(LoadTimeout) or IsBetweenAreas() or IsDead() or IsInCombat() then
+    if type(IsPlayerMoving) ~= "function" or type(PathIsIdle) ~= "function" or type(PathStopIfStarted) ~= "function" or type(VnavmeshIsReady) ~= "function" or not WaitForPlayer(LoadTimeout) or IsBetweenAreas() or IsDead() or IsInCombat() then
         Echo(string.format("Player unavailable before approaching the Teleportation Sigil..!!"), LogPrefix)
         LogInfo(string.format("%s Player unavailable before approaching the Teleportation Sigil..!!", LogPrefix))
         return false
     end
 
-    if PathIsRunning() or PathfindInProgress() then
+    if not PathIsIdle() then
         Echo(string.format("Finish the current path before approaching the Teleportation Sigil..!!"), LogPrefix)
         LogInfo(string.format("%s Finish the current path before approaching the Teleportation Sigil..!!", LogPrefix))
         return false
@@ -150,14 +148,14 @@ function MoveToSigil()
             return false
         end
 
-        local moving = PathIsRunning() or PathfindInProgress()
+        local moving = not PathIsIdle()
         if not PathStarted then
             if moving then
                 Echo(string.format("Another path started before moving to the Teleportation Sigil..!!"), LogPrefix)
                 LogInfo(string.format("%s Another path started before moving to the Teleportation Sigil..!!", LogPrefix))
                 return false
             end
-            if IPC.vnavmesh.IsReady() then
+            if VnavmeshIsReady() then
                 PathStarted   = PathfindAndMoveTo(position.X, position.Y, position.Z, false)
                 if not PathStarted then
                     Echo(string.format("Could not start the path to the Teleportation Sigil..!!"), LogPrefix)
@@ -177,7 +175,7 @@ function MoveToSigil()
 
     StopSigilPath()
     deadline = os.time() + StopTimeout
-    while PathIsRunning() or PathfindInProgress() or not IsPlayerAvailable() do
+    while not PathIsIdle() or not IsPlayerAvailable() do
         if os.time() >= deadline then
             Echo(string.format("Movement did not stop at the Teleportation Sigil..!!"), LogPrefix)
             LogInfo(string.format("%s Movement did not stop at the Teleportation Sigil..!!", LogPrefix))
