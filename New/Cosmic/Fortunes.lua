@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.1.2
+version: 2.1.3
 description: Cosmic Exploration - Play Cosmic Fortunes in the current sector
 plugin_dependencies:
 - vnavmesh
@@ -124,10 +124,9 @@ WheelSlots     = 7
 
 function StopMoving()
     if Moving then
-        Moving = false
-        if PathfindInProgress() or PathIsRunning() then
-            PathStop()
-        end
+        local owned = Moving
+        Moving      = false
+        PathStopIfStarted(owned)
     end
 end
 
@@ -169,7 +168,7 @@ function PrepareFortunes()
         return false
     end
 
-    if IsAddonReady("SelectYesno") or IsAddonReady("SelectString") or IsAddonReady("Talk") or PathfindInProgress() or PathIsRunning() then
+    if IsAddonReady("SelectYesno") or IsAddonReady("SelectString") or IsAddonReady("Talk") or not PathIsIdle() then
         Echo(string.format("Finish moving and close other dialogue windows before starting..!!"), LogPrefix)
         LogInfo(string.format("%s Finish moving and close other dialogue windows before starting..!!", LogPrefix))
         return false
@@ -196,7 +195,7 @@ function FindOrbitingway()
 end
 
 function MoveToOrbitingway()
-    if not WaitForPlayer(LoadTimeout) or not InSector() or PathfindInProgress() or PathIsRunning() then
+    if not WaitForPlayer(LoadTimeout) or not InSector() or not PathIsIdle() then
         Echo(string.format("Cannot approach Orbitingway right now..!!"), LogPrefix)
         LogInfo(string.format("%s Cannot approach Orbitingway right now..!!", LogPrefix))
         return false
@@ -227,11 +226,11 @@ function MoveToOrbitingway()
     local x, y, z = position.X, position.Y, position.Z
     if GetDistanceToPoint(x, y, z) > NpcRange then
         local readyBy = os.time() + LoadTimeout
-        while InSector() and not IPC.vnavmesh.IsReady() and os.time() < readyBy do
+        while InSector() and not VnavmeshIsReady() and os.time() < readyBy do
             Wait(PollSeconds)
         end
 
-        if not InSector() or not IPC.vnavmesh.IsReady() or PathfindInProgress() or PathIsRunning() then
+        if not InSector() or not VnavmeshIsReady() or not PathIsIdle() then
             Echo(string.format("Navigation unavailable in %s..!!", Sector.name), LogPrefix)
             LogInfo(string.format("%s Navigation unavailable in %s..!!", LogPrefix, Sector.name))
             return false
@@ -242,7 +241,7 @@ function MoveToOrbitingway()
         Moving = true
         PathfindAndMoveTo(x, y, z, false)
         while InSector() and os.time() < deadline and GetDistanceToPoint(x, y, z) > NpcRange do
-            if os.time() >= started + PathStartTimeout and not PathfindInProgress() and not PathIsRunning() then
+            if os.time() >= started + PathStartTimeout and PathIsIdle() then
                 break
             end
 
@@ -252,7 +251,7 @@ function MoveToOrbitingway()
         StopMoving()
     end
 
-    if not WaitForPlayer(LoadTimeout) or not InSector() or GetDistanceToPoint(x, y, z) > NpcRange or PathfindInProgress() or PathIsRunning() then
+    if not WaitForPlayer(LoadTimeout) or not InSector() or GetDistanceToPoint(x, y, z) > NpcRange or not PathIsIdle() then
         Echo(string.format("Could not reach Orbitingway in %s..!!", Sector.name), LogPrefix)
         LogInfo(string.format("%s Could not reach Orbitingway in %s..!!", LogPrefix, Sector.name))
         return false
@@ -334,8 +333,7 @@ function WheelWeight(addon, startIndex, wheel)
     local count   = 0
     local visible = 0
     for slot = 0, WheelSlots - 1 do
-        local value  = addon:GetAtkValue(startIndex + slot * ItemStride)
-        local itemId = value and tonumber(value.ValueString)
+        local itemId = GetAtkNumber(addon, startIndex + slot * ItemStride)
         if not itemId or itemId < 0 or itemId % 1 ~= 0 then
             return nil
         end
