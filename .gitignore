@@ -12,3 +12,6 @@ Legacy/
 
 # 🧪 Ignore local regression tests
 tests/
+
+# 📋 Ignore local audit notes
+Audit.md
