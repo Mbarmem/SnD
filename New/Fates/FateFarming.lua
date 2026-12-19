@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.2.9
+version: 3.3.0
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -211,7 +211,7 @@ ChocoboFailures                = 0
 ChocoboRetryAt                 = 0
 FoodRetryAt                    = 0
 PotionRetryAt                  = 0
-GemAnnouncementLock            = false
+LastGemCount                   = nil
 DeathAnnouncementLock          = false
 DeathPromptLogged              = false
 MovingAnnouncementLock         = false
@@ -228,6 +228,8 @@ ShouldSummonChocobo            = false
 BossFatesClass                 = nil
 ActivePreset                   = nil
 PathStarted                    = false
+PathStopPending                = false
+ApproachStalledSince           = nil
 HasFlownUpYet                  = false
 TextAdvanceStarted             = false
 PreviousAoE                    = nil
@@ -303,6 +305,7 @@ ShouldGrandCompanyTurnIn  = Config.Get("Dump extra gear at GC?")
 -------------------
 
 PluginTimeout           = 5
+PathStopTimeout         = 5
 TravelAttempts          = 3
 UnstartedDuration       = 900
 LoadTimeout             = 120
@@ -326,6 +329,7 @@ MenuDelay               = 2
 RetryDelay              = 3
 IdleDelay               = 10
 StuckCheckSeconds       = 10
+ApproachStallSeconds    = 5
 ApproachDelay           = 5.002
 CastDelay               = 5.003
 MovementDelay           = 5.004
@@ -1191,10 +1195,24 @@ end
 -------------------
 
 function StopFatePath()
-    if PathStarted then
-        local owned = PathStarted
-        PathStarted = false
-        PathStopIfStarted(owned)
+    ApproachStalledSince = nil
+    if not PathStarted then
+        return
+    end
+
+    local stopped = WaitUntil(function()
+        if PathfindInProgress() then
+            return false
+        end
+
+        PathStopIfStarted(PathStarted)
+        return PathIsIdle()
+    end, PathStopTimeout, PollSeconds)
+
+    PathStarted     = not stopped
+    PathStopPending = not stopped
+    if PathStopPending then
+        LogDebug(string.format("%s Still waiting for the FATE path to stop..!!", LogPrefix))
     end
 end
 
@@ -1257,6 +1275,10 @@ end
 -- SND runs this when the script finishes, fails or is stopped
 function OnCleanup()
     StopFatePath()
+    if PathStopPending then
+        Echo(string.format("Could not confirm the FATE path stopped. Check vnavmesh..!!"), LogPrefix)
+        LogInfo(string.format("%s Could not confirm the FATE path stopped. Check vnavmesh..!!", LogPrefix))
+    end
 
     if not TurnOffCombatMods() and not TurnOffCombatMods() then
         Echo(string.format("Check rotation, presets, AI, follow settings and role distance after cleanup..!!"), LogPrefix)
@@ -1784,7 +1806,7 @@ function BuildFateTable(fateObj)
         duration    = fateObj.Duration,
         startTime   = fateObj.StartTimeEpoch,
         position    = fateObj.Location,
-        isBonusFate = fateObj.IsBonus,
+        isBonusFate = fateObj.IsBonus == true,
     }
 
     fateTable.npcName = GetFateNpcName(fateTable.fateName)
@@ -1834,34 +1856,30 @@ function PreferFate(candidate, selected)
         return true
     end
 
-    local candidateWaiting = candidate.startTime == 0 and candidate.npcName ~= nil and not candidate.isBonusFate
-    local selectedWaiting  = selected.startTime == 0 and selected.npcName ~= nil and not selected.isBonusFate
+    if candidate.isBonusFate ~= selected.isBonusFate then
+        return candidate.isBonusFate
+    end
+
+    local candidateWaiting = candidate.startTime == 0 and candidate.npcName ~= nil
+    local selectedWaiting  = selected.startTime == 0 and selected.npcName ~= nil
     if candidateWaiting ~= selectedWaiting then
         return not candidateWaiting
     end
 
-    local cost     = GetDistanceToPointWithAetheryteTravel(candidate.position)
-    local previous = GetDistanceToPointWithAetheryteTravel(selected.position)
-    if cost ~= previous then
-        return cost < previous
+    if candidate.travelCost ~= selected.travelCost then
+        return candidate.travelCost < selected.travelCost
     end
 
     if candidate.fateObject.Progress ~= selected.fateObject.Progress then
         return candidate.fateObject.Progress > selected.fateObject.Progress
     end
 
-    if candidate.isBonusFate ~= selected.isBonusFate then
-        return candidate.isBonusFate
-    end
-
     if candidate.timeLeft ~= selected.timeLeft then
         return candidate.timeLeft > selected.timeLeft
     end
 
-    local distance = DistanceToPosition(candidate.position)
-    local other    = DistanceToPosition(selected.position)
-    if distance ~= other then
-        return distance < other
+    if candidate.distance ~= selected.distance then
+        return candidate.distance < selected.distance
     end
 
     return candidate.fateId < selected.fateId
@@ -1879,7 +1897,14 @@ function SelectNextFate()
         local position = fate and fate.Location
         if IsFateActive(fate) and fate.Id and fate.Name and fate.Progress and fate.StartTimeEpoch and fate.Duration and position and (position.X ~= 0 or position.Z ~= 0) then
             local candidate = BuildFateTable(fate)
-            if IsEligibleFate(candidate) and PreferFate(candidate, selected) then
+            local eligible  = IsEligibleFate(candidate)
+            local remaining = candidate.startTime == 0 and "unstarted" or string.format("%.0fs", candidate.timeLeft)
+            candidate.travelCost, candidate.distance = GetDistanceToPointWithAetheryteTravel(position)
+            LogDebug(string.format("%s FATE #%s %s -> bonus=%s, eligible=%s, distance=%.2f, travel cost=%.2f, progress=%s%%, time left=%s..!!",
+                LogPrefix, candidate.fateId, candidate.fateName, tostring(candidate.isBonusFate), tostring(eligible),
+                candidate.distance, candidate.travelCost, fate.Progress, remaining))
+
+            if eligible and PreferFate(candidate, selected) then
                 selected = candidate
             end
         end
@@ -1918,10 +1943,16 @@ function StartFatePath(flag, fly)
         return
     end
 
-    PathStarted = false
+    PathStarted          = false
+    PathStopPending      = false
+    ApproachStalledSince = nil
 
     if flag then
         PathStarted = VnavmeshMoveToFlag(fly)
+        if PathStarted then
+            LastStuckCheckTime     = os.time()
+            LastStuckCheckPosition = GetPlayerPosition()
+        end
     else
         local target   = Entity.Target
         local position = target and target.Position
@@ -1933,7 +1964,9 @@ end
 
 function MoveToPosition(position, fly)
     if position and PathIsIdle() then
-        PathStarted = PathfindAndMoveTo(position.X, position.Y, position.Z, fly)
+        PathStopPending      = false
+        ApproachStalledSince = nil
+        PathStarted          = PathfindAndMoveTo(position.X, position.Y, position.Z, fly)
     end
 end
 
@@ -2002,11 +2035,12 @@ end
 
 function GetDistanceToPointWithAetheryteTravel(position)
     local distance = DistanceToPosition(position)
+    local cost     = distance
     for _, aetheryte in ipairs(SelectedZone.aetheryteList) do
-        distance = math.min(distance, DistanceBetweenPositions(aetheryte.position, position) + TeleportPenalty)
+        cost = math.min(cost, DistanceBetweenPositions(aetheryte.position, position) + TeleportPenalty)
     end
 
-    return distance
+    return cost, distance
 end
 
 function GetClosestAetheryte(position, teleportTimePenalty)
@@ -2397,40 +2431,39 @@ end
 
 function MiddleOfFateDismount()
     if not CurrentFate or not IsFateActive(CurrentFate.fateObject) then
+        StopFatePath()
         State = CharacterState.ready
         return
     end
 
-    if Svc.Targets.Target ~= nil then
-        if FateTargetDistance() > (MaxDistance + GetTargetHitboxRadius() + DismountMargin) then
-            if PathIsIdle() then
-                LogDebug(string.format("%s Approaching the target before dismounting..!!", LogPrefix))
-                if Svc.Condition[CharacterCondition.inFlight] then
-                    StartFatePath(false, true)
-                else
-                    StartFatePath(false, false)
-                end
-            end
-        else
-            if IsMounted() then
-                LogDebug(string.format("%s Dismounting near the FATE target..!!", LogPrefix))
-                DismountForFate()
-            else
-                StopFatePath()
-                State = CharacterState.doFate
-            end
-        end
-    else
+    local flying = Svc.Condition[CharacterCondition.inFlight]
+    if not flying and not IsMounted() then
+        StopFatePath()
+        State = CharacterState.doFate
+        return
+    end
+
+    if Svc.Targets.Target == nil then
         AttemptToTargetClosestFateEnemy()
 
         if Svc.Targets.Target == nil and InActiveFate() and PathIsIdle() then
-            if IsMounted() then
-                DismountForFate()
-            else
-                State = CharacterState.doFate
-            end
+            DismountForFate()
         end
+
+        return
     end
+
+    if FateTargetDistance() > (MaxDistance + GetTargetHitboxRadius() + DismountMargin) then
+        if PathIsIdle() then
+            LogDebug(string.format("%s Approaching the target before dismounting..!!", LogPrefix))
+            StartFatePath(false, flying)
+        end
+
+        return
+    end
+
+    LogDebug(string.format("%s Dismounting near the FATE target..!!", LogPrefix))
+    DismountForFate()
 end
 
 function NpcDismount()
@@ -2452,7 +2485,7 @@ end
 function MoveToFate()
     SuccessiveInstanceChanges = 0
 
-    if not Player.Available then
+    if not Player.Available or (PathStarted and PathfindInProgress()) then
         return
     end
 
@@ -2461,6 +2494,12 @@ function MoveToFate()
         StopFatePath()
         MovingAnnouncementLock = false
         State                  = CharacterState.ready
+        return
+    end
+
+    if CurrentFate and CurrentFate.fateObject.InFate and Svc.Condition[CharacterCondition.inCombat] then
+        StopFatePath()
+        State = CharacterState.doFate
         return
     end
 
@@ -3109,8 +3148,6 @@ function DoFate()
         return
     end
 
-    GemAnnouncementLock = false
-
     if not IgnoreForlorns then
         Execute("/target Forlorn Maiden")
         if not IgnoreBigForlornOnly then
@@ -3235,8 +3272,9 @@ function Ready()
     local shouldWaitForBonusBuff = WaitIfBonusBuff and (HasStatusId(FateBonusStatusId) or HasStatusId(AlternateFateBonusStatusId))
     local needsRepair            = NeedsRepair(RemainingDurabilityToRepair)
     local spiritbonded           = CanExtractMateria()
-    if not GemAnnouncementLock and (EchoLevel == "all" or EchoLevel == "gems") then
-        GemAnnouncementLock = true
+    local announceGems           = BicolorGemCount ~= LastGemCount and (LastGemCount ~= nil or not CompanionScriptMode or BicolorGemCount >= GemstoneCap)
+    LastGemCount                 = BicolorGemCount
+    if announceGems and (EchoLevel == "all" or EchoLevel == "gems") then
         if BicolorGemCount >= GemThreshold then
             Echo(string.format("You're almost capped with %s/%d gems! %s..!!", tostring(BicolorGemCount), GemstoneCap, AlertSound), LogPrefix)
             LogInfo(string.format("%s You're almost capped with %s/%d gems! %s..!!", LogPrefix, tostring(BicolorGemCount), GemstoneCap, AlertSound))
@@ -3728,6 +3766,22 @@ CharacterState = {
 --    Main    --
 ----------------
 
+function CheckFateApproach(blocked, moving)
+    local approaching = State == CharacterState.middleOfFateDismount or State == CharacterState.interactWithNpc or (State == CharacterState.doFate and not Svc.Condition[CharacterCondition.inCombat])
+    if blocked or not PathStarted or not approaching or moving or Svc.Condition[CharacterCondition.casting] then
+        ApproachStalledSince = nil
+        return
+    end
+
+    local now = os.time()
+    if not ApproachStalledSince then
+        ApproachStalledSince = now
+    elseif now - ApproachStalledSince >= ApproachStallSeconds then
+        LogDebug(string.format("%s No movement for %d seconds. Clearing the stalled FATE approach..!!", LogPrefix, ApproachStallSeconds))
+        StopFatePath()
+    end
+end
+
 function CheckFarmingStep(blocked)
     local step    = nil
     local timeout = StepTimeout
@@ -3857,14 +3911,19 @@ function RunFateFarming()
             return false
         end
 
-        if PathStarted and PathIsIdle() then
+        if PathStopPending then
+            if not PathfindInProgress() then
+                StopFatePath()
+            end
+        elseif PathStarted and PathIsIdle() then
             PathStarted = false
         end
 
         local nearestFate = Fates.GetNearestFate()
+        local moving      = IsPlayerMoving()
         if IsDead() then
             State = CharacterState.dead
-        elseif State ~= CharacterState.dead and Player and not IsPlayerMoving() then
+        elseif State ~= CharacterState.dead and Player and not moving then
             if State ~= CharacterState.unexpectedCombat and State ~= CharacterState.doFate and State ~= CharacterState.waitForContinuation and State ~= CharacterState.collectionsFateTurnIn and Svc.Condition[CharacterCondition.inCombat] and (not InActiveFate() or (nearestFate and IsCollectionsFate(nearestFate.Name) and nearestFate.Progress == 100)) then
                 State = CharacterState.unexpectedCombat
             end
@@ -3891,7 +3950,8 @@ function RunFateFarming()
             return false
         end
 
-        if not blocked then
+        CheckFateApproach(blocked or PathStopPending, moving)
+        if not blocked and not PathStopPending then
             State()
         end
 
