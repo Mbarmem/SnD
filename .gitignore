@@ -9,3 +9,6 @@ Legacy/
 
 # ⚙ Ignore local VS Code settings
 .vscode/
+
+# 🧪 Ignore local regression tests
+tests/
