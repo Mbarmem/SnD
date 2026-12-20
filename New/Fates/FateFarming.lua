@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.3.0
+version: 3.4.0
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -104,42 +104,118 @@ configs:
     choices:
       - "None"
       - "Alexandrian Axe Beak Wing"
-      - "Alpaca Fillet"
       - "Almasty Fur"
+      - "Alpaca Fillet"
       - "Amra"
+      - "Atrociraptor Skin"
       - "Berkanan Sap"
       - "Bicolor Gemstone Voucher"
       - "Bird of Elpis Breast"
-      - "Branchbearer Fruit"
       - "Br'aax Hide"
+      - "Branchbearer Fruit"
+      - "Cubus Flesh"
       - "Dynamis Crystal"
       - "Dynamite Ash"
       - "Egg of Elpis"
       - "Gaja Hide"
       - "Gargantua Hide"
       - "Gomphotherium Skin"
+      - "Green Glider Skin"
       - "Hammerhead Crocodile Skin"
       - "Hamsa Tenderloin"
+      - "Hoptrap Leaf"
+      - "Hydrozoan Umbrella"
+      - "Island Wolf Fang"
       - "Kumbhira Skin"
       - "Lesser Apollyon Shell"
+      - "Lorikeet Down"
+      - "Lorikeet Egg"
       - "Lunatender Blossom"
       - "Luncheon Toad Skin"
       - "Megamaguey Pineapple"
       - "Mousse Flesh"
       - "Nopalitender Tuna"
-      - "Ovibos Milk"
       - "Ophiotauros Hide"
+      - "Ovibos Milk"
+      - "Ovim Fleece"
+      - "Ovim Meat"
       - "Petalouda Scales"
       - "Poison Frog Secretions"
+      - "Rail Tenderloin"
       - "Rroneek Chuck"
       - "Rroneek Fleece"
       - "Saiga Hide"
+      - "Sea Swallow Skin"
+      - "Silkmoth Scales"
       - "Silver Lobo Hide"
+      - "Smilodon Skin"
       - "Swampmonk Thigh"
       - "Tumbleclaw Weeds"
       - "Turali Bicolor Gemstone Voucher"
       - "Ty'aitya Wingblade"
       - "Ut'ohmu Siderite"
+      - "Vampire Cup Vine"
+      - "Vampire Vine Sap"
+      - "Yakow Chuck"
+      - "Zonure Skin"
+  Fallback material:
+    description: If all sellers are closed, try a material with another seller. None stops the run.
+    default: "None"
+    is_choice: true
+    choices:
+      - "None"
+      - "Alexandrian Axe Beak Wing"
+      - "Almasty Fur"
+      - "Alpaca Fillet"
+      - "Amra"
+      - "Atrociraptor Skin"
+      - "Berkanan Sap"
+      - "Bird of Elpis Breast"
+      - "Br'aax Hide"
+      - "Branchbearer Fruit"
+      - "Cubus Flesh"
+      - "Dynamis Crystal"
+      - "Dynamite Ash"
+      - "Egg of Elpis"
+      - "Gaja Hide"
+      - "Gargantua Hide"
+      - "Gomphotherium Skin"
+      - "Green Glider Skin"
+      - "Hammerhead Crocodile Skin"
+      - "Hamsa Tenderloin"
+      - "Hoptrap Leaf"
+      - "Hydrozoan Umbrella"
+      - "Island Wolf Fang"
+      - "Kumbhira Skin"
+      - "Lesser Apollyon Shell"
+      - "Lorikeet Down"
+      - "Lorikeet Egg"
+      - "Lunatender Blossom"
+      - "Luncheon Toad Skin"
+      - "Megamaguey Pineapple"
+      - "Mousse Flesh"
+      - "Nopalitender Tuna"
+      - "Ophiotauros Hide"
+      - "Ovibos Milk"
+      - "Ovim Fleece"
+      - "Ovim Meat"
+      - "Petalouda Scales"
+      - "Poison Frog Secretions"
+      - "Rail Tenderloin"
+      - "Rroneek Chuck"
+      - "Rroneek Fleece"
+      - "Saiga Hide"
+      - "Sea Swallow Skin"
+      - "Silkmoth Scales"
+      - "Silver Lobo Hide"
+      - "Smilodon Skin"
+      - "Swampmonk Thigh"
+      - "Tumbleclaw Weeds"
+      - "Ty'aitya Wingblade"
+      - "Vampire Cup Vine"
+      - "Vampire Vine Sap"
+      - "Yakow Chuck"
+      - "Zonure Skin"
   Chocobo Companion Stance:
     description: Choose None to skip summoning the chocobo.
     default: "Healer"
@@ -225,7 +301,6 @@ MainClass                      = nil
 EntityWrapper                  = nil
 ShouldExchangeBicolorGemstones = false
 ShouldSummonChocobo            = false
-BossFatesClass                 = nil
 ActivePreset                   = nil
 PathStarted                    = false
 PathStopPending                = false
@@ -249,6 +324,15 @@ ForlornMarked                  = false
 BicolorGemCount                = nil
 SelectedZone                   = nil
 SelectedBicolorExchangeData    = nil
+ClosedTraders                  = {}
+ExchangeActive                 = false
+ExchangeDeadline               = nil
+ExchangeConfirmed              = false
+ExchangeFull                   = false
+TraderFailed                   = false
+DutyInterrupted                = false
+TraderInterruptions            = 0
+MultiZoneDomain                = nil
 MaxDistance                    = nil
 RotationOwned                  = false
 RotationPlugin                 = nil
@@ -293,6 +377,7 @@ Potion                    = Config.Get("Potion")
 ChocoboStance             = Config.Get("Chocobo Companion Stance")
 ShouldAutoBuyGysahlGreens = Config.Get("Buy Gysahl Greens?")
 ItemToPurchase            = Config.Get("Exchange bicolor gemstones for")
+FallbackMaterial          = Config.Get("Fallback material")
 ReturnOnDeath             = Config.Get("Return on death?")
 SelfRepair                = Config.Get("Self repair?")
 Retainers                 = Config.Get("Pause for retainers?")
@@ -327,6 +412,12 @@ ActionDelay             = 0.5
 TravelPollSeconds       = 1
 MenuDelay               = 2
 RetryDelay              = 3
+TraderAttempts          = 3
+TraderInterruptLimit    = 3
+TraderTimeout           = 30
+ExchangeTimeout         = 3600
+ShopUpdateTimeout       = 5
+PurchaseTimeout         = 15
 IdleDelay               = 10
 StuckCheckSeconds       = 10
 ApproachStallSeconds    = 5
@@ -342,7 +433,10 @@ SecondsPerMinute        = 60
 GysahlGreensId         = 4868
 DarkMatterId           = 33916
 BicolorGemstoneId      = 26807
+MultiZoneResultKey     = "SnD.MultiZoneFarming.FateFarming"
 GemstoneCap            = 1500
+MaxMaterialPrice       = 3
+MaxExchangeLot         = 99
 GreensShopIndex        = 5
 DarkMatterShopIndex    = 40
 SupplyPurchaseQuantity = 99
@@ -378,6 +472,7 @@ MaxFateMinutes     = 100
 
 InteractionRange        = 5
 ShopReach               = 9
+TraderTravelRange       = 150
 CompanyOfficerRange     = 10
 InstanceChangeRange     = 10
 AetheryteWaitRange      = 20
@@ -471,75 +566,321 @@ OccupiedDuringInteraction      = 33
 --    Bicolor Exchange    --
 ----------------------------
 
+ShadowbringersStock = {
+    { itemName = "Smilodon Skin",      itemId = 27732, price = 2 },
+    { itemName = "Hoptrap Leaf",       itemId = 27763, price = 1 },
+    { itemName = "Silkmoth Scales",    itemId = 27764, price = 1 },
+    { itemName = "Island Wolf Fang",   itemId = 27798, price = 1 },
+    { itemName = "Rail Tenderloin",    itemId = 27850, price = 1 },
+    { itemName = "Ovim Meat",          itemId = 27852, price = 1 },
+    { itemName = "Zonure Skin",        itemId = 27735, price = 2 },
+    { itemName = "Ovim Fleece",        itemId = 27756, price = 2 },
+    { itemName = "Green Glider Skin",  itemId = 27733, price = 2 },
+    { itemName = "Lorikeet Down",      itemId = 27797, price = 2 },
+    { itemName = "Lorikeet Egg",       itemId = 27851, price = 1 },
+    { itemName = "Atrociraptor Skin",  itemId = 27734, price = 2 },
+    { itemName = "Vampire Cup Vine",   itemId = 27773, price = 1 },
+    { itemName = "Vampire Vine Sap",   itemId = 27774, price = 1 },
+    { itemName = "Sea Swallow Skin",   itemId = 27736, price = 2 },
+    { itemName = "Cubus Flesh",        itemId = 27799, price = 2 },
+    { itemName = "Hydrozoan Umbrella", itemId = 27800, price = 2 }
+}
+
+EndwalkerStock = {
+    { itemName = "Bicolor Gemstone Voucher", itemId = 35833, price = 100 },
+    { itemName = "Luncheon Toad Skin",       itemId = 36243, price = 2 },
+    { itemName = "Yakow Chuck",              itemId = 36254, price = 2 },
+    { itemName = "Berkanan Sap",             itemId = 36261, price = 2 },
+    { itemName = "Gaja Hide",                itemId = 36242, price = 2 },
+    { itemName = "Kumbhira Skin",            itemId = 36245, price = 2 },
+    { itemName = "Hamsa Tenderloin",         itemId = 36253, price = 2 },
+    { itemName = "Amra",                     itemId = 36264, price = 2 },
+    { itemName = "Almasty Fur",              itemId = 36203, price = 2 },
+    { itemName = "Saiga Hide",               itemId = 36244, price = 2 },
+    { itemName = "Ovibos Milk",              itemId = 36255, price = 2 },
+    { itemName = "Mousse Flesh",             itemId = 36257, price = 2 },
+    { itemName = "Lunatender Blossom",       itemId = 36258, price = 2 },
+    { itemName = "Dynamite Ash",             itemId = 36259, price = 2 },
+    { itemName = "Ophiotauros Hide",         itemId = 36246, price = 2 },
+    { itemName = "Egg of Elpis",             itemId = 36256, price = 2 },
+    { itemName = "Bird of Elpis Breast",     itemId = 36630, price = 2 },
+    { itemName = "Petalouda Scales",         itemId = 36260, price = 2 },
+    { itemName = "Dynamis Crystal",          itemId = 36262, price = 2 }
+}
+
+DawntrailStock = {
+    { itemName = "Turali Bicolor Gemstone Voucher", itemId = 43961, price = 100 },
+    { itemName = "Silver Lobo Hide",                itemId = 44053, price = 3 },
+    { itemName = "Alpaca Fillet",                   itemId = 44063, price = 3 },
+    { itemName = "Megamaguey Pineapple",            itemId = 44067, price = 3 },
+    { itemName = "Hammerhead Crocodile Skin",       itemId = 44054, price = 3 },
+    { itemName = "Swampmonk Thigh",                 itemId = 44064, price = 3 },
+    { itemName = "Poison Frog Secretions",          itemId = 44068, price = 3 },
+    { itemName = "Lesser Apollyon Shell",           itemId = 44069, price = 3 },
+    { itemName = "Br'aax Hide",                     itemId = 44055, price = 3 },
+    { itemName = "Branchbearer Fruit",              itemId = 44065, price = 3 },
+    { itemName = "Ty'aitya Wingblade",              itemId = 44070, price = 3 },
+    { itemName = "Rroneek Fleece",                  itemId = 44027, price = 3 },
+    { itemName = "Rroneek Chuck",                   itemId = 44106, price = 3 },
+    { itemName = "Nopalitender Tuna",               itemId = 44066, price = 3 },
+    { itemName = "Tumbleclaw Weeds",                itemId = 44071, price = 3 },
+    { itemName = "Alexandrian Axe Beak Wing",       itemId = 44072, price = 3 },
+    { itemName = "Gomphotherium Skin",              itemId = 44056, price = 3 },
+    { itemName = "Gargantua Hide",                  itemId = 44057, price = 3 }
+}
+
+-- Regional sellers precede their town alternatives.
 BicolorExchangeData = {
     {
-        shopKeepName  = "Gadfrid",
-        zoneName      = "Old Sharlayan",
-        zoneId        = 962,
-        aetheryteName = "Old Sharlayan",
-        position      = Vector3(78, 5, -37),
+        shopKeepName  = "Faezbroes",
+        zoneId        = 956,
+        aetheryteName = "The Archeion",
+        position      = Vector3(423.56, 166.28, -423.98),
         shopItems     = {
-            { itemName = "Bicolor Gemstone Voucher", itemIndex = 8,  price = 100 },
-            { itemName = "Ovibos Milk",              itemIndex = 9,  price = 2 },
-            { itemName = "Hamsa Tenderloin",         itemIndex = 10, price = 2 },
-            { itemName = "Yakow Chuck",              itemIndex = 11, price = 2 },
-            { itemName = "Bird of Elpis Breast",     itemIndex = 12, price = 2 },
-            { itemName = "Egg of Elpis",             itemIndex = 13, price = 2 },
-            { itemName = "Amra",                     itemIndex = 14, price = 2 },
-            { itemName = "Dynamis Crystal",          itemIndex = 15, price = 2 },
-            { itemName = "Almasty Fur",              itemIndex = 16, price = 2 },
-            { itemName = "Gaja Hide",                itemIndex = 17, price = 2 },
-            { itemName = "Luncheon Toad Skin",       itemIndex = 18, price = 2 },
-            { itemName = "Saiga Hide",               itemIndex = 19, price = 2 },
-            { itemName = "Kumbhira Skin",            itemIndex = 20, price = 2 },
-            { itemName = "Ophiotauros Hide",         itemIndex = 21, price = 2 },
-            { itemName = "Berkanan Sap",             itemIndex = 22, price = 2 },
-            { itemName = "Dynamite Ash",             itemIndex = 23, price = 2 },
-            { itemName = "Lunatender Blossom",       itemIndex = 24, price = 2 },
-            { itemName = "Mousse Flesh",             itemIndex = 25, price = 2 },
-            { itemName = "Petalouda Scales",         itemIndex = 26, price = 2 },
+            { itemName = "Luncheon Toad Skin", itemId = 36243, price = 2 },
+            { itemName = "Yakow Chuck",        itemId = 36254, price = 2 },
+            { itemName = "Berkanan Sap",       itemId = 36261, price = 2 }
         }
     },
     {
-        shopKeepName  = "Beryl",
-        zoneName      = "Solution Nine",
-        zoneId        = 1186,
-        aetheryteName = "Solution Nine",
-        position      = Vector3(-198.47, 0.92, -6.95),
-        miniAethernet = {
-            name     = "Nexus Arcade",
-            position = Vector3(-157.74, 0.29, 17.43)
-        },
-        shopItems = {
-            { itemName = "Turali Bicolor Gemstone Voucher", itemIndex = 6,  price = 100 },
-            { itemName = "Alpaca Fillet",                   itemIndex = 7,  price = 3 },
-            { itemName = "Swampmonk Thigh",                 itemIndex = 8,  price = 3 },
-            { itemName = "Rroneek Chuck",                   itemIndex = 9,  price = 3 },
-            { itemName = "Megamaguey Pineapple",            itemIndex = 10, price = 3 },
-            { itemName = "Branchbearer Fruit",              itemIndex = 11, price = 3 },
-            { itemName = "Nopalitender Tuna",               itemIndex = 12, price = 3 },
-            { itemName = "Rroneek Fleece",                  itemIndex = 13, price = 3 },
-            { itemName = "Silver Lobo Hide",                itemIndex = 14, price = 3 },
-            { itemName = "Hammerhead Crocodile Skin",       itemIndex = 15, price = 3 },
-            { itemName = "Br'aax Hide",                     itemIndex = 16, price = 3 },
-            { itemName = "Gomphotherium Skin",              itemIndex = 17, price = 3 },
-            { itemName = "Gargantua Hide",                  itemIndex = 18, price = 3 },
-            { itemName = "Ty'aitya Wingblade",              itemIndex = 19, price = 3 },
-            { itemName = "Poison Frog Secretions",          itemIndex = 20, price = 3 },
-            { itemName = "Alexandrian Axe Beak Wing",       itemIndex = 21, price = 3 },
-            { itemName = "Lesser Apollyon Shell",           itemIndex = 22, price = 3 },
-            { itemName = "Tumbleclaw Weeds",                itemIndex = 23, price = 3 },
+        shopKeepName  = "Mahveydah",
+        zoneId        = 957,
+        aetheryteName = "Yedlihmad",
+        position      = Vector3(218.65, 4.76, 658.84),
+        shopItems     = {
+            { itemName = "Gaja Hide",        itemId = 36242, price = 2 },
+            { itemName = "Kumbhira Skin",    itemId = 36245, price = 2 },
+            { itemName = "Hamsa Tenderloin", itemId = 36253, price = 2 },
+            { itemName = "Amra",             itemId = 36264, price = 2 }
+        }
+    },
+    {
+        shopKeepName  = "Zawawa",
+        zoneId        = 958,
+        aetheryteName = "Camp Broken Glass",
+        position      = Vector3(-426.86, 22.36, 430.13),
+        shopItems     = {
+            { itemName = "Almasty Fur", itemId = 36203, price = 2 },
+            { itemName = "Saiga Hide",  itemId = 36244, price = 2 },
+            { itemName = "Ovibos Milk", itemId = 36255, price = 2 }
+        }
+    },
+    {
+        shopKeepName  = "Tradingway",
+        zoneId        = 959,
+        aetheryteName = "Bestways Burrow",
+        position      = Vector3(19.64, -132.95, -460.75),
+        shopItems     = {
+            { itemName = "Mousse Flesh",       itemId = 36257, price = 2 },
+            { itemName = "Lunatender Blossom", itemId = 36258, price = 2 },
+            { itemName = "Dynamite Ash",       itemId = 36259, price = 2 }
+        }
+    },
+    {
+        shopKeepName  = "Aisara",
+        zoneId        = 961,
+        aetheryteName = "Anagnorisis",
+        position      = Vector3(146.86, 10.39, 100.75),
+        shopItems     = {
+            { itemName = "Ophiotauros Hide",     itemId = 36246, price = 2 },
+            { itemName = "Egg of Elpis",         itemId = 36256, price = 2 },
+            { itemName = "Bird of Elpis Breast", itemId = 36630, price = 2 },
+            { itemName = "Petalouda Scales",     itemId = 36260, price = 2 }
+        }
+    },
+    {
+        shopKeepName  = "N-1499",
+        zoneId        = 960,
+        aetheryteName = "Base Omicron",
+        position      = Vector3(468.98, 437.00, 330.62),
+        shopItems     = {
+            { itemName = "Dynamis Crystal", itemId = 36262, price = 2 }
+        }
+    },
+    {
+        shopKeepName  = "Tepli",
+        zoneId        = 1187,
+        aetheryteName = "Wachunpelo",
+        position      = Vector3(301.50, -172.28, -484.55),
+        shopItems     = {
+            { itemName = "Silver Lobo Hide",     itemId = 44053, price = 3 },
+            { itemName = "Alpaca Fillet",        itemId = 44063, price = 3 },
+            { itemName = "Megamaguey Pineapple", itemId = 44067, price = 3 }
+        }
+    },
+    {
+        shopKeepName  = "Kunuhali",
+        zoneId        = 1188,
+        aetheryteName = "Ok'hanu",
+        position      = Vector3(-200.34, 6.30, -522.77),
+        shopItems     = {
+            { itemName = "Hammerhead Crocodile Skin", itemId = 44054, price = 3 },
+            { itemName = "Swampmonk Thigh",           itemId = 44064, price = 3 },
+            { itemName = "Poison Frog Secretions",    itemId = 44068, price = 3 },
+            { itemName = "Lesser Apollyon Shell",     itemId = 44069, price = 3 }
         }
     },
     {
         shopKeepName  = "Rral Wuruq",
-        zoneName      = "Yak T'el",
         zoneId        = 1189,
         aetheryteName = "Iq Br'aax",
-        position      = Vector3(-381, 23, -436),
+        position      = Vector3(-381.56, 23.54, -436.93),
         shopItems     = {
-            { itemName = "Ut'ohmu Siderite", itemIndex = 8, price = 600 }
+            { itemName = "Br'aax Hide",        itemId = 44055, price = 3 },
+            { itemName = "Branchbearer Fruit", itemId = 44065, price = 3 },
+            { itemName = "Ty'aitya Wingblade", itemId = 44070, price = 3 },
+            { itemName = "Ut'ohmu Siderite",   itemId = 46852, price = 600 }
         }
+    },
+    {
+        shopKeepName  = "Mitepe",
+        zoneId        = 1190,
+        aetheryteName = "Hhusatahwi",
+        position      = Vector3(357.75, -1.49, 469.42),
+        shopItems     = {
+            { itemName = "Rroneek Fleece",    itemId = 44027, price = 3 },
+            { itemName = "Rroneek Chuck",     itemId = 44106, price = 3 },
+            { itemName = "Nopalitender Tuna", itemId = 44066, price = 3 },
+            { itemName = "Tumbleclaw Weeds",  itemId = 44071, price = 3 }
+        }
+    },
+    {
+        shopKeepName  = "Toashana",
+        zoneId        = 1191,
+        aetheryteName = "The Outskirts",
+        position      = Vector3(-258.37, 30.00, -594.20),
+        shopItems     = {
+            { itemName = "Alexandrian Axe Beak Wing", itemId = 44072, price = 3 },
+            { itemName = "Gomphotherium Skin",        itemId = 44056, price = 3 }
+        }
+    },
+    {
+        shopKeepName  = "Clerk PX-0029",
+        zoneId        = 1192,
+        aetheryteName = "Leynode Mnemo",
+        position      = Vector3(30.32, 53.20, 802.79),
+        shopItems     = {
+            { itemName = "Gargantua Hide", itemId = 44057, price = 3 }
+        }
+    },
+    {
+        shopKeepName  = "Siulmet",
+        zoneId        = 813,
+        aetheryteName = "Fort Jobb",
+        position      = Vector3(701.90, 21.80, -45.91),
+        shopItems     = {
+            { itemName = "Smilodon Skin",   itemId = 27732, price = 2 },
+            { itemName = "Hoptrap Leaf",    itemId = 27763, price = 1 },
+            { itemName = "Silkmoth Scales", itemId = 27764, price = 1 }
+        }
+    },
+    {
+        shopKeepName  = "Zumutt",
+        zoneId        = 814,
+        aetheryteName = "Tomra",
+        position      = Vector3(-482.86, 417.19, -629.04),
+        shopItems     = {
+            { itemName = "Island Wolf Fang", itemId = 27798, price = 1 },
+            { itemName = "Rail Tenderloin",  itemId = 27850, price = 1 }
+        }
+    },
+    {
+        shopKeepName  = "Halden",
+        zoneId        = 815,
+        aetheryteName = "Twine",
+        position      = Vector3(-541.65, 45.46, -217.40),
+        shopItems     = {
+            { itemName = "Ovim Meat",   itemId = 27852, price = 1 },
+            { itemName = "Zonure Skin", itemId = 27735, price = 2 },
+            { itemName = "Ovim Fleece", itemId = 27756, price = 2 }
+        }
+    },
+    {
+        shopKeepName  = "Sul Lad",
+        zoneId        = 816,
+        aetheryteName = "Lydha Lran",
+        position      = Vector3(-253.93, 40.32, 466.05),
+        shopItems     = {
+            { itemName = "Green Glider Skin", itemId = 27733, price = 2 },
+            { itemName = "Lorikeet Down",     itemId = 27797, price = 2 },
+            { itemName = "Lorikeet Egg",      itemId = 27851, price = 1 }
+        }
+    },
+    {
+        shopKeepName  = "Nacille",
+        zoneId        = 817,
+        aetheryteName = "Fanow",
+        position      = Vector3(323.08, 33.76, -162.04),
+        shopItems     = {
+            { itemName = "Atrociraptor Skin", itemId = 27734, price = 2 },
+            { itemName = "Vampire Cup Vine",  itemId = 27773, price = 1 },
+            { itemName = "Vampire Vine Sap",  itemId = 27774, price = 1 }
+        }
+    },
+    {
+        shopKeepName  = "Goushs Ooan",
+        zoneId        = 818,
+        aetheryteName = "The Ondo Cups",
+        position      = Vector3(586.61, 348.98, -173.63),
+        shopItems     = {
+            { itemName = "Sea Swallow Skin",   itemId = 27736, price = 2 },
+            { itemName = "Cubus Flesh",        itemId = 27799, price = 2 },
+            { itemName = "Hydrozoan Umbrella", itemId = 27800, price = 2 }
+        }
+    },
+    {
+        shopKeepName  = "Gadfrid",
+        zoneId        = 962,
+        aetheryteName = "Old Sharlayan",
+        position      = Vector3(78.37, 5.14, -36.78),
+        shopItems     = EndwalkerStock
+    },
+    {
+        shopKeepName  = "Sajareen",
+        zoneId        = 963,
+        aetheryteName = "Radz-at-Han",
+        position      = Vector3(-4.76, 0.90, -52.84),
+        shopItems     = EndwalkerStock
+    },
+    {
+        shopKeepName  = "Beryl",
+        zoneId        = 1186,
+        aetheryteName = "Solution Nine",
+        position      = Vector3(-198.78, 0.90, -4.33),
+        miniAethernet = {
+            name     = "Nexus Arcade",
+            position = Vector3(-157.74, 0.29, 17.43)
+        },
+        shopItems     = DawntrailStock
+    },
+    {
+        shopKeepName  = "Kajeel Ja",
+        zoneId        = 1185,
+        aetheryteName = "Tuliyollal",
+        position      = Vector3(-23.90, -10.00, 105.34),
+        miniAethernet = {
+            name     = "Bayside Bevy Marketplace",
+            position = Vector3(-14.98, -10.00, 135.58)
+        },
+        shopItems     = DawntrailStock
+    },
+    {
+        shopKeepName  = "Gramsol",
+        zoneId        = 819,
+        aetheryteName = "The Crystarium",
+        position      = Vector3(-6.76, -7.70, 118.52),
+        miniAethernet = {
+            name     = "Musica Universalis Markets",
+            position = Vector3(-6.14, -7.71, 148.74)
+        },
+        shopItems     = ShadowbringersStock
+    },
+    {
+        shopKeepName  = "Pedronille",
+        zoneId        = 820,
+        aetheryteName = "Eulmore",
+        position      = Vector3(-32.82, 84.18, 49.30),
+        shopItems     = ShadowbringersStock
     }
 }
 
@@ -828,7 +1169,8 @@ FatesData = {
                 { fateName = "Economic Peril",    npcName = "Jobb Guard" }
             },
             fatesWithContinuations = {
-                { fateName = "Behind Anemone Lines", continuationIsBoss = false }
+                "Toxic Nightshade",
+                "Behind Anemone Lines"
             },
             blacklistedFates = {}
         }
@@ -840,7 +1182,9 @@ FatesData = {
             collectionsFates = {
                 { fateName = "Ironbeard Builders - Rebuilt", npcName = "Tholl Engineer" }
             },
-            otherNpcFates          = {},
+            otherNpcFates = {
+                { fateName = "Ironbeard Builders - Resist", npcName = "Tholl Engineer" }
+            },
             fatesWithContinuations = {},
             specialFates           = {
                 "A Finale Most Formidable"
@@ -853,7 +1197,10 @@ FatesData = {
         zoneId    = 815,
         fatesList = {
             collectionsFates       = {},
-            otherNpcFates          = {},
+            otherNpcFates          = {
+                { fateName = "Reptilian Roadblock",  npcName = "Darmal" },
+                { fateName = "Armadillo Peccadillo", npcName = "Darmal" }
+            },
             fatesWithContinuations = {},
             blacklistedFates       = {
                 "Tolba No. 1", -- Unreliable pathing to enemies
@@ -955,8 +1302,10 @@ FatesData = {
                 { fateName = "Artificial Malevolence: Unmanned Aerial Villains", npcName = "Keltlona" },
                 { fateName = "Amazing Crates",                                   npcName = "Hardy Refugee" }
             },
-            fatesWithContinuations = {},
-            blacklistedFates       = {}
+            fatesWithContinuations = {
+                "Artificial Malevolence: Unmanned Aerial Villains"
+            },
+            blacklistedFates = {}
         }
     },
     {
@@ -1007,8 +1356,11 @@ FatesData = {
                 { fateName = "Grand Designs: Aigokeros",         npcName = "Meletos the Inscrutable" },
                 { fateName = "Nature's Staunch Protector",       npcName = "Monoceros Monitor" },
             },
-            fatesWithContinuations = {},
-            blacklistedFates       = {}
+            fatesWithContinuations = {
+                "Grand Designs: Aigokeros",
+                "Grand Designs: Unknown Execution"
+            },
+            blacklistedFates = {}
         }
     },
     {
@@ -1026,7 +1378,8 @@ FatesData = {
                 { fateName = "Panaq Attack",            npcName = "Pelupelu Peddler" }
             },
             fatesWithContinuations = {
-                { fateName = "Salty Showdown", continuationIsBoss = true }
+                "Gust Stop Already",
+                "Salty Showdown"
             },
             blacklistedFates = {
                 "Young Volcanoes",
@@ -1042,7 +1395,6 @@ FatesData = {
             collectionsFates = {
                 { fateName = "Borne on the Backs of Burrowers", npcName = "Moblin Forager" },
                 { fateName = "Combing the Area",                npcName = "Hanuhanu Combmaker" },
-
             },
             otherNpcFates = {
                 { fateName = "There's Always a Bigger Beast", npcName = "Hanuhanu Angler" },
@@ -1050,7 +1402,6 @@ FatesData = {
                 { fateName = "Putting the Fun in Fungicide",  npcName = "Bagnobrok Craftythoughts" },
                 { fateName = "Reeds in Need",                 npcName = "Hanuhanu Farmer" },
                 { fateName = "Tax Dodging",                   npcName = "Pelupelu Peddler" },
-
             },
             fatesWithContinuations = {},
             blacklistedFates       = {
@@ -1067,12 +1418,14 @@ FatesData = {
                 { fateName = "Escape Shroom", npcName = "Hoobigo Forager" }
             },
             otherNpcFates = {
-                { fateName = "La Selva se lo Llev\u{F3}",    npcName = "Xbr'aal Hunter" },
-                { fateName = "Stabbing Gutward",             npcName = "Doppro Spearbrother" },
-                { fateName = "Porting Is Such Sweet Sorrow", npcName = "Hoobigo Porter" }
+                { fateName = "Could've Found Something Bigger", npcName = "Xbr'aal Hunter" },
+                { fateName = "Stick it to the Mantis",          npcName = "Xbr'aal Sentry" },
+                { fateName = "La Selva se lo Llev\u{F3}",       npcName = "Xbr'aal Hunter" },
+                { fateName = "Stabbing Gutward",                npcName = "Doppro Spearbrother" },
+                { fateName = "Porting Is Such Sweet Sorrow",    npcName = "Hoobigo Porter" }
             },
             fatesWithContinuations = {
-                { fateName = "Stabbing Gutward", continuationIsBoss = false }
+                "Stabbing Gutward"
             },
             blacklistedFates = {
                 "The Departed"
@@ -1096,7 +1449,7 @@ FatesData = {
                 { fateName = "That's Me and the Porter", npcName = "Pelupelu Peddler" },
             },
             fatesWithContinuations = {
-                { fateName = "The Serpentlord Sires", continuationIsBoss = false }
+                "The Serpentlord Sires"
             },
             specialFates = {
                 "The Serpentlord Seethes" -- Special boss FATE
@@ -1121,7 +1474,7 @@ FatesData = {
                 { fateName = "Pulling the Wool",         npcName = "Panicked Courier" }
             },
             fatesWithContinuations = {
-                { fateName = "Domo Arigato", continuationIsBoss = false }
+                "Domo Arigato"
             },
             blacklistedFates = {
                 "When It's So Salvage", -- Unreliable terrain
@@ -1142,8 +1495,8 @@ FatesData = {
                 { fateName = "Mascot March",  npcName = "The Grand Marshal" }
             },
             fatesWithContinuations = {
-                { fateName = "Plumbers Don't Fear Slimes", continuationIsBoss = true },
-                { fateName = "Mascot March",               continuationIsBoss = true }
+                "Plumbers Don't Fear Slimes",
+                "Mascot March"
             },
             specialFates = {
                 "Mascot Murder"
@@ -1261,10 +1614,10 @@ function CloseFateShop()
         return
     end
 
-    if HasTarget(session.name, false, session.id) and not IsAddonReady("SelectYesno") then
+    if (HasTarget(session.name, false, session.id, session.position) or (session.opened and not Entity.Target)) and not IsAddonReady("SelectYesno") then
         if IsAddonReady(session.addon) then
             Execute(string.format("/callback %s true -1", session.addon))
-        elseif IsAddonReady("SelectIconString") then
+        elseif not session.opened and IsAddonReady("SelectIconString") then
             Execute("/callback SelectIconString true -1")
         end
     end
@@ -1378,6 +1731,7 @@ function CanStartFarming()
     end
 
     if not IsOutsideDuty() or (HasPlugin("Lifestream") and LifestreamIsBusy()) then
+        DutyInterrupted = IsBoundByDuty() or IsInDutyQueue() or DFGetQueueState() ~= "None"
         Echo(string.format("Finish travel and leave the duty or queue before farming..!!"), LogPrefix)
         LogInfo(string.format("%s Finish travel and leave the duty or queue before farming..!!", LogPrefix))
         return false
@@ -1401,7 +1755,8 @@ function PrepareFateFarming()
         "BossModFollowSettings", "TravelWithRetry", "RotationSolverGetAoE", "TextAdvanceIsEnabled",
         "PathStopIfStarted", "ARProcessAtBell", "WaitForNavMesh", "InteractTarget", "StartCollection",
         "EndCollection", "IsOutsideDuty", "PathfindAndMoveTo", "PathIsIdle", "CanTravel", "TextAdvanceControlIs", "IsInZone", "WaitUntil",
-        "ARIsBusy", "MateriaExtraction", "CanExtractMateria", "Repair", "NeedsRepair",
+        "ARIsBusy", "MateriaExtraction", "CanExtractMateria", "Repair", "NeedsRepair", "IsInCombat", "IsOccupiedInQuestEvent",
+        "FindCurrencyShopRow", "WaitForCurrencyShopRow", "GetAttribute", "ToCleanString",
     }
 
     for _, name in ipairs(helpers) do
@@ -1414,6 +1769,7 @@ function PrepareFateFarming()
 
     EnableCollection = SettingText(EnableCollection)
     ItemToPurchase   = SettingText(ItemToPurchase)
+    FallbackMaterial = SettingText(FallbackMaterial)
     ChocoboStance    = SettingText(ChocoboStance)
 
     ShouldExchangeBicolorGemstones = ItemToPurchase ~= "" and ItemToPurchase ~= "None"
@@ -1825,12 +2181,10 @@ function BuildFateTable(fateObj)
     fateTable.isSpecialFate     = IsSpecialFate(fateTable.fateName)
     fateTable.isBlacklistedFate = IsBlacklistedFate(fateTable.fateName)
 
-    fateTable.continuationIsBoss = false
-    fateTable.hasContinuation    = false
+    fateTable.hasContinuation = false
     for _, continuationFate in ipairs(SelectedZone.fatesList.fatesWithContinuations) do
-        if fateTable.fateName == continuationFate.fateName then
-            fateTable.hasContinuation    = true
-            fateTable.continuationIsBoss = continuationFate.continuationIsBoss
+        if fateTable.fateName == continuationFate then
+            fateTable.hasContinuation = true
         end
     end
 
@@ -2176,9 +2530,10 @@ function TeleportTo(aetheryteName, zoneId, position)
 end
 
 function TravelToFateShard(name, zoneId, shard, target)
-    local range = DistanceBetweenPositions(shard, target) + ShardArrivalTolerance
+    local trader = State == CharacterState.exchangingVouchers
+    local range  = (trader and DistanceBetweenFlat(shard, target) or DistanceBetweenPositions(shard, target)) + ShardArrivalTolerance
     return TravelForFate(name, function()
-        return IsInZone(zoneId) and DistanceToPosition(target) <= range
+        return IsInZone(zoneId) and (trader and GetDistanceToPointFlat(target) or DistanceToPosition(target)) <= range
     end, Lifestream)
 end
 
@@ -2262,20 +2617,6 @@ function WaitForContinuation()
             State       = CharacterState.doFate
         end
     else
-        if BossFatesClass ~= nil then
-            local currentClass = Player.Job.Id
-            LogDebug(string.format("%s Waiting for the next FATE after %s..!!", LogPrefix, CurrentFate.fateName))
-            if IsPlayerAvailable() then
-                if CurrentFate.continuationIsBoss and currentClass ~= BossFatesClass.classId then
-                    LogDebug(string.format("%s Switching to the boss job..!!", LogPrefix))
-                    SwitchFateJob(BossFatesClass.className)
-                elseif not CurrentFate.continuationIsBoss and currentClass ~= MainClass.Id then
-                    LogDebug(string.format("%s Switching back to the starting job..!!", LogPrefix))
-                    SwitchFateJob(MainClass.Name)
-                end
-            end
-        end
-
         Wait(TravelPollSeconds)
     end
 end
@@ -2361,8 +2702,7 @@ function MoveToRandomNearbySpot(minDist, maxDist)
     end
 
     MoveToPosition(targetPos, true)
-    Echo(string.format("Moving to a random location while waiting..!!"), LogPrefix)
-    LogInfo(string.format("%s Moving to a random location while waiting..!!", LogPrefix))
+    LogDebug(string.format("%s Moving to a random location while waiting..!!", LogPrefix))
 end
 
 function SwitchFateJob(name)
@@ -2516,17 +2856,6 @@ function MoveToFate()
         return
     end
 
-    if BossFatesClass ~= nil then
-        local currentClass = Player.Job.Id
-        if CurrentFate.isBossFate and currentClass ~= BossFatesClass.classId then
-            SwitchFateJob(BossFatesClass.className)
-            return
-        elseif not CurrentFate.isBossFate and currentClass ~= MainClass.Id then
-            SwitchFateJob(MainClass.Name)
-            return
-        end
-    end
-
     if DistanceToPosition(CurrentFate.position) < FateTargetingRange then
         if Entity.Target and (Entity.Target.FateId == CurrentFate.fateId or (CurrentFate.npcName and HasTarget(CurrentFate.npcName, false))) then
             LogDebug(string.format("%s Found FATE target, immediate rerouting..!!", LogPrefix))
@@ -2579,8 +2908,9 @@ function MoveToFate()
         MovingAnnouncementLock = true
         if EchoLevel == "all" then
             Echo(string.format("Moving to FATE #%s %s..!!", CurrentFate.fateId, CurrentFate.fateName), LogPrefix)
-            LogInfo(string.format("%s Moving to FATE #%s %s..!!", LogPrefix, CurrentFate.fateId, CurrentFate.fateName))
         end
+
+        LogInfo(string.format("%s Moving to FATE #%s %s..!!", LogPrefix, CurrentFate.fateId, CurrentFate.fateName))
     end
 
     if TeleportToClosestAetheryteToFate(CurrentFate) then
@@ -3089,16 +3419,7 @@ function DoFate()
         WaitingForFateRewards = CurrentFate
     end
 
-    local currentClass = Player.Job.Id
-    if CurrentFate.isBossFate and BossFatesClass ~= nil and currentClass ~= BossFatesClass.classId and not Player.IsBusy then
-        SwitchFateJob(BossFatesClass.className)
-        Wait(TravelPollSeconds)
-        return
-    elseif not CurrentFate.isBossFate and BossFatesClass ~= nil and currentClass ~= MainClass.Id and not Player.IsBusy then
-        SwitchFateJob(MainClass.Name)
-        Wait(TravelPollSeconds)
-        return
-    elseif IsFateActive(CurrentFate.fateObject) and CurrentFate.fateObject.Progress ~= 100 and InActiveFate() and CurrentFate.fateObject.MaxLevel and CurrentFate.fateObject.MaxLevel < Player.Job.Level and not Player.IsLevelSynced then
+    if IsFateActive(CurrentFate.fateObject) and CurrentFate.fateObject.Progress ~= 100 and InActiveFate() and CurrentFate.fateObject.MaxLevel and CurrentFate.fateObject.MaxLevel < Player.Job.Level and not Player.IsLevelSynced then
         Execute("/lsync")
         Wait(ActionDelay)
     elseif IsFateActive(CurrentFate.fateObject) and not InActiveFate() and CurrentFate.fateObject.Progress ~= nil and CurrentFate.fateObject.Progress < 100 and (DistanceToPosition(CurrentFate.position) < CurrentFate.fateObject.Radius + FateReentryMargin) and not IsMounted() and PathIsIdle() then
@@ -3163,8 +3484,9 @@ function DoFate()
                 Execute("/enemysign attack1")
                 if EchoLevel == "all" then
                     Echo(string.format("Found Forlorn! %s..!!", AlertSound), LogPrefix)
-                    LogInfo(string.format("%s Found Forlorn! %s..!!", LogPrefix, AlertSound))
                 end
+
+                LogInfo(string.format("%s Found Forlorn! %s..!!", LogPrefix, AlertSound))
 
                 ForlornMarked = true
             end
@@ -3274,17 +3596,23 @@ function Ready()
     local spiritbonded           = CanExtractMateria()
     local announceGems           = BicolorGemCount ~= LastGemCount and (LastGemCount ~= nil or not CompanionScriptMode or BicolorGemCount >= GemstoneCap)
     LastGemCount                 = BicolorGemCount
-    if announceGems and (EchoLevel == "all" or EchoLevel == "gems") then
+    if announceGems then
         if BicolorGemCount >= GemThreshold then
-            Echo(string.format("You're almost capped with %s/%d gems! %s..!!", tostring(BicolorGemCount), GemstoneCap, AlertSound), LogPrefix)
+            if EchoLevel == "all" or EchoLevel == "gems" then
+                Echo(string.format("You're almost capped with %s/%d gems! %s..!!", tostring(BicolorGemCount), GemstoneCap, AlertSound), LogPrefix)
+            end
+
             LogInfo(string.format("%s You're almost capped with %s/%d gems! %s..!!", LogPrefix, tostring(BicolorGemCount), GemstoneCap, AlertSound))
         else
-            Echo(string.format("Gems: %s/%d..!!", tostring(BicolorGemCount), GemstoneCap), LogPrefix)
+            if EchoLevel == "all" or EchoLevel == "gems" then
+                Echo(string.format("Gems: %s/%d..!!", tostring(BicolorGemCount), GemstoneCap), LogPrefix)
+            end
+
             LogInfo(string.format("%s Gems: %s/%d..!!", LogPrefix, tostring(BicolorGemCount), GemstoneCap))
         end
     end
 
-    if BicolorGemCount >= GemThreshold and ShouldExchangeBicolorGemstones and not shouldWaitForBonusBuff and not Player.IsLevelSynced then
+    if ExchangeActive or (BicolorGemCount >= GemThreshold and ShouldExchangeBicolorGemstones and not shouldWaitForBonusBuff and not Player.IsLevelSynced) then
         State = CharacterState.exchangingVouchers
         return
     end
@@ -3397,12 +3725,13 @@ function HandleDeath()
 
     if IsDead() then
         if ReturnOnDeath then
-            if EchoLevel and not DeathAnnouncementLock then
+            if not DeathAnnouncementLock then
                 DeathAnnouncementLock = true
                 if EchoLevel == "all" then
                     Echo(string.format("You have died. Returning to home aetheryte..!!"), LogPrefix)
-                    LogInfo(string.format("%s You have died. Returning to home aetheryte..!!", LogPrefix))
                 end
+
+                LogInfo(string.format("%s You have died. Returning to home aetheryte..!!", LogPrefix))
             end
 
             if IsAddonReady("SelectYesno") and (GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""):find("Return to", 1, true) then
@@ -3413,12 +3742,13 @@ function HandleDeath()
                 LogInfo(string.format("%s Unrecognized return prompt %s..!!", LogPrefix, GetNodeText("SelectYesno", 1, ConfirmationTextNode)))
             end
         else
-            if EchoLevel and not DeathAnnouncementLock then
+            if not DeathAnnouncementLock then
                 DeathAnnouncementLock = true
                 if EchoLevel == "all" then
                     Echo(string.format("Waiting for revival..!!"), LogPrefix)
-                    LogInfo(string.format("%s Waiting for revival..!!", LogPrefix))
                 end
+
+                LogInfo(string.format("%s Waiting for revival..!!", LogPrefix))
             end
 
             Wait(TravelPollSeconds)
@@ -3431,34 +3761,46 @@ function HandleDeath()
     end
 end
 
+function StartFateShop(name, position, addon)
+    if IsAddonReady(addon) or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") then
+        return
+    end
+
+    if DistanceToPosition(position) > InteractionRange then
+        MoveToPosition(position, false)
+        return
+    end
+
+    StopFatePath()
+
+    if PathStopPending then
+        return
+    end
+
+    if addon == "ShopExchangeCurrency" and IsMounted() then
+        DismountForFate()
+        return
+    end
+
+    if not HasTarget(name, false) and not Target(name, nil, nil, false) then
+        return
+    end
+
+    local target = Entity.Target
+    if not target or not target.EntityId or not HasTarget(name, false, target.EntityId) or IsAddonReady(addon) or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") or Svc.Condition[OccupiedDuringInteraction] then
+        return
+    end
+
+    ShopSession = { name = name, id = target.EntityId, addon = addon, position = target.Position, retryAt = os.time() + RetryDelay }
+
+    if (addon == "ShopExchangeCurrency" and TraderInCombat()) or not InteractTarget(name, target.EntityId, ShopReach) then
+        ShopSession = nil
+    end
+end
+
 function VisitFateShop(name, position, addon, item, index, quantity)
     if not ShopSession then
-        if IsAddonReady(addon) or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") then
-            return
-        end
-
-        if DistanceToPosition(position) > InteractionRange then
-            MoveToPosition(position, false)
-            return
-        end
-
-        StopFatePath()
-
-        if not HasTarget(name, false) and not Target(name, nil, nil, false) then
-            return
-        end
-
-        local target = Entity.Target
-        if not target or not target.EntityId or not HasTarget(name, false, target.EntityId) or IsAddonReady(addon) or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") or Svc.Condition[OccupiedDuringInteraction] then
-            return
-        end
-
-        ShopSession = { name = name, id = target.EntityId, addon = addon, position = target.Position, retryAt = os.time() + RetryDelay }
-
-        if not InteractTarget(name, target.EntityId, ShopReach) then
-            ShopSession = nil
-        end
-
+        StartFateShop(name, position, addon)
         return
     end
 
@@ -3468,10 +3810,8 @@ function VisitFateShop(name, position, addon, item, index, quantity)
     end
 
     if IsAddonReady("SelectYesno") then
-        local text     = GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""
-        local matches  = text:lower():find(item:lower(), 1, true) or (item == "Egg of Elpis" and text:lower():find("eggs of elpis", 1, true))
-        local exchange = addon == "ShopExchangeCurrency" and text:lower():find("bicolor gemstone", 1, true) and text:lower():find("for the following item", 1, true)
-        if session.requested and not session.confirmed and (matches or exchange) then
+        local text = GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""
+        if session.requested and not session.confirmed and text:lower():find(item:lower(), 1, true) then
             session.confirmed = true
             Execute("/callback SelectYesno true 0")
         elseif not session.confirmed and text ~= "" and session.unknownPrompt ~= text then
@@ -3494,8 +3834,6 @@ function VisitFateShop(name, position, addon, item, index, quantity)
             Execute("/callback Repair true 0")
         elseif addon == "Shop" then
             Execute(string.format("/callback Shop true 0 %d %d", index, quantity))
-        else
-            Execute(string.format("/callback ShopExchangeCurrency false 0 %d %d", index, quantity))
         end
     elseif not session.requested and not session.menu and session.position and os.time() >= session.retryAt and not IsAddonReady("SelectIconString") and not Svc.Condition[OccupiedDuringInteraction] and IsPlayerAvailable() then
         session.retryAt = os.time() + RetryDelay
@@ -3503,28 +3841,342 @@ function VisitFateShop(name, position, addon, item, index, quantity)
     end
 end
 
+function BicolorShopItem(shop, name)
+    for _, item in ipairs(shop.shopItems) do
+        if item.itemName == name then
+            return item
+        end
+    end
+end
+
+function FindBicolorExchange(itemName, available, excludeItem)
+    for _, shop in ipairs(BicolorExchangeData) do
+        local item = BicolorShopItem(shop, itemName)
+        if item and (not available or not ClosedTraders[shop.shopKeepName]) and (not excludeItem or not BicolorShopItem(shop, excludeItem)) then
+            return {
+                shopKeepName  = shop.shopKeepName,
+                zoneId        = shop.zoneId,
+                aetheryteName = shop.aetheryteName,
+                miniAethernet = shop.miniAethernet,
+                position      = shop.position,
+                item          = item
+            }
+        end
+    end
+end
+
+function PrepareBicolorExchange()
+    if not FindBicolorExchange(ItemToPurchase) then
+        Echo(string.format("Unknown Bicolor Gemstone exchange item -> %s..!!", ItemToPurchase), LogPrefix)
+        LogInfo(string.format("%s Unknown Bicolor Gemstone exchange item -> %s..!!", LogPrefix, ItemToPurchase))
+        return false
+    end
+
+    if FallbackMaterial ~= "" and FallbackMaterial ~= "None" then
+        local fallback = FindBicolorExchange(FallbackMaterial, false, ItemToPurchase)
+        if not fallback or fallback.item.price > MaxMaterialPrice then
+            Echo(string.format("Choose a fallback material with another seller or select None..!!"), LogPrefix)
+            LogInfo(string.format("%s Choose a fallback material with another seller or select None..!!", LogPrefix))
+            return false
+        end
+    end
+
+    SelectedBicolorExchangeData = FindBicolorExchange(ItemToPurchase, true) or FindBicolorExchange(FallbackMaterial, true)
+    if not SelectedBicolorExchangeData then
+        Echo(string.format("No gemstone trader remains available for this run..!!"), LogPrefix)
+        LogInfo(string.format("%s No gemstone trader remains available for this run..!!", LogPrefix))
+        return false
+    end
+
+    return true
+end
+
+function StopBicolorExchange(reason)
+    TraderFailed = true
+    RunFailed    = true
+    StopScript   = true
+    Echo(string.format("%s..!!", reason), LogPrefix)
+    LogInfo(string.format("%s %s..!!", LogPrefix, reason))
+end
+
+function SkipBicolorTrader(name)
+    CloseFateShop()
+    ClosedTraders[name] = true
+    local shop = FindBicolorExchange(ItemToPurchase, true) or FindBicolorExchange(FallbackMaterial, true)
+    if not shop then
+        StopBicolorExchange(string.format("%s did not open a shop after %d attempts. Check Shared FATE access or select a different trader", name, TraderAttempts))
+        return
+    end
+
+    SelectedBicolorExchangeData = shop
+    StepName                    = nil
+    Echo(string.format("%s did not open a shop. Trying %s from %s..!!", name, shop.item.itemName, shop.shopKeepName), LogPrefix)
+    LogInfo(string.format("%s %s did not open a shop. Trying %s from %s..!!", LogPrefix, name, shop.item.itemName, shop.shopKeepName))
+end
+
+function TraderInCombat()
+    return IsDead() or IsInCombat() or Svc.Condition[CharacterCondition.inCombat]
+end
+
+function InterruptTrader()
+    if TraderInCombat() then
+        State = CharacterState.unexpectedCombat
+    end
+
+    if not ShopSession then
+        return
+    end
+
+    CloseFateShop()
+    StepName            = nil
+    TraderInterruptions = TraderInterruptions + 1
+    if TraderInterruptions >= TraderInterruptLimit then
+        StopBicolorExchange("Too many interruptions while visiting gemstone traders")
+    end
+end
+
+function HasExchangeSpace(itemId, quantity)
+    if (GetInventoryFreeSlotCount() or 0) > 0 then
+        return true
+    end
+
+    local stack = Inventory and Inventory.GetInventoryItem and Inventory.GetInventoryItem(itemId)
+    if not stack or stack.ItemId ~= itemId or stack.IsHighQuality ~= false or stack.IsCollectable ~= false or not stack.Count then
+        return false
+    end
+
+    local limit = tonumber(GetAttribute("Item", itemId, "StackSize"))
+    return limit and stack.Count + quantity <= limit
+end
+
+function TraderMenuIndex()
+    if luanet and luanet.load_assembly then
+        luanet.load_assembly("ECommons")
+    end
+
+    local menuType = luanet and luanet.each and luanet.import_type and Svc.GameGui and luanet.import_type("ECommons.UIHelpers.AddonMasterImplementations.AddonMaster+SelectIconString")
+    local addon    = menuType and Svc.GameGui:GetAddonByName("SelectIconString", 1)
+    if not addon or addon.IsNull or not addon.Address or addon.Address == 0 then
+        return nil
+    end
+
+    local menu = menuType(addon.Address)
+    if not menu or not menu.Entries or not menu.EntryCount or menu.EntryCount < 1 then
+        return nil
+    end
+
+    for entry in luanet.each(menu.Entries) do
+        local text = entry and entry.Text and ToCleanString(entry.Text)
+        if text and text:match("^%s*Gemstone Trader%s*$") and type(entry.Index) == "number" and entry.Index >= 0 and entry.Index % 1 == 0 then
+            return entry.Index
+        end
+    end
+
+    return false
+end
+
+function CanReadBicolorShop()
+    local session = ShopSession
+    local shop    = SelectedBicolorExchangeData
+    return session and session.name == shop.shopKeepName and session.addon == "ShopExchangeCurrency" and IsInZone(shop.zoneId) and HasTarget(session.name, false, session.id, session.position) and IsAddonReady(session.addon) and not TraderInCombat()
+end
+
+function BuyBicolorItem(session, item)
+    local addon = session.addon
+    local row   = WaitForCurrencyShopRow(addon, item.itemId, item.price, CanReadBicolorShop, ShopUpdateTimeout, PollSeconds)
+    if TraderInCombat() or not HasTarget(session.name, false, session.id, session.position) then
+        InterruptTrader()
+        return
+    end
+
+    if not row or row < 0 or row % 1 ~= 0 or not CanReadBicolorShop() or IsAddonReady("SelectYesno") then
+        StopBicolorExchange(string.format("Could not verify %s at %d gems from %s", item.itemName, item.price, session.name))
+        return
+    end
+
+    local balance  = GetItemCount(BicolorGemstoneId)
+    local owned    = GetItemCount(item.itemId)
+    local quantity = math.min(MaxExchangeLot, balance // item.price)
+    if quantity < 1 then
+        StopBicolorExchange("Could not verify the gemstone balance")
+        return
+    end
+
+    if not HasExchangeSpace(item.itemId, quantity) then
+        if not ExchangeConfirmed then
+            StopBicolorExchange("Leave a free inventory slot before exchanging")
+            return
+        end
+
+        Echo(string.format("Inventory full. Stopping after the confirmed purchases..!!"), LogPrefix)
+        LogInfo(string.format("%s Inventory full. Stopping after the confirmed purchases..!!", LogPrefix))
+        CloseFateShop()
+        ExchangeFull = true
+        StopScript   = true
+        return
+    end
+
+    if not CanReadBicolorShop() or IsAddonReady("SelectYesno") then
+        InterruptTrader()
+        return
+    end
+
+    local cost     = quantity * item.price
+    local deadline = os.time() + PurchaseTimeout
+    local accepted = false
+    Execute(string.format("/callback ShopExchangeCurrency false 0 %d %d", row, quantity))
+
+    while os.time() < deadline do
+        local gems  = GetItemCount(BicolorGemstoneId)
+        local count = GetItemCount(item.itemId)
+        if gems == balance - cost and count == owned + quantity and not IsAddonReady("SelectYesno") then
+            LogInfo(string.format("%s Purchased %d %s for %d gems from %s..!!", LogPrefix, quantity, item.itemName, cost, session.name))
+            ExchangeConfirmed   = true
+            TraderInterruptions = 0
+            session.deadline    = os.time() + TraderTimeout
+            if gems < item.price then
+                CloseFateShop()
+                ExchangeActive = false
+                State          = CharacterState.ready
+            end
+
+            return
+        end
+
+        if not accepted and gems == balance and count == owned and IsAddonReady("SelectYesno") and CanReadBicolorShop() then
+            local text       = (GetNodeText("SelectYesno", 1, ConfirmationTextNode) or ""):lower():gsub(",", "")
+            local promptCost = tonumber(text:match("(%d+)%s+bicolor gemstone"))
+            local matches    = text:find(item.itemName:lower(), 1, true) or (item.itemName == "Egg of Elpis" and text:find("eggs of elpis", 1, true))
+            local exchange   = text:find("bicolor gemstone", 1, true) and text:find("for the following item", 1, true)
+            if (matches or exchange) and promptCost == cost and FindCurrencyShopRow(addon, item.itemId, item.price) == row then
+                accepted = true
+                Execute("/callback SelectYesno true 0")
+            end
+        end
+
+        Wait(PollSeconds)
+    end
+
+    StopBicolorExchange(string.format("Could not confirm receiving %d %s and spending %d gems. Check inventory before retrying", quantity, item.itemName, cost))
+end
+
+function VisitBicolorTrader(shop)
+    if not ShopSession then
+        StartFateShop(shop.shopKeepName, shop.position, "ShopExchangeCurrency")
+        if ShopSession then
+            ShopSession.attempts = 1
+            ShopSession.deadline = os.time() + TraderTimeout
+        end
+
+        return
+    end
+
+    local session = ShopSession
+    if not HasTarget(session.name, false, session.id, session.position) and (session.opened or IsAddonReady(session.addon) or Entity.Target) then
+        InterruptTrader()
+        return
+    end
+
+    if session.name ~= shop.shopKeepName or not session.deadline or os.time() >= session.deadline then
+        StopBicolorExchange(string.format("Could not complete the interaction with %s. Check the open windows", shop.shopKeepName))
+        return
+    end
+
+    if IsAddonReady("Talk") then
+        return
+    end
+
+    if IsAddonReady("SelectIconString") then
+        if session.menuHandled then
+            return
+        end
+
+        local index = TraderMenuIndex()
+        if index ~= nil and HasTarget(session.name, false, session.id, session.position) and not TraderInCombat() then
+            session.menuHandled = true
+            session.retryAt     = os.time() + RetryDelay
+            Execute(string.format("/callback SelectIconString true %d", index or -1))
+        end
+
+        return
+    end
+
+    if IsAddonReady(session.addon) then
+        session.opened = true
+        BuyBicolorItem(session, shop.item)
+        return
+    end
+
+    if os.time() < session.retryAt or IsOccupiedInQuestEvent() or IsAddonReady("Talk") or IsAddonReady("SelectIconString") or IsAddonReady("SelectYesno") or Svc.Condition[OccupiedDuringInteraction] or not IsPlayerAvailable() then
+        return
+    end
+
+    if Entity.Target and not HasTarget(session.name, false, session.id, session.position) then
+        return
+    end
+
+    if session.attempts >= TraderAttempts then
+        SkipBicolorTrader(session.name)
+        return
+    end
+
+    session.retryAt = os.time() + RetryDelay
+    if not Entity.Target and not Target(session.name, nil, nil, false) then
+        return
+    end
+
+    if not TraderInCombat() and not IsAddonReady(session.addon) and not IsAddonReady("SelectYesno") and InteractTarget(session.name, session.id, ShopReach, session.position) then
+        session.attempts    = session.attempts + 1
+        session.menuHandled = false
+    end
+end
+
 function ExecuteBicolorExchange()
     CurrentFate = nil
 
-    if BicolorGemCount < GemThreshold then
-        CloseFateShop()
-        State = CharacterState.ready
+    if not ExchangeActive then
+        if BicolorGemCount < GemThreshold then
+            State = CharacterState.ready
+            return
+        end
+
+        ExchangeActive      = true
+        ExchangeDeadline    = os.time() + ExchangeTimeout
+        ExchangeConfirmed   = false
+        TraderInterruptions = 0
+    end
+
+    if TraderInCombat() then
+        InterruptTrader()
         return
     end
 
     local shop = SelectedBicolorExchangeData
-    if not IsInZone(shop.zoneId) and not TeleportTo(shop.aetheryteName, shop.zoneId) then
-        return
+    if not IsInZone(shop.zoneId) then
+        if not TeleportTo(shop.aetheryteName, shop.zoneId) then
+            return
+        end
+    elseif not shop.miniAethernet and DistanceToPosition(shop.position) > TraderTravelRange then
+        for _, aetheryte in ipairs(GetAetherytesInZone(shop.zoneId)) do
+            if FateAetheryteName(aetheryte) == shop.aetheryteName then
+                local position = Instances.Telepo:GetAetherytePosition(aetheryte.AetheryteId)
+                if position and GetDistanceToPointFlat(position) > AetheryteRange and not TeleportTo(shop.aetheryteName, shop.zoneId, position) then
+                    return
+                end
+
+                break
+            end
+        end
     end
 
     local shard = shop.miniAethernet
-    if shard and DistanceToPosition(shop.position) > DistanceBetweenPositions(shard.position, shop.position) + ShardArrivalTolerance then
+    if shard and GetDistanceToPointFlat(shop.position) > DistanceBetweenFlat(shard.position, shop.position) + ShardArrivalTolerance then
         if not TravelToFateShard(shard.name, shop.zoneId, shard.position, shop.position) then
             return
         end
     end
 
-    VisitFateShop(shop.shopKeepName, shop.position, "ShopExchangeCurrency", shop.item.itemName, shop.item.itemIndex, BicolorGemCount // shop.item.price)
+    VisitBicolorTrader(shop)
 end
 
 function ProcessRetainers()
@@ -3573,8 +4225,9 @@ function ProcessRetainers()
 
         if EchoLevel == "all" then
             Echo(string.format("Processing retainers..!!"), LogPrefix)
-            LogInfo(string.format("%s Processing retainers..!!", LogPrefix))
         end
+
+        LogInfo(string.format("%s Processing retainers..!!", LogPrefix))
 
         if not ARProcessAtBell(StepTimeout) then
             Echo(string.format("Could not confirm retainer processing at the bell..!!"), LogPrefix)
@@ -3783,6 +4436,11 @@ function CheckFateApproach(blocked, moving)
 end
 
 function CheckFarmingStep(blocked)
+    if ExchangeActive and os.time() >= ExchangeDeadline then
+        StopBicolorExchange("Timed out completing the gemstone exchange")
+        return false
+    end
+
     local step    = nil
     local timeout = StepTimeout
     if blocked then
@@ -3827,7 +4485,24 @@ function CheckFarmingStep(blocked)
     return true
 end
 
+function ReceiveMultiZoneRun()
+    local domain  = luanet and luanet.import_type("System.AppDomain")
+    local current = domain and domain.CurrentDomain
+    local request = current and current:GetData(MultiZoneResultKey)
+    local skipped = request and request:match("^Run|(.*)$")
+    if skipped then
+        MultiZoneDomain = current
+        for name in skipped:gmatch("[^|]+") do
+            ClosedTraders[name] = true
+        end
+
+        current:SetData(MultiZoneResultKey, "Started")
+    end
+end
+
 function RunFateFarming()
+    ReceiveMultiZoneRun()
+
     if not PrepareFateFarming() then
         return false
     end
@@ -3835,32 +4510,17 @@ function RunFateFarming()
     SetMaxDistance()
 
     SelectedZone = SelectNextZone()
-    if SelectedZone.zoneName ~= "" and EchoLevel == "all" then
-        Echo(string.format("Farming %s..!!", SelectedZone.zoneName), LogPrefix)
+    if SelectedZone.zoneName ~= "" then
+        if EchoLevel == "all" then
+            Echo(string.format("Farming %s..!!", SelectedZone.zoneName), LogPrefix)
+        end
+
         LogInfo(string.format("%s Farming %s..!!", LogPrefix, SelectedZone.zoneName))
     end
 
-    if ShouldExchangeBicolorGemstones then
-        for _, shop in ipairs(BicolorExchangeData) do
-            for _, item in ipairs(shop.shopItems) do
-                if item.itemName == ItemToPurchase then
-                    SelectedBicolorExchangeData = {
-                        shopKeepName  = shop.shopKeepName,
-                        zoneId        = shop.zoneId,
-                        aetheryteName = shop.aetheryteName,
-                        miniAethernet = shop.miniAethernet,
-                        position      = shop.position,
-                        item          = item
-                    }
-                end
-            end
-        end
-
-        if SelectedBicolorExchangeData == nil then
-            Echo(string.format("Unknown Bicolor Gemstone exchange item -> %s..!!", ItemToPurchase), LogPrefix)
-            LogInfo(string.format("%s Unknown Bicolor Gemstone exchange item -> %s..!!", LogPrefix, ItemToPurchase))
-            return false
-        end
+    if ShouldExchangeBicolorGemstones and not PrepareBicolorExchange() then
+        TraderFailed = true
+        return false
     end
 
     if not HasPlugin("TextAdvance") or not IPC.TextAdvance or not IPC.TextAdvance.IsInExternalControl then
@@ -3900,6 +4560,7 @@ function RunFateFarming()
 
     while not StopScript do
         if IsBoundByDuty() or IsInDutyQueue() or DFGetQueueState() ~= "None" then
+            DutyInterrupted = true
             Echo(string.format("A duty or queue started. Stopping FATE farming..!!"), LogPrefix)
             LogInfo(string.format("%s A duty or queue started. Stopping FATE farming..!!", LogPrefix))
             return false
@@ -3921,6 +4582,13 @@ function RunFateFarming()
 
         local nearestFate = Fates.GetNearestFate()
         local moving      = IsPlayerMoving()
+        if ExchangeActive and State == CharacterState.exchangingVouchers and TraderInCombat() then
+            InterruptTrader()
+            if StopScript then
+                break
+            end
+        end
+
         if IsDead() then
             State = CharacterState.dead
         elseif State ~= CharacterState.dead and Player and not moving then
@@ -3976,6 +4644,26 @@ function RunFateFarming()
 end
 
 function Finish(success)
+    if MultiZoneDomain and MultiZoneDomain:GetData(MultiZoneResultKey) == "Started" then
+        local names = {}
+        for _, shop in ipairs(BicolorExchangeData) do
+            if ClosedTraders[shop.shopKeepName] then
+                table.insert(names, shop.shopKeepName)
+            end
+        end
+
+        local outcome = success and "Success" or "Failed"
+        if DutyInterrupted then
+            outcome = "Duty"
+        elseif success and ExchangeFull then
+            outcome = "Full"
+        elseif TraderFailed or ExchangeActive or State == CharacterState.exchangingVouchers then
+            outcome = "TraderFailed"
+        end
+
+        MultiZoneDomain:SetData(MultiZoneResultKey, outcome .. "|" .. table.concat(names, "|"))
+    end
+
     if not success or CompanionScriptMode then
         return
     end
