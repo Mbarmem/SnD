@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.4.0
+version: 3.4.1
 description: FATE Farming - Farm FATEs in the current zone and optionally exchange Bicolor Gemstones
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -305,6 +305,8 @@ ActivePreset                   = nil
 PathStarted                    = false
 PathStopPending                = false
 ApproachStalledSince           = nil
+LandingApproach                = nil
+SkippedFates                   = {}
 HasFlownUpYet                  = false
 TextAdvanceStarted             = false
 PreviousAoE                    = nil
@@ -497,6 +499,7 @@ MaxIdleDistance         = 75
 HalfTurnsPerCircle    = 2
 FatePositionOffset    = 10
 LandingPositionOffset = 10
+LandingDirections     = 4
 StuckClimbHeight      = 10
 InitialClimbHeight    = 25
 IdleHeightVariation   = 15
@@ -2088,7 +2091,7 @@ function GetFateNpcName(fateName)
 end
 
 function IsFateActive(fate)
-    if not fate or not fate.State or fate.State == FateState.None then
+    if not fate or not fate.State or fate.State == FateState.None or SkippedFates[fate.Id] then
         return false
     else
         return fate.State ~= FateState.Ending and fate.State ~= FateState.Ended and fate.State ~= FateState.Failed
@@ -2193,7 +2196,7 @@ end
 
 function IsEligibleFate(fate)
     local progress = fate.fateObject.Progress
-    if fate.isBlacklistedFate or (BonusFatesOnly and not fate.isBonusFate) or progress >= 100 or progress > CompletionToIgnoreFate or fate.timeLeft < MinTimeLeftToIgnoreFate then
+    if SkippedFates[fate.fateId] or fate.isBlacklistedFate or (BonusFatesOnly and not fate.isBonusFate) or progress >= 100 or progress > CompletionToIgnoreFate or fate.timeLeft < MinTimeLeftToIgnoreFate then
         return false
     end
 
@@ -2769,6 +2772,133 @@ function DismountForFate()
     end
 end
 
+function FindFateLanding(position, attempt)
+    for direction = attempt, LandingDirections - 1 do
+        local angle = direction * HalfTurnsPerCircle * math.pi / LandingDirections
+        local x     = position.X + LandingPositionOffset * math.cos(angle)
+        local z     = position.Z + LandingPositionOffset * math.sin(angle)
+        local floor = QueryMeshPointOnFloor(x, position.Y + TargetFloorSearchRange, z, false, TargetFloorSearchRange)
+        if floor and math.abs(floor.Y - position.Y) <= LandingStuckDistance and DistanceBetweenFlat(position, floor) >= InteractionRange then
+            return floor, direction + 1
+        end
+    end
+end
+
+function SkipUnreachableFate()
+    local id = CurrentFate.fateId
+    SkippedFates[id] = true
+    if WaitingForFateRewards and WaitingForFateRewards.fateId == id then
+        WaitingForFateRewards = nil
+    end
+
+    local target = Entity.Target
+    if target and not Svc.Condition[CharacterCondition.inCombat] and (target.FateId == id or (CurrentFate.npcName and HasTarget(CurrentFate.npcName, false))) then
+        ClearTarget()
+    end
+
+    LogInfo(string.format("%s Could not reach FATE #%s. Skipping it for this run..!!", LogPrefix, id))
+    LandingApproach        = nil
+    CurrentFate            = nil
+    NextFate               = nil
+    MovingAnnouncementLock = false
+    State                  = CharacterState.ready
+end
+
+function ApproachFateTarget(flying)
+    local target   = Entity.Target
+    local position = target and target.Position
+    local player   = GetPlayerPosition()
+    if not position or not player then
+        return
+    end
+
+    if not IsMounted() then
+        LandingApproach = nil
+        StartFatePath(false, false)
+        return
+    end
+
+    local now = os.time()
+    local run = LandingApproach
+    if not run or run.state ~= State or run.fate ~= CurrentFate.fateId then
+        run = { state = State, fate = CurrentFate.fateId, anchor = player, since = now, attempt = 0 }
+        LandingApproach = run
+    end
+
+    if run.landing then
+        if not PathIsIdle() then
+            return
+        end
+
+        local landing = run.landing
+        run.landing   = nil
+        run.since     = now
+        if flying then
+            if DistanceBetweenPositions(position, run.target) >= LandingStuckDistance then
+                local adjusted, nextAttempt = FindFateLanding(position, run.attempt - 1)
+                landing     = adjusted
+                run.attempt = nextAttempt or LandingDirections
+            end
+
+            run.airborne = true
+            MoveToPosition(landing, true)
+            return
+        end
+    end
+
+    if flying then
+        run.airborne = true
+    elseif run.airborne or DistanceBetweenPositions(player, run.anchor) >= LandingStuckDistance then
+        -- Compare grounded positions against the same target, excluding the climb.
+        if run.origin then
+            local height = math.abs(run.origin.Y - position.Y)
+            local closer = DistanceBetweenPositions(run.origin, position) - DistanceBetweenPositions(player, position)
+            if closer >= LandingStuckDistance and (height <= DismountMargin or height - math.abs(player.Y - position.Y) >= LandingStuckDistance) then
+                run.attempt = 0
+                run.origin  = nil
+            end
+        end
+
+        run.airborne = false
+        run.anchor   = player
+        run.since    = now
+    elseif now - run.since >= ApproachStallSeconds then
+        StopFatePath()
+        if not PathIsIdle() then
+            return
+        end
+
+        local floor, nextAttempt = FindFateLanding(position, run.attempt)
+        if not floor then
+            SkipUnreachableFate()
+            return
+        end
+
+        LogDebug(string.format("%s Ground approach stalled. Trying another spot near the FATE target..!!", LogPrefix))
+        run.origin  = run.origin or player
+        run.attempt = nextAttempt
+        run.since   = now
+        if SelectedZone.flying and Player.CanFly then
+            -- vnavmesh jumps only for an uphill flying waypoint.
+            run.target  = position
+            run.landing = floor
+            MoveToPosition(Vector3(player.X, player.Y + StuckClimbHeight, player.Z), true)
+        else
+            MoveToPosition(floor, false)
+        end
+
+        return
+    end
+
+    if PathIsIdle() then
+        if State == CharacterState.middleOfFateDismount then
+            LogDebug(string.format("%s Approaching the target before dismounting..!!", LogPrefix))
+        end
+
+        StartFatePath(false, flying and SelectedZone.flying or false)
+    end
+end
+
 function MiddleOfFateDismount()
     if not CurrentFate or not IsFateActive(CurrentFate.fateObject) then
         StopFatePath()
@@ -2778,6 +2908,7 @@ function MiddleOfFateDismount()
 
     local flying = Svc.Condition[CharacterCondition.inFlight]
     if not flying and not IsMounted() then
+        LandingApproach = nil
         StopFatePath()
         State = CharacterState.doFate
         return
@@ -2794,14 +2925,11 @@ function MiddleOfFateDismount()
     end
 
     if FateTargetDistance() > (MaxDistance + GetTargetHitboxRadius() + DismountMargin) then
-        if PathIsIdle() then
-            LogDebug(string.format("%s Approaching the target before dismounting..!!", LogPrefix))
-            StartFatePath(false, flying)
-        end
-
+        ApproachFateTarget(flying)
         return
     end
 
+    LandingApproach = nil
     LogDebug(string.format("%s Dismounting near the FATE target..!!", LogPrefix))
     DismountForFate()
 end
@@ -2860,7 +2988,16 @@ function MoveToFate()
         if Entity.Target and (Entity.Target.FateId == CurrentFate.fateId or (CurrentFate.npcName and HasTarget(CurrentFate.npcName, false))) then
             LogDebug(string.format("%s Found FATE target, immediate rerouting..!!", LogPrefix))
             Wait(TargetDelay)
-            MoveToTargetHitbox()
+            local target   = Entity.Target
+            local position = target and target.Position
+            local player   = GetPlayerPosition()
+            if position and player and SelectedZone.flying and Svc.Condition[CharacterCondition.inFlight]
+                and player.Y - position.Y > DismountMargin and DistanceBetweenFlat(player, position) < LandingPositionOffset then
+                MoveToPosition(FindFateLanding(position, 0) or position, true)
+            else
+                MoveToTargetHitbox()
+            end
+
             if CurrentFate.isOtherNpcFate or CurrentFate.isCollectionsFate then
                 State = CharacterState.interactWithNpc
             else
@@ -2964,10 +3101,11 @@ function InteractWithFateNpc()
     end
 
     if FateTargetDistance() > InteractionRange then
-        StartFatePath(false, false)
+        ApproachFateTarget(Svc.Condition[CharacterCondition.inFlight])
         return
     end
 
+    LandingApproach = nil
     StopFatePath()
     if IsMounted() then
         State = CharacterState.npcDismount
@@ -4501,6 +4639,8 @@ function ReceiveMultiZoneRun()
 end
 
 function RunFateFarming()
+    LandingApproach = nil
+    SkippedFates    = {}
     ReceiveMultiZoneRun()
 
     if not PrepareFateFarming() then
@@ -4616,6 +4756,10 @@ function RunFateFarming()
         local blocked = IsBetweenAreas() or Svc.Condition[CharacterCondition.occupied39] or LifestreamIsBusy() or not Player or not Player.Job or not GetPlayerPosition() or (not PathStarted and not PathIsIdle())
         if not CheckFarmingStep(blocked) then
             return false
+        end
+
+        if LandingApproach and (blocked or State ~= LandingApproach.state or not IsMounted()) then
+            LandingApproach = nil
         end
 
         CheckFateApproach(blocked or PathStopPending, moving)
