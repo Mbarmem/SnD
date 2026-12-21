@@ -356,16 +356,40 @@ end
   the entry when it is resolved. Pending in-game checks stay as one short line.
   Review history and test results go in chat, not in the file. Write it as
   UTF-8 with LF line endings.
-- **Commits** start with the emoji for the change, followed by the conventional
-  type and scope. Examples include `🐛 fix(weeklies): ...`, `♻️ refactor(molib): ...`,
-  `✨ feat(...)`, `🎨 style(...)`, `📝 docs(agents): ...` and `🧹 chore(...)`.
-  Use `🔖 chore(...)` for releases. If unsure, run `git log --format=%s`.
-  Check other agents' commit prefixes before pushing.
+- **Commits** start with an emoji, then the conventional type, a scope and a
+  lower-case summary. The scope is required on every type, docs included. If
+  unsure, run `git log --format=%s`. Check other agents' commit prefixes before
+  pushing.
+
+  ```
+  ✨ feat(fates): choose the expansion to farm in MultiZoneFarming
+  🐛 fix(fates): recover from landing above a FATE target in FateFarming
+  📝 docs(agents): list only top-level sections in the contents
+  ```
+
+  These eight emoji are the whole vocabulary:
+
+  | Emoji | Type | For |
+  |---|---|---|
+  | ✨ | `feat` | a capability the script did not have |
+  | 🐛 | `fix` | it did the wrong thing, and now does not |
+  | ♻️ | `refactor` | same behaviour, better shape (MoLib helpers) |
+  | 🎨 | `style` | wording, spacing, layout, log phrasing |
+  | 📝 | `docs` | comments, AGENTS.md |
+  | ✅ | `test` | tests only |
+  | ⏪ | `revert` | undoing something that made it worse |
+  | 🧹 | `chore` | repository plumbing, version bumps, removing scripts |
+
+  Triple Triad and fishing scripts use their area emoji in place of the type
+  emoji: `🃏 fix(weeklies): ...`, `🎣 fix(fishingscrips): ...`.
 - Work on one script (or one script pair) at a time. Finish it, get it reviewed
   and committed, and move on to the next only when the user says so.
 - Commit and push only when the user asks. One script (or one script pair) per
   fix commit.
-- Files are ASCII Lua. CRLF in the working copy is fine; git stores LF.
+- Files are ASCII Lua with LF line endings, and `.gitattributes` holds
+  `* text=auto eol=lf`. Fix every CRLF warning before committing:
+  `git add -A -n` must print no *CRLF will be replaced by LF* line. Convert
+  any CRLF or mixed file to LF. `Legacy/` is left alone and keeps CRLF.
 
 ## 11. Before you hand a script back
 
