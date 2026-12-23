@@ -6298,6 +6298,275 @@ function LeaveInstance()
     end
 end
 
+--------------------------------------------------------------------
+
+--=====================--
+--    Duty Recovery    --
+--=====================--
+
+--- Reads the current content identity for a loaded duty
+--- @return number? id      positive content ID or nil while unavailable
+--- @return string? kind    content type name or nil while unavailable
+function ReadDutyContent()
+    if not InstancedContent or not InstancedContent.GetCurrentContentId or not InstancedContent.GetCurrentContentType or IsBetweenAreas() or not IsBoundByDuty() then
+        return nil, nil
+    end
+
+    local id   = InstancedContent.GetCurrentContentId()
+    local kind = InstancedContent.GetCurrentContentType()
+    if not id or id <= 0 or kind == nil then
+        return nil, nil
+    end
+
+    return id, ToCleanString(kind)
+end
+
+--------------------------------------------------------------------
+
+--- Identifies an expired solo duty that still refuses exit between macros
+--- @return string? key    content type and ID, nil when a fresh handoff check is needed
+function RefusedDuty()
+    local id, kind = ReadDutyContent()
+    if not id or InstancedContent.ContentTimeLeft ~= 0 or GetPartyCount() > 1 or IsInCombat() or IsDead() or IsOccupiedInCutScene() or not IsPlayerAvailable() then
+        return nil
+    end
+
+    if (HasPlugin("AutoDuty") and not AutoDutyIsIdle()) or not InstancedContent.CanLeaveCurrentContent or CanLeaveInstance() then
+        return nil
+    end
+
+    return string.format("%s:%s", kind, id)
+end
+
+--------------------------------------------------------------------
+
+--- @class DutyWatch
+--- @field limit? number            fallback minutes, nil reads the instance sheet when applicable and 0 uses 180 minutes
+--- @field deadline? number         absolute expiry in epoch seconds, nil until first checked
+--- @field measured? boolean        true after a running game clock replaces the fallback
+--- @field contentId? number        positive content ID observed in the entry zone, nil until confirmed
+--- @field contentType? string      content type paired with the entry ID, nil until confirmed
+--- @field sample? table            last positive clock sample with identity and epoch seconds, nil until available
+--- @field nextCancel? number       earliest owned entry queue retry in epoch seconds, nil before the first request
+--- @field refused? string          expired duty still refusing exit on timeout, nil otherwise
+--- @field partyBlocked? boolean    true while a party blocks duty recovery
+--- @field ownsQueue? boolean       true only for a queue requested by the caller, otherwise nil or false
+
+--- Matches the entry territory or the same confirmed duty in another territory
+--- @param watch DutyWatch        state for one duty
+--- @param expectedZone number    territory ID of the duty entrance
+--- @return boolean matches       false outside a loaded duty or when the duty identity differs
+function MatchesDuty(watch, expectedZone)
+    if IsBetweenAreas() or not IsBoundByDuty() then
+        return false
+    end
+
+    local id, kind = ReadDutyContent()
+    if watch.contentId and id then
+        return watch.contentId == id and watch.contentType == kind
+    end
+
+    if not IsInZone(expectedZone) then
+        return false
+    end
+
+    if id and (not Svc or not Svc.DutyState or Svc.DutyState.IsDutyStarted) then
+        watch.contentId   = id
+        watch.contentType = kind
+    end
+
+    return true
+end
+
+--------------------------------------------------------------------
+
+--- Replaces the fallback once two readings confirm a running clock for the same duty
+--- @param watch DutyWatch     state for one duty, initially empty unless fallback or identity is supplied
+--- @return number deadline    epoch seconds including a 30 minute margin, with a 180 minute fallback for missing limits
+function DutyDeadline(watch)
+    local secondsPerMinute = 60
+    local marginMinutes    = 30
+    local fallbackMinutes  = 180
+    local driftSeconds     = 1
+    local now              = os.time()
+
+    if watch.measured then
+        return watch.deadline
+    end
+
+    local id, kind = ReadDutyContent()
+
+    if not watch.deadline then
+        local limit = watch.limit
+        if not limit and id and kind == "Instance" then
+            limit = tonumber(GetAttribute("InstanceContent", id, "TimeLimitmin"))
+        end
+
+        watch.deadline = now + ((limit and limit > 0 and limit or fallbackMinutes) + marginMinutes) * secondsPerMinute
+    end
+
+    if not id or (watch.contentId and (watch.contentId ~= id or watch.contentType ~= kind)) or (Svc and Svc.DutyState and not Svc.DutyState.IsDutyStarted) then
+        watch.sample = nil
+        return watch.deadline
+    end
+
+    local left = InstancedContent.ContentTimeLeft
+    if not left or left <= 0 then
+        watch.sample = nil
+        return watch.deadline
+    end
+
+    local sample = watch.sample
+    if sample and sample.id == id and sample.kind == kind and now > sample.at and left < sample.left and math.abs(sample.left - left - (now - sample.at)) <= driftSeconds then
+        watch.deadline = now + math.ceil(left) + marginMinutes * secondsPerMinute
+        watch.measured = true
+        watch.sample   = nil
+    elseif not sample or now ~= sample.at or sample.id ~= id or sample.kind ~= kind or left > sample.left then
+        watch.sample = { id = id, kind = kind, at = now, left = left }
+    end
+
+    return watch.deadline
+end
+
+--------------------------------------------------------------------
+
+--- Reports duty handoff progress in chat and the log
+--- @param prefix string     caller log prefix
+--- @param source string     macro or duty name
+--- @param message string    progress text without trailing punctuation
+--- @return nil
+function DutyReleaseMessage(prefix, source, message)
+    Echo(string.format("%s: %s..!!", source, message), prefix)
+    LogInfo(string.format("%s %s: %s..!!", prefix, source, message))
+end
+
+--------------------------------------------------------------------
+
+--- Waits for a free player and retries permitted solo exits every 10 seconds
+--- Between macros waits for AutoDuty to go idle and leaves a subsequent duty alone
+--- @param watch DutyWatch         state for one handoff, timing and ownership cleared on success
+--- @param source string           macro or duty name for progress reports
+--- @param prefix string           caller log prefix
+--- @param expectedZone? number    recover this zone immediately, nil waits for the duty cap or 90 idle seconds
+--- @param timeout? number         recovery budget in seconds after any grace, default 300, 0 checks readiness only
+--- @return boolean released       true once outside and available, false on expiry
+--- @overload fun(watch: DutyWatch, source: string, prefix: string): boolean
+--- @overload fun(watch: DutyWatch, source: string, prefix: string, expectedZone: number): boolean
+function WaitForDutyRelease(watch, source, prefix, expectedZone, timeout)
+    local defaultTimeout  = 300
+    local recoverySeconds = timeout or defaultTimeout
+    local noticeGrace     = 10
+    local idleGrace       = 90
+    local leaveInterval   = 10
+    local queueGrace      = 15
+    local queueInterval   = 5
+    local pollInterval    = 1
+    local started         = os.time()
+    local deadline        = started + recoverySeconds
+    local nextLeave       = started
+    local nextCancel      = started + queueGrace
+    local notified        = false
+    local recovering      = false
+    local cap             = nil
+    local released        = false
+    local contentId       = nil
+    local contentType     = nil
+    local idleUntil       = nil
+
+    watch.refused = nil
+
+    while true do
+        local now    = os.time()
+        local loaded = not IsBetweenAreas()
+        local bound  = loaded and IsBoundByDuty()
+        local active = loaded and not expectedZone and HasPlugin("AutoDuty") and not AutoDutyIsIdle()
+
+        watch.partyBlocked = recovering and bound and not released and GetPartyCount() > 1
+
+        if not active and IsOutsideDuty() and not IsInCombat() and not IsDead() and IsPlayerAvailable() and not IsOccupiedInCutScene() and (not expectedZone or not IsInZone(expectedZone)) then
+            watch.deadline, watch.measured, watch.ownsQueue  = nil, nil, nil
+            watch.contentId, watch.contentType, watch.sample = nil, nil, nil
+
+            if notified then
+                DutyReleaseMessage(prefix, source, "Player free, continuing")
+            end
+
+            return true
+        end
+
+        if now >= deadline then
+            if recovering and contentId and not released then
+                local key = RefusedDuty()
+                if key == string.format("%s:%s", contentType, contentId) then
+                    watch.refused = key
+                end
+            end
+
+            return false
+        end
+
+        if not notified and now - started >= noticeGrace then
+            DutyReleaseMessage(prefix, source, "Player still busy, waiting for a safe handoff")
+            notified = true
+        end
+
+        if not loaded then
+            watch.sample = nil
+            idleUntil    = nil
+        elseif bound and not expectedZone and not released then
+            local id, kind = ReadDutyContent()
+            if id then
+                released    = contentId ~= nil and (contentId ~= id or contentType ~= kind)
+                contentId   = id
+                contentType = kind
+            end
+        elseif not expectedZone and not bound and (cap or active) then
+            released = true
+        end
+
+        if released then
+            deadline = math.min(deadline, now + recoverySeconds)
+        elseif bound and not recovering then
+            watch.ownsQueue = nil
+            cap             = expectedZone and started or DutyDeadline(watch)
+            deadline        = cap + recoverySeconds
+            idleUntil       = not active and (idleUntil or now + idleGrace) or nil
+            if now >= deadline then
+                return false
+            end
+
+            if now >= cap or (idleUntil and now >= idleUntil) then
+                recovering         = true
+                deadline           = math.min(deadline, now + recoverySeconds)
+                watch.partyBlocked = GetPartyCount() > 1
+                if not watch.partyBlocked then
+                    local duration = recoverySeconds == defaultTimeout and "five minutes" or string.format("%g seconds", recoverySeconds)
+                    DutyReleaseMessage(prefix, source, string.format("Duty recovery started. Retrying permitted exits every %d seconds for up to %s", leaveInterval, duration))
+                end
+            end
+        end
+
+        local mayLeave = recovering and not released and (not active or now >= cap)
+        if mayLeave and bound and now >= nextLeave and (not expectedZone or MatchesDuty(watch, expectedZone)) and not watch.partyBlocked and not IsOccupiedInCutScene() then
+            local available = InstancedContent and InstancedContent.CanLeaveCurrentContent and InstancedContent.LeaveCurrentContent
+            local sent      = available and LeaveInstance()
+            LogDebug(string.format("[MoLib] WaitForDutyRelease: duty exit request for %s -> %s", source, sent and "sent" or (available and "not permitted" or "unavailable")))
+            nextLeave = now + leaveInterval
+        elseif loaded and not bound and watch.ownsQueue then
+            if now >= nextCancel and DFGetQueueState() ~= "None" then
+                DFCancelQueue()
+                nextCancel = now + queueInterval
+            end
+
+            if DFGetQueueState() == "None" and not IsInDutyQueue() then
+                watch.ownsQueue = nil
+            end
+        end
+
+        Wait(math.min(pollInterval, deadline - now))
+    end
+end
+
 --============================ REPAIRS ===========================--
 
 --===============--
