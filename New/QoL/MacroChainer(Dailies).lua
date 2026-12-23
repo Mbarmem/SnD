@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 3.0.5
+version: 3.1.0
 description: Macro Chainer - Script for running multiple macros in sequence for daily tasks
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -46,10 +46,14 @@ LogPrefix   = "[MacroChainer]"
 --    State Management    --
 ----------------------------
 
-CurrentMacro = nil
-ChainerName  = nil
-KnownMacros  = nil
-NamesChecked = false
+CollectionStarted = false
+RestoreReported   = false
+PreviousMacro     = nil
+RefusedExit       = nil
+CurrentMacro      = nil
+ChainerName       = nil
+KnownMacros       = nil
+NamesChecked      = false
 
 -------------------
 --    Timings    --
@@ -71,6 +75,9 @@ MacroGapSeconds = 1
 --    Options    --
 -------------------
 
+ScriptName = "MacroChainer(Dailies)"
+Collection = nil
+
 MacroOptions = {
     startTimeout = StartTimeout,
     runTimeout   = (RunTimeout > 0) and RunTimeout or nil,
@@ -79,6 +86,61 @@ MacroOptions = {
 
 --=========================== FUNCTIONS ==========================--
 
+-----------------------
+--    Collections    --
+-----------------------
+
+function EnableRunCollection()
+    if not Collection then
+        return true
+    end
+
+    CollectionStarted = not RunCollection
+
+    local success, reason = StartCollection(Collection)
+    if not success then
+        Echo(string.format("Could not switch to %s: %s..!!", Collection, reason), LogPrefix)
+        LogInfo(string.format("%s Could not switch to %s: %s..!!", LogPrefix, Collection, reason))
+        return false
+    end
+
+    return true
+end
+
+function ResumeRunCollection(macroName)
+    if not CollectionStarted then
+        return true
+    end
+
+    local success = ResumeCollection()
+    if not success then
+        Echo(string.format("Could not resume %s after -> %s..!!", Collection, macroName), LogPrefix)
+        LogInfo(string.format("%s Could not resume %s after -> %s..!!", LogPrefix, Collection, macroName))
+        return false
+    end
+
+    return true
+end
+
+function RestoreRunCollection()
+    if not CollectionStarted then
+        return true
+    end
+
+    CollectionStarted = not EndCollection()
+    if CollectionStarted then
+        if not RestoreReported then
+            RestoreReported = true
+            Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
+            LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
+        end
+
+        return false
+    end
+
+    return true
+end
+
 -------------------
 --    Cleanup    --
 -------------------
@@ -86,11 +148,17 @@ MacroOptions = {
 -- SND runs this when the chainer finishes, fails or is stopped
 function OnCleanup()
     local macroName = CurrentMacro
-    CurrentMacro = nil
+    CurrentMacro    = nil
+    if macroName then
+        if IsMacroRunning(macroName) then
+            StopRunningMacros(macroName)
+        end
 
-    if macroName and IsMacroRunning(macroName) then
-        StopRunningMacros(macroName)
+        -- Give the child time to finish its own collection cleanup.
+        ResumeRunCollection(macroName)
     end
+
+    RestoreRunCollection()
 end
 
 -------------------
@@ -98,28 +166,53 @@ end
 -------------------
 
 function PrepareChainer()
+    if type(WaitForDutyRelease) ~= "function" or type(RefusedDuty) ~= "function" then
+        Echo(string.format("Refresh the MoLib dependency in SND before starting the chainer..!!"), LogPrefix)
+        LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting the chainer..!!", LogPrefix))
+        return false
+    end
+
     if not MacrosToRun or MacrosToRun.Count == 0 then
         Echo(string.format("No macros configured, add them in the script settings..!!"), LogPrefix)
         LogInfo(string.format("%s No macros configured, add them in the script settings..!!", LogPrefix))
         return false
     end
 
-    ChainerName = GetChainerName(MacrosToRun, "MacroChainer(Dailies)", LogPrefix)
+    ChainerName = GetChainerName(MacrosToRun, ScriptName, LogPrefix)
     if not ChainerName then
-        Echo(string.format("SND macro scheduler unavailable, cannot track macros..!!"), LogPrefix)
-        LogInfo(string.format("%s SND macro scheduler unavailable, cannot track macros..!!", LogPrefix))
+        Echo(string.format("SND macro scheduler unavailable, cannot track macros. Aborting..!!"), LogPrefix)
         return false
     end
 
     KnownMacros  = GetKnownMacroNames()
     NamesChecked = next(KnownMacros) ~= nil
 
-    return true
+    return EnableRunCollection()
 end
 
 ------------------
 --    Macros    --
 ------------------
+
+function WaitForHandoff()
+    if RefusedExit and RefusedExit == RefusedDuty() then
+        return
+    end
+
+    RefusedExit = nil
+
+    local watch = {}
+    if not WaitForDutyRelease(watch, PreviousMacro, LogPrefix) then
+        RefusedExit = watch.refused
+        if watch.partyBlocked then
+            Echo(string.format("Still in a party after %s. Skipped leaving the duty. Continuing the chain..!!", PreviousMacro), LogPrefix)
+            LogInfo(string.format("%s Still in a party after %s. Skipped leaving the duty. Continuing the chain..!!", LogPrefix, PreviousMacro))
+        else
+            Echo(string.format("Player still busy after %s. Continuing the chain anyway..!!", PreviousMacro), LogPrefix)
+            LogInfo(string.format("%s Player still busy after %s. Continuing the chain anyway..!!", LogPrefix, PreviousMacro))
+        end
+    end
+end
 
 function RunDailyMacro(macroName)
     -- Empty names and "all" can turn a targeted stop into a global stop.
@@ -127,21 +220,43 @@ function RunDailyMacro(macroName)
         Echo(string.format("Skipping empty or reserved macro name..!!"), LogPrefix)
         LogInfo(string.format("%s Skipping empty or reserved macro name..!!", LogPrefix))
     elseif macroName == ChainerName then
-        LogInfo(string.format("%s Skipping the daily chainer itself..!!", LogPrefix))
+        LogInfo(string.format("%s Skipping the chainer itself..!!", LogPrefix))
     elseif NamesChecked and not KnownMacros[macroName] then
         Echo(string.format("Macro not found in SND, check the spelling -> %s..!!", macroName), LogPrefix)
         LogInfo(string.format("%s Macro not found in SND, check the spelling -> %s..!!", LogPrefix, macroName))
-    elseif IsMacroRunning(macroName) then
-        WaitForExistingMacro(macroName, MacroOptions, LogPrefix)
     else
+        local running = IsMacroRunning(macroName)
+        if not running and PreviousMacro and not IsMacroRunning(PreviousMacro) then
+            WaitForHandoff()
+        end
+
+        if running or IsMacroRunning(macroName) then
+            if not WaitForExistingMacro(macroName, MacroOptions, LogPrefix) then
+                Echo(string.format("Timed out waiting, leaving macro running -> %s..!!", macroName), LogPrefix)
+            end
+
+            PreviousMacro = macroName
+            return ResumeRunCollection(macroName)
+        end
+
         LogInfo(string.format("%s Starting macro -> %s..!!", LogPrefix, macroName))
         CurrentMacro = macroName
 
         local _, outcome = RunMacroAndWait(macroName, MacroOptions)
-        CurrentMacro = nil
+        CurrentMacro  = nil
+        PreviousMacro = macroName
+
+        if outcome == "RunTimeout" or outcome == "StartTimeout" then
+            Echo(string.format("%s: %s. Continuing..!!", macroName, outcome), LogPrefix)
+            LogInfo(string.format("%s %s: %s. Continuing..!!", LogPrefix, macroName, outcome))
+        end
 
         LogInfo(string.format("%s Macro outcome -> %s (%s)..!!", LogPrefix, macroName, outcome or "Unknown"))
+
+        return ResumeRunCollection(macroName)
     end
+
+    return true
 end
 
 ----------------
@@ -154,7 +269,6 @@ function RunDailyChainer()
     end
 
     local macros = MacrosToRun:GetEnumerator()
-
     while macros:MoveNext() do
         local macroName = tostring(macros.Current)
         RunDailyMacro(macroName)
@@ -169,8 +283,8 @@ function Finish(success)
         return
     end
 
-    Echo(string.format("MacroChainer(Dailies) script completed successfully..!!"), LogPrefix)
-    LogInfo(string.format("%s MacroChainer(Dailies) script completed successfully..!!", LogPrefix))
+    Echo(string.format("%s script completed successfully..!!", ScriptName), LogPrefix)
+    LogInfo(string.format("%s %s script completed successfully..!!", LogPrefix, ScriptName))
 end
 
 --=========================== EXECUTION ==========================--
