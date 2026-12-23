@@ -5953,16 +5953,16 @@ end
 --- Starts a macro and waits for an observed terminal state
 --- SND can also report Completed for an externally stopped macro
 --- @param macroName string         exact nonblank name excluding double quotes, control characters and the reserved name all
---- @param opts? RunMacroOptions    [optional] options table
+--- @param opts? RunMacroOptions    [optional] nil uses 10 seconds for startup, no run limit and 1 second polls
 --- @return boolean success         true only when SND reports Completed for the new run
 --- @return string outcome          observed state, InvalidName, AlreadyRunning, Unavailable, StartTimeout, RunTimeout or Unknown
 --- @overload fun(macroName: string): boolean, string
 function RunMacroAndWait(macroName, opts)
     opts               = opts or {}
     local startTimeout = opts.startTimeout or 10
+    local startupPoll  = 0.1
     local runTimeout   = opts.runTimeout
     local pollInterval = opts.pollInterval or 1
-
     if type(macroName) ~= "string" or macroName:find('[%c"]') or not macroName:find("%S") or macroName:lower():match("^%s*all%s*$") then
         return false, "InvalidName"
     end
@@ -6024,11 +6024,11 @@ function RunMacroAndWait(macroName, opts)
             Wait(pollInterval)
         elseif (tracked and state ~= "Ready") or (changed and terminal and os.time() - startTime >= startTimeout) then
             if state == "Completed" then
-                LogDebug(string.format("[MoLib] RunMacroAndWait: %s completed", macroName))
+                LogDebug(string.format("[MoLib] RunMacroAndWait: completed -> %s", macroName))
                 return true, state
             end
 
-            LogDebug(string.format("[MoLib] RunMacroAndWait: %s ended with state %s", macroName, state))
+            LogDebug(string.format("[MoLib] RunMacroAndWait: %s ended with state -> %s", macroName, state))
             return false, state
         elseif os.time() - startTime >= startTimeout then
             if tracked and state == "Ready" then
@@ -6040,7 +6040,7 @@ function RunMacroAndWait(macroName, opts)
 
             return false, "StartTimeout"
         else
-            Wait(0.1)
+            Wait(startupPoll)
         end
     end
 end
@@ -6075,7 +6075,7 @@ end
 --- Identifies the running chainer by its configured list and skips native SND helpers
 --- @param macrosToRun SndMacroList    the MacrosToRun list returned by Config.Get
 --- @param defaultName string          fallback when the owning entry cannot be identified
---- @param logPrefix string?           [optional] log prefix of the caller
+--- @param logPrefix? string           [optional] caller log prefix, defaults to [MoLib]
 --- @return string? name               nil if the scheduler is unavailable
 --- @overload fun(macrosToRun: SndMacroList, defaultName: string): string?
 function GetChainerName(macrosToRun, defaultName, logPrefix)
@@ -6095,14 +6095,14 @@ function GetChainerName(macrosToRun, defaultName, logPrefix)
             if configs and configs:ContainsKey("MacrosToRun") then
                 local setting = configs["MacrosToRun"]
                 if setting and macrosToRun:Equals(setting.Value) then
-                    LogDebug(string.format("%s Detected chainer name -> %s", logPrefix, name))
+                    LogDebug(string.format("[MoLib] GetChainerName: detected name for %s -> %s", logPrefix, name))
                     return name
                 end
             end
         end
     end
 
-    LogDebug(string.format("%s Could not detect chainer name, using %s", logPrefix, defaultName))
+    LogDebug(string.format("[MoLib] GetChainerName: fallback for %s -> %s", logPrefix, defaultName))
     return defaultName
 end
 
@@ -6110,8 +6110,8 @@ end
 
 --- Waits for an existing macro to finish and leaves it running on timeout
 --- @param macroName string         exact name of the running macro
---- @param opts? RunMacroOptions    [optional] runTimeout and pollInterval in seconds (nil or 0 means no run limit here)
---- @param logPrefix string?        [optional] log prefix of the caller
+--- @param opts? RunMacroOptions    [optional] runTimeout in seconds (nil or 0 unlimited), pollInterval defaults to 1 second
+--- @param logPrefix? string        [optional] caller prefix, defaults to [MoLib]
 --- @return boolean finished        false if the wait timed out
 --- @overload fun(macroName: string): boolean
 --- @overload fun(macroName: string, opts: RunMacroOptions): boolean
@@ -6119,22 +6119,21 @@ function WaitForExistingMacro(macroName, opts, logPrefix)
     opts      = opts or {}
     logPrefix = logPrefix or "[MoLib]"
 
-    LogInfo(string.format("%s Waiting for macro already running -> %s", logPrefix, macroName))
+    LogInfo(string.format("%s Waiting for macro already running -> %s..!!", logPrefix, macroName))
 
     local startTime    = os.time()
     local runTimeout   = opts.runTimeout
     local pollInterval = opts.pollInterval or 1
-
     while IsMacroRunning(macroName) do
         if runTimeout and runTimeout > 0 and (os.time() - startTime) >= runTimeout then
-            LogInfo(string.format("%s Timed out waiting, leaving macro running -> %s", logPrefix, macroName))
+            LogInfo(string.format("%s Timed out waiting, leaving macro running -> %s..!!", logPrefix, macroName))
             return false
         end
 
         Wait(pollInterval)
     end
 
-    LogInfo(string.format("%s Macro stopped running -> %s", logPrefix, macroName))
+    LogInfo(string.format("%s Macro stopped running -> %s..!!", logPrefix, macroName))
     return true
 end
 
