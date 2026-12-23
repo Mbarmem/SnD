@@ -1,7 +1,7 @@
 --[=====[
 [[SND Metadata]]
 author: Mo
-version: 2.4.7
+version: 2.5.0
 description: Wondrous Tails - Complete eligible journal duties and automatically skip failed duties
 dependencies:
 - source: https://forgejo.mownbox.com/Mo/SnD/raw/branch/main/New/MoLib/MoLib.lua
@@ -24,11 +24,6 @@ configs:
     default: 60
     min: 20
     max: 300
-  TimeoutMinutes:
-    description: Maximum minutes inside each duty, including combat and cutscenes.
-    default: 30
-    min: 5
-    max: 90
   WeeklyBlacklist:
     description: Remember failures after duty entry for this character until Tuesday at 08:00 UTC. Disable to skip failures only during this run. Entry timeouts always apply to this run only.
     default: true
@@ -49,7 +44,6 @@ EnableCollection = Config.Get("EnableCollection")
 JournalOnly      = Config.Get("JournalOnly")
 ApproachDistance = Config.Get("ApproachDistance")
 EngageTimeout    = Config.Get("EngageTimeout")
-TimeoutMinutes   = Config.Get("TimeoutMinutes")
 WeeklyBlacklist  = Config.Get("WeeklyBlacklist")
 Job              = Config.Get("Job")
 LogPrefix        = "[WondrousTails]"
@@ -59,7 +53,7 @@ LogPrefix        = "[WondrousTails]"
 ----------------------------
 
 Started           = false
-WaitingForEntry   = false
+EntryWatch        = {}
 CollectionStarted = false
 PreviousSettings  = {}
 RotationState     = { rotation = "off" }
@@ -80,8 +74,8 @@ BlacklistWeek     = nil
 -------------------
 
 CleanupTimeout   = 10
+QueueRetry       = 5
 StartTimeout     = 5
-SecondsPerMinute = 60
 LoadTimeout      = 90
 JobTimeout       = 10
 TalkTimeout      = 60
@@ -89,10 +83,11 @@ EntryTimeout     = 300
 PullDelay        = 10
 PullInterval     = 5
 ApproachPoll     = 0.2
-RecoveryTimeout  = 45
 ResetOffsetUtc   = 5 * 86400 + 8 * 3600
 SecondsPerWeek   = 7 * 86400
 ExitTimeout      = 90
+TrialMinutes     = 60
+DutyMinutes      = 90
 JournalTimeout   = 10
 PollSeconds      = 1
 
@@ -107,7 +102,6 @@ TrialTypes      = { [0] = true, [7] = true }
 RaidTypes       = { [4] = true, [9] = true }
 ApproachLimit   = 25
 EngageLimits    = { min = 20, max = 300 }
-DutyLimits      = { min = 5, max = 90 }
 JournalPlugins  = { "Lifestream", "vnavmesh" }
 WaitPlugins     = { "AutoDuty", "BossModReborn", "RotationSolver", "SkipCutscene", "TextAdvance", "YesAlready", "Lifestream", "vnavmesh" }
 Idyllshire      = 478
@@ -282,6 +276,37 @@ function ReleaseKhloe()
     KhloeSession = nil
 end
 
+--- Checks whether AutoDuty has left idle
+--- @return boolean started    true while AutoDuty is not idle
+function AutoDutyStarted()
+    return not AutoDutyIsIdle()
+end
+
+--- Withdraws the owned entry queue until it clears or the cleanup deadline expires
+--- @return nil
+function WithdrawDutyQueue()
+    local deadline = os.time() + CleanupTimeout
+    while EntryWatch.ownsQueue do
+        local state = DFGetQueueState()
+        if IsBoundByDuty() or state == "Accepted" or state == "InContent" or (state == "None" and not IsInDutyQueue()) then
+            EntryWatch.ownsQueue = false
+            return
+        end
+
+        local now = os.time()
+        if now >= deadline then
+            return
+        end
+
+        if now >= (EntryWatch.nextCancel or 0) and not IsBetweenAreas() and (state == "Pending" or state == "Queued" or state == "Ready") then
+            EntryWatch.nextCancel = now + QueueRetry
+            DFCancelQueue()
+        else
+            Wait(PollSeconds)
+        end
+    end
+end
+
 function StopDuty()
     StopApproach()
 
@@ -293,7 +318,7 @@ function StopDuty()
 
     if Started then
         local remaining = StartDeadline and StartDeadline - os.time() or 0
-        if not AutoDutyIsIdle() or (remaining > 0 and WaitUntil(function() return not AutoDutyIsIdle() end, remaining, ApproachPoll)) then
+        if not AutoDutyIsIdle() or (remaining > 0 and WaitUntil(AutoDutyStarted, remaining, ApproachPoll)) then
             AutoDutyStop()
             Started = not WaitUntil(AutoDutyIsIdle, CleanupTimeout, ApproachPoll)
         else
@@ -303,14 +328,8 @@ function StopDuty()
         StartDeadline = nil
     end
 
-    local withdrawn = true
-    if WaitingForEntry then
-        WaitingForEntry = false
-
-        local state = DFGetQueueState()
-        if not IsBoundByDuty() and not IsBetweenAreas() and (state == "Pending" or state == "Queued" or state == "Ready") then
-            withdrawn = DFCancelQueue() and WaitUntil(function() return DFGetQueueState() == "None" end, CleanupTimeout, ApproachPoll)
-        end
+    if EntryWatch.ownsQueue then
+        WithdrawDutyQueue()
     end
 
     local stopped = true
@@ -319,7 +338,7 @@ function StopDuty()
     end
 
     local restored = not next(PreviousSettings) or (AutoDutyIsIdle() and AutoDutyRestoreSettings(PreviousSettings))
-    if Started or not withdrawn or not stopped or not restored then
+    if Started or EntryWatch.ownsQueue or not stopped or not restored then
         if not CleanupReported then
             CleanupReported = true
             Echo(string.format("Could not confirm cleanup. Check AutoDuty, RotationSolver and the duty queue..!!"), LogPrefix)
@@ -329,6 +348,7 @@ function StopDuty()
         return false
     end
 
+    CleanupReported = false
     return true
 end
 
@@ -339,7 +359,6 @@ function OnCleanup()
 
     if CollectionStarted then
         CollectionStarted = not EndCollection()
-
         if CollectionStarted then
             Echo(string.format("Could not restore the previous collections..!!"), LogPrefix)
             LogInfo(string.format("%s Could not restore the previous collections..!!", LogPrefix))
@@ -378,7 +397,7 @@ end
 function PrepareWondrousTails()
     local missingCommon = type(LifestreamAbort) ~= "function" or type(IsMovementIdle) ~= "function" or type(PathIsIdle) ~= "function" or type(IsPlayerMoving) ~= "function" or type(WaitForPlayer) ~= "function" or type(WaitForNavMesh) ~= "function" or type(TravelWithRetry) ~= "function" or type(IsOutsideDuty) ~= "function" or type(CanTravel) ~= "function" or type(InteractTarget) ~= "function" or type(StartCollection) ~= "function" or type(EndCollection) ~= "function" or type(WaitUntil) ~= "function"
     local missingCombat = type(IsOnJob) ~= "function" or type(SwitchJob) ~= "function" or type(RotationSolverChangeMode) ~= "function" or type(RotationSolverIsActive) ~= "function" or type(RotationSolverSetModeWithState) ~= "function" or type(PathfindAndMoveTo) ~= "function" or type(PathStopIfStarted) ~= "function"
-    local missingDuty   = type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsRunning) ~= "function" or type(AutoDutyIsIdle) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function" or type(DFCancelQueue) ~= "function"
+    local missingDuty   = type(MatchesDuty) ~= "function" or type(WaitForDutyRelease) ~= "function" or type(DutyDeadline) ~= "function" or type(AutoDutyGetConfig) ~= "function" or type(AutoDutySetConfig) ~= "function" or type(AutoDutyApplySetting) ~= "function" or type(AutoDutyRestoreSettings) ~= "function" or type(AutoDutyIsNavigating) ~= "function" or type(AutoDutyIsRunning) ~= "function" or type(AutoDutyIsIdle) ~= "function" or type(AutoDutyIsStopped) ~= "function" or type(AutoDutyRun) ~= "function" or type(AutoDutyStop) ~= "function" or type(IsInDutyQueue) ~= "function" or type(DFCancelQueue) ~= "function"
     if missingCommon or (not JournalOnly and (missingCombat or missingDuty)) then
         Echo(string.format("Refresh the MoLib dependency in SND before starting Wondrous Tails..!!"), LogPrefix)
         LogInfo(string.format("%s Refresh the MoLib dependency in SND before starting Wondrous Tails..!!", LogPrefix))
@@ -391,13 +410,9 @@ function PrepareWondrousTails()
         return false
     end
 
-    local function inRange(value, limits)
-        return type(value) == "number" and value >= limits.min and value <= limits.max
-    end
-
-    if not JournalOnly and (type(WeeklyBlacklist) ~= "boolean" or (Job ~= nil and type(Job) ~= "string") or type(ApproachDistance) ~= "number" or not (ApproachDistance >= 0 and ApproachDistance <= ApproachLimit) or not inRange(EngageTimeout, EngageLimits) or not inRange(TimeoutMinutes, DutyLimits)) then
-        Echo(string.format("Check Job, WeeklyBlacklist, ApproachDistance, EngageTimeout and TimeoutMinutes..!!"), LogPrefix)
-        LogInfo(string.format("%s Check Job, WeeklyBlacklist, ApproachDistance, EngageTimeout and TimeoutMinutes..!!", LogPrefix))
+    if not JournalOnly and (type(WeeklyBlacklist) ~= "boolean" or (Job ~= nil and type(Job) ~= "string") or type(ApproachDistance) ~= "number" or not (ApproachDistance >= 0 and ApproachDistance <= ApproachLimit) or type(EngageTimeout) ~= "number" or not (EngageTimeout >= EngageLimits.min and EngageTimeout <= EngageLimits.max)) then
+        Echo(string.format("Check Job, WeeklyBlacklist, ApproachDistance and EngageTimeout..!!"), LogPrefix)
+        LogInfo(string.format("%s Check Job, WeeklyBlacklist, ApproachDistance and EngageTimeout..!!", LogPrefix))
         return false
     end
 
@@ -804,8 +819,8 @@ end
 --    Recovery    --
 --------------------
 
-function RecoverDuty(index, duty, reason)
-    if WaitingForEntry then
+function RecoverDuty(index, duty, reason, watch)
+    if EntryWatch.ownsQueue then
         EntryTimeouts[duty.dutyId] = true
         Echo(string.format("Entry timed out for %s. Skipping it for this run only..!!", duty.dutyName), LogPrefix)
         LogInfo(string.format("%s Entry timed out for %s. Skipping it for this run only..!!", LogPrefix, duty.dutyName))
@@ -813,29 +828,14 @@ function RecoverDuty(index, duty, reason)
         BlacklistDuty(duty, reason)
     end
 
-    if not StopDuty() then
+    local stopped = StopDuty()
+    if not WaitForDutyRelease(watch or EntryWatch, duty.dutyName, LogPrefix, duty.dutyId) then
+        Echo(string.format("Could not confirm a safe exit from %s. Ending Wondrous Tails..!!", duty.dutyName), LogPrefix)
+        LogInfo(string.format("%s Could not confirm a safe exit from %s. Ending Wondrous Tails..!!", LogPrefix, duty.dutyName))
         return false
     end
 
-    local deadline = os.time() + RecoveryTimeout
-    local leaving  = false
-    repeat
-        if AutoDutyIsIdle() then
-            if IsOutsideDuty() and not IsInZone(duty.dutyId) then
-                return true
-            end
-
-            if not leaving and IsInZone(duty.dutyId) and IsBoundByDuty() and not IsBetweenAreas() and not IsDead() and not IsInCombat() and not IsOccupiedInCutScene() and GetPartyCount() <= 1 then
-                leaving = LeaveInstance()
-            end
-        end
-
-        Wait(PollSeconds)
-    until os.time() >= deadline
-
-    Echo(string.format("Could not confirm a safe exit from %s. Check the duty before continuing..!!", duty.dutyName), LogPrefix)
-    LogInfo(string.format("%s Could not confirm a safe exit from %s. Check the duty before continuing..!!", LogPrefix, duty.dutyName))
-    return false
+    return stopped or StopDuty()
 end
 
 ----------------
@@ -890,20 +890,28 @@ function ConfigureDuty(duty, dutyMode)
 end
 
 function WaitForEntry(duty)
-    local sawDuty = false
-    local entered = WaitUntil(function()
-        local bound = IsBoundByDuty()
-        sawDuty     = sawDuty or bound
-        return bound and not IsBetweenAreas() and IsInZone(duty.dutyId)
-    end, EntryTimeout, PollSeconds)
-    if entered then
-        WaitingForEntry = false
-        StartDeadline   = nil
-        return true, true
+    local sawDuty  = false
+    local deadline = os.time() + EntryTimeout
+    while os.time() <= deadline do
+        sawDuty = sawDuty or IsBoundByDuty()
+        if MatchesDuty(EntryWatch, duty.dutyId) then
+            EntryWatch.ownsQueue = false
+            StartDeadline        = nil
+            return true, true
+        end
+
+        if os.time() >= deadline then
+            break
+        end
+
+        Wait(PollSeconds)
     end
 
     if sawDuty or IsBoundByDuty() or IsBetweenAreas() then
-        WaitingForEntry = false
+        if sawDuty or IsBoundByDuty() then
+            EntryWatch.ownsQueue = false
+        end
+
         Echo(string.format("Could not confirm entry into %s. Check the current duty..!!", duty.dutyName), LogPrefix)
         LogInfo(string.format("%s Could not confirm entry into %s. Check the current duty..!!", LogPrefix, duty.dutyName))
         return false
@@ -913,32 +921,38 @@ function WaitForEntry(duty)
 end
 
 function WaitForExit(index, duty, dutyMode)
-    local deadline = os.time() + TimeoutMinutes * SecondsPerMinute
-    local trial    = { engaged = false, nextPull = 0 }
-    local exitDeadline
-    repeat
+    local watch        = { limit = dutyMode == "Trial" and TrialMinutes or DutyMinutes, contentId = EntryWatch.contentId, contentType = EntryWatch.contentType }
+    local trial        = { engaged = false, nextPull = 0 }
+    local exitDeadline = nil
+    local deadline     = DutyDeadline(watch)
+
+    while true do
         local active = not AutoDutyIsIdle()
         if not active and IsOutsideDuty() and not IsInZone(duty.dutyId) then
             Started = false
             return true
         end
 
-        if not IsBetweenAreas() and IsInZone(duty.dutyId) and IsBoundByDuty() then
+        if os.time() >= deadline then
+            return RecoverDuty(index, duty, "Duty time limit and margin expired", watch)
+        end
+
+        if MatchesDuty(watch, duty.dutyId) then
             if IsDead() and GetPartyCount() <= 1 and not HasCredit(index) then
-                return RecoverDuty(index, duty, "Defeated during the duty")
+                return RecoverDuty(index, duty, "Defeated during the duty", watch)
             end
 
             if dutyMode == "Trial" then
                 local reason = CheckTrial(trial, index)
                 if reason then
-                    return RecoverDuty(index, duty, reason)
+                    return RecoverDuty(index, duty, reason, watch)
                 end
             end
 
             if not active then
                 exitDeadline = exitDeadline or os.time() + ExitTimeout
                 if os.time() >= exitDeadline then
-                    return RecoverDuty(index, duty, "AutoDuty stopped inside the duty")
+                    return RecoverDuty(index, duty, "AutoDuty stopped inside the duty", watch)
                 end
             else
                 exitDeadline = nil
@@ -950,9 +964,11 @@ function WaitForExit(index, duty, dutyMode)
         end
 
         Wait(ApproachTarget and ApproachPoll or PollSeconds)
-    until os.time() >= deadline
 
-    return RecoverDuty(index, duty, "Duty timed out")
+        if not watch.measured then
+            deadline = DutyDeadline(watch)
+        end
+    end
 end
 
 function ConfirmEntry(index, duty)
@@ -1015,7 +1031,7 @@ function RunDuty(index, taskType, duty)
     LogInfo(string.format("%s Starting entry %d for %s in %s mode..!!", LogPrefix, index + 1, duty.dutyName, dutyMode))
     StartDeadline   = os.time() + StartTimeout
     Started         = true
-    WaitingForEntry = true
+    EntryWatch      = { ownsQueue = true }
     AutoDutyRun(duty.dutyId, 1, true)
 
     local success, entered = WaitForEntry(duty)
