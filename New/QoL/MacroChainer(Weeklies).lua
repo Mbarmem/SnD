@@ -194,7 +194,7 @@ end
 --    Macros    --
 ------------------
 
-function WaitForHandoff()
+function WaitForHandoff(previousMacro)
     if RefusedExit and RefusedExit == RefusedDuty() then
         return
     end
@@ -202,14 +202,14 @@ function WaitForHandoff()
     RefusedExit = nil
 
     local watch = {}
-    if not WaitForDutyRelease(watch, PreviousMacro, LogPrefix) then
+    if not WaitForDutyRelease(watch, previousMacro, LogPrefix) then
         RefusedExit = watch.refused
         if watch.partyBlocked then
-            Echo(string.format("Still in a party after %s. Skipped leaving the duty. Continuing the chain..!!", PreviousMacro), LogPrefix)
-            LogInfo(string.format("%s Still in a party after %s. Skipped leaving the duty. Continuing the chain..!!", LogPrefix, PreviousMacro))
+            Echo(string.format("Still in a party after %s. Skipped leaving the duty. Continuing the chain..!!", previousMacro), LogPrefix)
+            LogInfo(string.format("%s Still in a party after %s. Skipped leaving the duty. Continuing the chain..!!", LogPrefix, previousMacro))
         else
-            Echo(string.format("Player still busy after %s. Continuing the chain anyway..!!", PreviousMacro), LogPrefix)
-            LogInfo(string.format("%s Player still busy after %s. Continuing the chain anyway..!!", LogPrefix, PreviousMacro))
+            Echo(string.format("Player still busy after %s. Continuing the chain anyway..!!", previousMacro), LogPrefix)
+            LogInfo(string.format("%s Player still busy after %s. Continuing the chain anyway..!!", LogPrefix, previousMacro))
         end
     end
 end
@@ -227,7 +227,7 @@ function RunWeeklyMacro(macroName)
     else
         local running = IsMacroRunning(macroName)
         if not running and PreviousMacro and not IsMacroRunning(PreviousMacro) then
-            WaitForHandoff()
+            WaitForHandoff(PreviousMacro)
         end
 
         if running or IsMacroRunning(macroName) then
